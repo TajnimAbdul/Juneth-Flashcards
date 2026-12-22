@@ -5,6 +5,8 @@ struct InspectorPanel: View {
     let card: Card
     let painting: Painting
     let palette: StudyPalette
+    /// True while the panel fades out.
+    let isFading: Bool
 
     @Environment(LibraryStore.self) private var store
 
@@ -107,6 +109,10 @@ struct InspectorPanel: View {
             HStack(spacing: Spacing.xs) {
                 HexField(label: label, card: card.id, color: binding, palette: palette)
                 ColorSwatch(color: binding)
+                    // Half transparent, a colour well shows the black and white it draws behind its colour.
+                    .opacity(isFading ? 0 : 1)
+                    .transaction(value: isFading) { $0.animation = nil }
+                    .background(value.color(), in: .capsule)
                     .frame(width: 44, height: 28)
                     .accessibilityLabel("\(label) color")
             }
@@ -197,6 +203,8 @@ private struct HexField: View {
                 if !focused { commit() }
             }
             .onSubmit(commit)
+            // Closing the panel counts as leaving the field.
+            .onDisappear(perform: commit)
     }
 
     private func commit() {

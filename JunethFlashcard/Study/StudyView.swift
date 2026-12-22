@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The study workspace: queue on the left, card on the stage, inspector on the right.
+/// The study workspace: queue on the left, card on the stage, inspector on request.
 struct StudyView: View {
     let session: StudySession
     let exit: () -> Void
@@ -10,7 +10,13 @@ struct StudyView: View {
     @Environment(\.hasTrafficLights) private var hasTrafficLights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var isInspectorShown = true
+    @State private var isInspectorShown = false
+    /// True while the inspector fades out.
+    @State private var isInspectorFading = false
+    /// What was last asked for. A click while the inspector is still fading takes effect once it's gone.
+    @State private var wantsInspector = false
+    /// The inspector's button, in global coordinates.
+    @State private var inspectorButton = CGRect.zero
     @State private var isFocused = false
     /// True while the panels slide in or out.
     @State private var isRearranging = false
@@ -176,7 +182,7 @@ struct StudyView: View {
 
     /// In focus mode the opening grows to fill the window. The queue and top bar travel as far as the edge
     /// beside them, so the gap between them holds until they are off screen. The inspector floats over the
-    /// stage, and leaves past the right of the window.
+    /// stage. It appears at once, and fades out.
     private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             if isFocused {
@@ -194,12 +200,13 @@ struct StudyView: View {
                     .frame(width: Self.panelWidth)
                     .transition(.offset(x: -Self.panelWidth))
                 if isInspectorShown {
-                    InspectorPanel(card: card, painting: deck.painting, palette: palette)
+                    InspectorPanel(card: card, painting: deck.painting, palette: palette, isFading: isInspectorFading)
                         .updatesAtOnce(with: card.id)
+                        .onClickOutside(ignoring: inspectorButton) { showInspector(false) }
                         .padding(Self.inspectorInset)
                         .frame(width: stage.width, height: stage.height, alignment: .topTrailing)
                         .offset(x: stage.minX, y: stage.minY)
-                        .transition(.offset(x: InspectorPanel.width + Spacing.xl * 2))
+                        .transition(.opacity)
                 }
                 topBar(card, deck, palette)
                     .updatesAtOnce(with: card.id)
@@ -238,7 +245,10 @@ struct StudyView: View {
 
             Spacer(minLength: Spacing.md)
 
-            Button { rearrange { isFocused = true } } label: {
+            Button {
+                wantsInspector = false
+                rearrange { isFocused = true; isInspectorShown = false }
+            } label: {
                 Label("Focus", systemImage: "viewfinder")
                     .textStyle(.label)
                     .padding(.horizontal, Spacing.md)
@@ -248,9 +258,11 @@ struct StudyView: View {
             .fixedSize()
             .help("Enter focus mode")
 
-            Button { rearrange { isInspectorShown.toggle() } } label: {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium)).glassCircle(TitleBar.controlHeight, tint: palette.control)
+            Button { showInspector(!isInspectorShown) } label: {
+                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium)).glassCircle(TitleBar.controlHeight, tint: isInspectorShown ? palette.controlSelected : palette.control)
             }
+            .accessibilityAddTraits(isInspectorShown ? .isSelected : [])
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { inspectorButton = $0 }
             .help(isInspectorShown ? "Hide inspector" : "Show inspector")
             .accessibilityLabel(isInspectorShown ? "Hide inspector" : "Show inspector")
         }
@@ -338,6 +350,23 @@ struct StudyView: View {
         guard !isRearranging else { return }
         isRearranging = true
         withAnimation(.smooth(duration: 0.35), completionCriteria: .logicallyComplete, change) { isRearranging = false }
+    }
+
+    /// Kept apart from `rearrange`, so a click on Focus that closes the inspector also enters focus mode.
+    private func showInspector(_ isShown: Bool) {
+        wantsInspector = isShown
+        guard !isInspectorFading, isShown != isInspectorShown else { return }
+        if isShown {
+            isInspectorShown = true
+            return
+        }
+        isInspectorFading = true
+        withAnimation(Motion.state, completionCriteria: .logicallyComplete) {
+            isInspectorShown = false
+        } completion: {
+            isInspectorFading = false
+            showInspector(wantsInspector)
+        }
     }
 
     private func setFlipped(_ isFlipped: Bool) {
