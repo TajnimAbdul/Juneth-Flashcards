@@ -63,7 +63,7 @@ extension View {
     }
 }
 
-/// A quiet button that sits inside the glass dock and highlights on hover.
+/// A quiet button that sits inside the glass dock and highlights on hover, in the dock's text colour.
 struct DockButtonStyle: ButtonStyle {
     var padding: CGFloat = Spacing.md
 
@@ -81,7 +81,7 @@ struct DockButtonStyle: ButtonStyle {
                 .fixedSize()
                 .padding(.horizontal, padding)
                 .frame(height: 36)
-                .background(Color.ink.opacity(isHovered && isEnabled ? 0.07 : 0), in: .capsule)
+                .background(.foreground.opacity(isHovered && isEnabled ? 0.07 : 0), in: .capsule)
                 .contentShape(.capsule)
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -94,7 +94,7 @@ struct DockButtonStyle: ButtonStyle {
 
 struct DockDivider: View {
     var body: some View {
-        Rectangle().fill(Color.ink.opacity(0.12)).frame(width: 1, height: 16).accessibilityHidden(true)
+        Rectangle().fill(.foreground.opacity(0.12)).frame(width: 1, height: 16).accessibilityHidden(true)
     }
 }
 

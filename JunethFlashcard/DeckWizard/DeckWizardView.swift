@@ -100,6 +100,7 @@ private struct WizardDock: View {
                 }
             }
         }
+        .foregroundStyle(Color.ink)
         .buttonStyle(DockButtonStyle())
         .padding(6)
         .glassEffect(.regular, in: .capsule)

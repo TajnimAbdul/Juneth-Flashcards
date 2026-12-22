@@ -9,6 +9,7 @@ struct StudyView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.hasTrafficLights) private var hasTrafficLights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
 
     @State private var isInspectorShown = false
     /// True while the inspector fades out.
@@ -19,6 +20,7 @@ struct StudyView: View {
     @State private var inspectorButton = CGRect.zero
     @State private var isChoosingPainting = false
     @State private var isFocused = false
+    @State private var isPointerNearTop = false
     /// True while the panels slide in or out.
     @State private var isRearranging = false
     @State private var progress: Double
@@ -56,6 +58,8 @@ struct StudyView: View {
     private static let dockAllowance: CGFloat = 360
     /// Far enough down to take the credit off the bottom of the window.
     private static let creditDrop: CGFloat = 64
+    /// How close to the top of the window the pointer has to be for the exit focus button to show.
+    private static let exitFocusReach = TitleBar.height * 2
 
     var body: some View {
         GeometryReader { window in
@@ -103,6 +107,9 @@ struct StudyView: View {
 
             controls(card, deck, palette, stage: stage)
                 .contentTransition(.identity)
+        }
+        .onContinuousHover { phase in
+            isPointerNearTop = if case .active(let pointer) = phase { pointer.y < Self.exitFocusReach } else { false }
         }
         .sheet(isPresented: $isChoosingPainting) {
             PaintingPicker { store.setPainting(.artwork($0), forDeck: deck.id) }
@@ -194,7 +201,11 @@ struct StudyView: View {
     private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             if isFocused {
-                exitFocusButton
+                exitFocusButton(palette)
+                    .updatesAtOnce(with: card.id)
+                    // VoiceOver can't bring the pointer to it. Escape works either way.
+                    .opacity(isPointerNearTop || isVoiceOverOn ? 1 : 0)
+                    .animation(Motion.settle(0.2), value: isPointerNearTop)
                     .padding(.trailing, Spacing.md)
                     .frame(height: TitleBar.height)
                     .frame(maxWidth: .infinity, alignment: .trailing)
@@ -236,7 +247,8 @@ struct StudyView: View {
             }
 
             if !session.isComplete {
-                dock(card.style.typeface ?? .cardDefault)
+                dock(card.style.typeface ?? .cardDefault, palette)
+                    .updatesAtOnce(with: card.id)
                     .padding(.bottom, 20)
                     .frame(width: stage.width, height: stage.height, alignment: .bottom)
                     .offset(x: stage.minX, y: stage.minY)
@@ -320,14 +332,14 @@ struct StudyView: View {
         .help("Back to all decks")
     }
 
-    private var exitFocusButton: some View {
+    private func exitFocusButton(_ palette: StudyPalette) -> some View {
         Button { rearrange { isFocused = false } } label: {
             Label("Exit focus", systemImage: "arrow.down.right.and.arrow.up.left")
                 .textStyle(.labelSmall)
-                .foregroundStyle(Color.ink)
+                .foregroundStyle(palette.text)
                 .padding(.horizontal, Spacing.md)
                 .frame(height: 30)
-                .glassCapsule()
+                .glassCapsule(tint: palette.control)
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.cancelAction)
@@ -348,7 +360,7 @@ struct StudyView: View {
         .help(artwork.credit)
     }
 
-    private func dock(_ typeface: Typeface) -> some View {
+    private func dock(_ typeface: Typeface, _ palette: StudyPalette) -> some View {
         HStack(spacing: 2) {
             if session.isFlipped {
                 ForEach(Rating.allCases) { rating in
@@ -360,10 +372,10 @@ struct StudyView: View {
                     .buttonStyle(DockButtonStyle(padding: Spacing.lg))
             }
         }
-        .foregroundStyle(Color.ink)
+        .foregroundStyle(palette.text)
         .buttonStyle(DockButtonStyle())
         .padding(6)
-        .glassEffect(.regular, in: .capsule)
+        .glassEffect(.regular.tint(palette.control), in: .capsule)
         .animation(Motion.settle(0.32), value: session.isFlipped)
         .background {
             // Space turns the card over in either direction.
