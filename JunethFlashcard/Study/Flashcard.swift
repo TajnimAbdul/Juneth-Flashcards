@@ -21,20 +21,27 @@ struct Flashcard: View {
     private var face: Typeface { card.style.typeface ?? .cardDefault }
 
     private func side(_ label: String, trailing: some View, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.lg) {
-            HStack(spacing: Spacing.sm) {
-                DeckBadge(title: deckTitle, palette: palette, face: face)
-                Text(label).textStyle(.mono.face(face)).foregroundStyle(palette.muted)
-                Spacer(minLength: 0)
-                trailing
+        // Switching cards fades from one view to the next, which the GPU does. Left alone, SwiftUI would
+        // blend the old and new text on the CPU for every frame.
+        ZStack {
+            VStack(alignment: .leading, spacing: Spacing.lg) {
+                HStack(spacing: Spacing.sm) {
+                    DeckBadge(title: deckTitle, palette: palette, face: face)
+                    Text(label).textStyle(.mono.face(face)).foregroundStyle(palette.muted)
+                    Spacer(minLength: 0)
+                    trailing
+                }
+                // Scrolls only when the text is taller than the stage.
+                ViewThatFits(in: .vertical) {
+                    content()
+                    ScrollView { content() }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
             }
-            // Scrolls only when the text is taller than the stage.
-            ViewThatFits(in: .vertical) {
-                content()
-                ScrollView { content() }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
+            .id(card.id)
+            .transition(.opacity)
         }
+        .contentTransition(.identity)
         .padding(Spacing.card)
         .background(palette.background, in: .rect(cornerRadius: Radius.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(palette.border))

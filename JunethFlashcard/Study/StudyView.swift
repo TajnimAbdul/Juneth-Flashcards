@@ -91,6 +91,7 @@ struct StudyView: View {
             }
 
             controls(card, deck, palette, stage: stage)
+                .contentTransition(.identity)
         }
     }
 
@@ -194,12 +195,14 @@ struct StudyView: View {
                     .transition(.offset(x: -Self.panelWidth))
                 if isInspectorShown {
                     InspectorPanel(card: card, painting: deck.painting, palette: palette)
+                        .updatesAtOnce(with: card.id)
                         .padding(Self.inspectorInset)
                         .frame(width: stage.width, height: stage.height, alignment: .topTrailing)
                         .offset(x: stage.minX, y: stage.minY)
                         .transition(.offset(x: InspectorPanel.width + Spacing.xl * 2))
                 }
                 topBar(card, deck, palette)
+                    .updatesAtOnce(with: card.id)
                     .transition(.offset(y: -TitleBar.height))
             }
 
@@ -365,5 +368,13 @@ struct StudyView: View {
     private func logStudyTime() {
         store.addStudyTime(min(300, Date.now.timeIntervalSince(clock)))
         clock = .now
+    }
+}
+
+private extension View {
+    /// Shows a new card's details straight away. Animating this much glass along with the card and the
+    /// painting drops frames.
+    func updatesAtOnce(with card: Card.ID) -> some View {
+        transaction(value: card) { $0.animation = nil }
     }
 }

@@ -105,14 +105,12 @@ struct InspectorPanel: View {
         }
         return row(label) {
             HStack(spacing: Spacing.xs) {
-                HexField(label: label, color: binding, palette: palette)
+                HexField(label: label, card: card.id, color: binding, palette: palette)
                 ColorSwatch(color: binding)
                     .frame(width: 44, height: 28)
                     .accessibilityLabel("\(label) color")
             }
         }
-        // A new card means new fields, so half-typed text doesn't carry over.
-        .id("\(card.id)-\(label)")
     }
 
     private var fonts: some View {
@@ -167,6 +165,7 @@ struct InspectorPanel: View {
 /// A hex value that applies as soon as it's valid, and snaps back if left invalid.
 private struct HexField: View {
     let label: String
+    let card: Card.ID
     @Binding var color: RGB
     let palette: StudyPalette
 
@@ -185,6 +184,8 @@ private struct HexField: View {
             .background(palette.field, in: .rect(cornerRadius: Radius.field))
             .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(isFocused ? palette.text : palette.fieldBorder))
             .onAppear { text = color.hex }
+            // Half-typed text doesn't carry over to a new card.
+            .onChange(of: card) { text = color.hex; isFocused = false }
             .onChange(of: text) { _, value in
                 // Three digits could be the start of six, so wait for return.
                 if isFocused, value.filter(\.isHexDigit).count == 6, let parsed = RGB(hex: value) { color = parsed }

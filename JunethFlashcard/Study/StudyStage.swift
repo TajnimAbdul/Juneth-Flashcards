@@ -82,6 +82,8 @@ struct StudyStage<Cards: View, Silhouettes: View>: View, Animatable {
                         if let mask {
                             Image(decorative: mask, scale: 1)
                                 .resizable()
+                                // Already a new image on every frame, so there's nothing to blend between.
+                                .contentTransition(.identity)
                                 .blur(radius: isFrosted ? frostRadius : 10)
                                 // Keeps the blur from fading the painting at the window's edges.
                                 .padding(isFrosted ? -80 : -20)
