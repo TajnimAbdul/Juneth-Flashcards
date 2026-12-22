@@ -41,8 +41,7 @@ struct HomeView: View {
             }
             .scrollIndicators(.automatic)
             .id(openFolder?.id)
-            // Pinned, so it stays level with the traffic lights as the decks scroll under it.
-            .safeAreaBar(edge: .top, spacing: 0) {
+            .topBar {
                 HomeHeader(
                     folder: openFolder,
                     closeFolder: { openFolder = nil },
@@ -199,7 +198,6 @@ private struct HomeHeader: View {
         }
         .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.xl)
         .padding(.trailing, Spacing.md)
-        .frame(height: TitleBar.height)
     }
 }
 

@@ -23,7 +23,7 @@ struct StudyQueuePanel: View {
             .padding(.bottom, Spacing.panel)
         }
         .scrollIndicators(.never)
-        .safeAreaBar(edge: .top, spacing: 0) { header }
+        .topBar { header }
     }
 
     private var header: some View {
@@ -41,7 +41,6 @@ struct StudyQueuePanel: View {
         .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
         .padding(.trailing, Spacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: TitleBar.height)
     }
 
     private func list(_ title: String, _ ids: [Card.ID]) -> some View {

@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// The numbers are those of a standard macOS toolbar, the same as Safari's: the lights start 19 points
 /// from the top and left of the window, and everything beside them is centred on the same line.
-enum TitleBar {
+nonisolated enum TitleBar {
     static let height: CGFloat = 52
     static let controlHeight: CGFloat = 36
     /// Where a top bar's content starts, just past the traffic lights.
@@ -19,6 +19,44 @@ extension EnvironmentValues {
 extension View {
     /// Gives the window a title bar as tall as `TitleBar.height`, with the traffic lights centred in it.
     func standardTitleBar() -> some View { modifier(StandardTitleBar()) }
+
+    /// Pins a top bar over a scroll view, whose content fades away as it passes underneath.
+    func topBar(@ViewBuilder _ bar: () -> some View) -> some View {
+        contentMargins(.top, TitleBar.height)
+            // The system effect is a frosted strip with a line under it.
+            .scrollEdgeEffectHidden(true, for: .top)
+            .mask(TopBarFade())
+            .contentShape(TopBarCutout())
+            .overlay(alignment: .top) { bar().frame(height: TitleBar.height) }
+    }
+}
+
+/// Hides everything level with the traffic lights, then eases in to full strength just below the bar.
+private struct TopBarFade: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(
+                stops: [
+                    .init(color: .clear, location: 0.35),
+                    .init(color: .black.opacity(0.15), location: 0.52),
+                    .init(color: .black.opacity(0.5), location: 0.68),
+                    .init(color: .black.opacity(0.85), location: 0.84),
+                    .init(color: .black, location: 1),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .frame(height: TitleBar.height + Spacing.lg)
+            Color.black
+        }
+    }
+}
+
+/// Leaves out the bar, so content that has faded away can't be clicked.
+private struct TopBarCutout: Shape {
+    nonisolated func path(in rect: CGRect) -> Path {
+        Path(rect.divided(atDistance: TitleBar.height, from: .minYEdge).remainder)
+    }
 }
 
 private struct StandardTitleBar: ViewModifier {
