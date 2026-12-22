@@ -1,0 +1,97 @@
+import Foundation
+import Observation
+
+enum Rating: Int, CaseIterable, Identifiable {
+    case again = -1, hard, good, easy
+
+    var id: Self { self }
+
+    var label: String {
+        switch self {
+        case .again: "Again"
+        case .hard: "Hard"
+        case .good: "Good"
+        case .easy: "Easy"
+        }
+    }
+
+    /// Days of mastery gained or lost.
+    var masteryChange: Int { rawValue }
+}
+
+/// One sitting: which cards are left, which are done, and which is on the stage.
+@Observable
+final class StudySession: Identifiable {
+    enum Outcome { case requeued, reviewed }
+
+    private let allCards: [Card.ID]
+    private(set) var queue: [Card.ID]
+    private(set) var reviewed: [Card.ID] = []
+    private(set) var activeID: Card.ID?
+    /// Changes whenever a rating brings up a new card.
+    private(set) var turn = 0
+    var isFlipped = false
+
+    private var hardCounts: [Card.ID: Int] = [:]
+
+    /// Starts at `first` when given, keeping the rest in order behind it.
+    init(cards: [Card.ID], startingAt first: Card.ID? = nil) {
+        allCards = cards
+        if let first, let index = cards.firstIndex(of: first) {
+            queue = Array(cards[index...] + cards[..<index])
+        } else {
+            queue = cards
+        }
+        activeID = queue.first
+    }
+
+    var isComplete: Bool { activeID == nil }
+
+    func select(_ id: Card.ID) {
+        activeID = id
+        isFlipped = false
+    }
+
+    /// Again sends the card to the back of the queue. Hard does too, unless it is the
+    /// second Hard in a row. Everything else finishes the card.
+    @discardableResult
+    func rate(_ rating: Rating) -> Outcome? {
+        guard let id = activeID else { return nil }
+
+        var outcome = Outcome.reviewed
+        switch rating {
+        case .again:
+            outcome = .requeued
+            hardCounts[id] = 0
+        case .hard:
+            let count = hardCounts[id, default: 0] + 1
+            outcome = count >= 2 ? .reviewed : .requeued
+            hardCounts[id] = count >= 2 ? 0 : count
+        case .good, .easy:
+            hardCounts[id] = 0
+        }
+
+        queue.removeAll { $0 == id }
+        switch outcome {
+        case .requeued:
+            reviewed.removeAll { $0 == id }
+            queue.append(id)
+        case .reviewed:
+            if !reviewed.contains(id) { reviewed.append(id) }
+        }
+
+        activeID = queue.first
+        isFlipped = false
+        turn += 1
+        return outcome
+    }
+
+    func restart() {
+        queue = allCards
+        reviewed = []
+        hardCounts = [:]
+        activeID = queue.first
+        isFlipped = false
+        turn += 1
+    }
+}

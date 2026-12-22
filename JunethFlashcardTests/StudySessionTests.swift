@@ -1,0 +1,63 @@
+import Foundation
+import Testing
+@testable import JunethFlashcard
+
+@MainActor
+struct StudySessionTests {
+    private let ids = (0..<3).map { _ in UUID() }
+
+    @Test func startsAtTheChosenCardAndKeepsTheRestInOrder() {
+        let session = StudySession(cards: ids, startingAt: ids[1])
+        #expect(session.queue == [ids[1], ids[2], ids[0]])
+        #expect(session.activeID == ids[1])
+    }
+
+    @Test func goodFinishesTheCard() {
+        let session = StudySession(cards: ids)
+        session.isFlipped = true
+        #expect(session.rate(.good) == .reviewed)
+        #expect(session.queue == [ids[1], ids[2]])
+        #expect(session.reviewed == [ids[0]])
+        #expect(session.activeID == ids[1])
+        #expect(!session.isFlipped)
+    }
+
+    @Test func againSendsTheCardToTheBack() {
+        let session = StudySession(cards: ids)
+        #expect(session.rate(.again) == .requeued)
+        #expect(session.queue == [ids[1], ids[2], ids[0]])
+        #expect(session.reviewed.isEmpty)
+    }
+
+    @Test func secondHardInARowFinishesTheCard() {
+        let session = StudySession(cards: [ids[0]])
+        #expect(session.rate(.hard) == .requeued)
+        #expect(session.rate(.hard) == .reviewed)
+        #expect(session.isComplete)
+    }
+
+    @Test func againResetsTheHardCount() {
+        let session = StudySession(cards: [ids[0]])
+        session.rate(.hard)
+        session.rate(.again)
+        #expect(session.rate(.hard) == .requeued)
+    }
+
+    @Test func revisitedCardIsNeverInBothLists() {
+        let session = StudySession(cards: ids)
+        session.rate(.good)
+        session.select(ids[0])
+        session.rate(.again)
+        #expect(session.queue == [ids[1], ids[2], ids[0]])
+        #expect(session.reviewed.isEmpty)
+    }
+
+    @Test func restartBringsEveryCardBack() {
+        let session = StudySession(cards: ids)
+        for _ in ids { session.rate(.easy) }
+        #expect(session.isComplete)
+        session.restart()
+        #expect(session.queue == ids)
+        #expect(session.activeID == ids[0])
+    }
+}

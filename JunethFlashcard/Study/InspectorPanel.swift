@@ -1,0 +1,215 @@
+import SwiftUI
+
+/// Colours and typeface for the current card.
+struct InspectorPanel: View {
+    let card: Card
+    let painting: Painting
+    let palette: StudyPalette
+    @Binding var typeface: Typeface
+
+    @Environment(LibraryStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: Spacing.md) {
+                preview
+                divider
+                colors
+                divider
+                fonts
+            }
+            .padding(.horizontal, Spacing.panel)
+            .padding(.vertical, Spacing.md)
+        }
+        .scrollIndicators(.never)
+    }
+
+    private var divider: some View { Rectangle().fill(palette.divider).frame(height: 1) }
+
+    private var preview: some View {
+        PaintingView(painting: painting)
+            .frame(height: 112)
+            .overlay {
+                VStack(alignment: .leading) {
+                    Text("Custom Style").textStyle(.labelSmall.face(typeface)).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer()
+                    Text(card.mastery.progress.percentText)
+                        .textStyle(.monoTiny.face(typeface))
+                        .contentTransition(.numericText())
+                        .opacity(0.7)
+                }
+                .foregroundStyle(palette.card.ink)
+                .padding(.horizontal, 10)
+                .padding(.vertical, Spacing.sm)
+                .frame(width: 96, height: 80, alignment: .leading)
+                .background(palette.card.background, in: .rect(cornerRadius: Radius.tile))
+                .overlay(RoundedRectangle(cornerRadius: Radius.tile).strokeBorder(Color.ink.opacity(0.10)))
+                .shadow(color: .black.opacity(0.12), radius: 5, y: 3)
+            }
+            .clipShape(.rect(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.ink.opacity(0.10)))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Card preview, \(card.mastery.progress.percentText) revealed")
+    }
+
+    private var colors: some View {
+        VStack(spacing: Spacing.sm) {
+            HStack {
+                sectionTitle("Color")
+                Spacer()
+                Button { store.setStyle(CardStyle(), for: card.id) } label: {
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.muted)
+                }
+                .buttonStyle(QuietCircleButtonStyle(diameter: 24))
+                .help("Reset colors")
+                .accessibilityLabel("Reset card colors")
+            }
+            row("Backdrop") {
+                PaintingView(painting: painting)
+                    .frame(width: 44, height: 28)
+                    .clipShape(.capsule)
+                    .overlay(Capsule().strokeBorder(Color.ink.opacity(0.15)))
+            }
+            colorRow("Flashcard", palette.card.card, \.card)
+            colorRow("Font", palette.card.font, \.font)
+            colorRow("Blank canvas", palette.card.canvas, \.canvas)
+        }
+    }
+
+    private func colorRow(_ label: String, _ value: RGB, _ keyPath: WritableKeyPath<CardStyle, RGB?>) -> some View {
+        let binding = Binding { value } set: { newValue in
+            // Colour wells echo the value they're given. Only a real change becomes a custom colour.
+            guard newValue.hex != value.hex else { return }
+            var style = card.style
+            style[keyPath: keyPath] = newValue
+            store.setStyle(style, for: card.id)
+        }
+        return row(label) {
+            HStack(spacing: Spacing.xs) {
+                HexField(label: label, color: binding, palette: palette)
+                ColorSwatch(color: binding)
+                    .frame(width: 44, height: 28)
+                    .accessibilityLabel("\(label) color")
+            }
+        }
+        // A new card means new fields, so half-typed text doesn't carry over.
+        .id("\(card.id)-\(label)")
+    }
+
+    private var fonts: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            sectionTitle("Font")
+            HStack(spacing: Spacing.xs) {
+                ForEach(Typeface.allCases) { option in
+                    let isActive = option == typeface
+                    Button { typeface = option } label: {
+                        HoverReader { isHovered in
+                            Text(option.label)
+                                .textStyle(.labelSmall.face(option))
+                                .foregroundStyle(palette.text)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 28)
+                                .background(palette.fontButton(isActive: isActive, isHovered: isHovered), in: .capsule)
+                                .overlay(Capsule().strokeBorder(palette.fontButtonBorder(isActive: isActive)))
+                                .contentShape(.capsule)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isActive ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .textStyle(.section)
+            .textCase(.uppercase)
+            .foregroundStyle(palette.text.opacity(0.8))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func row(_ label: String, @ViewBuilder control: () -> some View) -> some View {
+        HStack {
+            Text(label).textStyle(.body).foregroundStyle(palette.text)
+            Spacer()
+            control()
+        }
+    }
+}
+
+/// A hex value that applies as soon as it's valid, and snaps back if left invalid.
+private struct HexField: View {
+    let label: String
+    @Binding var color: RGB
+    let palette: StudyPalette
+
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("\(label) hex value", text: $text)
+            .textFieldStyle(.plain)
+            .labelsHidden()
+            .font(Font(TextStyle(face: .mono, size: 11, weight: .medium, lineHeight: 14).nsFont))
+            .foregroundStyle(palette.text)
+            .multilineTextAlignment(.center)
+            .focused($isFocused)
+            .frame(width: 80, height: 32)
+            .background(palette.field, in: .rect(cornerRadius: Radius.field))
+            .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(isFocused ? palette.text : palette.fieldBorder))
+            .onAppear { text = color.hex }
+            .onChange(of: text) { _, value in
+                // Three digits could be the start of six, so wait for return.
+                if isFocused, value.filter(\.isHexDigit).count == 6, let parsed = RGB(hex: value) { color = parsed }
+            }
+            .onChange(of: color) { _, value in
+                if !isFocused { text = value.hex }
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused { commit() }
+            }
+            .onSubmit(commit)
+    }
+
+    private func commit() {
+        if let parsed = RGB(hex: text) { color = parsed }
+        text = (RGB(hex: text) ?? color).hex
+    }
+}
+
+/// The system colour well, drawn as a plain swatch.
+private struct ColorSwatch: NSViewRepresentable {
+    @Binding var color: RGB
+
+    func makeNSView(context: Context) -> NSColorWell {
+        let well = NSColorWell(style: .minimal)
+        well.supportsAlpha = false
+        well.target = context.coordinator
+        well.action = #selector(Coordinator.colorChanged)
+        return well
+    }
+
+    func updateNSView(_ well: NSColorWell, context: Context) {
+        context.coordinator.color = $color
+        if RGB(well.color)?.hex != color.hex { well.color = color.nsColor }
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSColorWell, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? 44, height: proposal.height ?? 28)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(color: $color) }
+
+    final class Coordinator: NSObject {
+        var color: Binding<RGB>
+
+        init(color: Binding<RGB>) { self.color = color }
+
+        @objc func colorChanged(_ well: NSColorWell) {
+            if let value = RGB(well.color) { color.wrappedValue = value }
+        }
+    }
+}

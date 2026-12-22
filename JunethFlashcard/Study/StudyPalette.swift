@@ -1,0 +1,53 @@
+import SwiftUI
+
+/// Colours for the panels around the stage. A custom card colour tints the whole workspace.
+struct StudyPalette {
+    let card: CardPalette
+
+    private var isCustom: Bool { card.isCustom }
+    private var isDark: Bool { card.isDark }
+
+    private func mix(_ amount: Double, _ opacity: Double) -> Color {
+        card.card.mixed(with: card.font, amount).color(opacity)
+    }
+
+    var blank: Color { card.canvas.color() }
+    var frost: Color {
+        if isCustom { return mix(0.05, 0.58) }
+        return isDark ? RGB(0x141416).color(0.75) : RGB(0xF3F3F5).color(0.65)
+    }
+
+    var text: Color { isCustom ? card.ink : .ink }
+    var muted: Color { isCustom ? card.font.mixed(with: card.card, 0.22).color() : .inkMuted }
+    var divider: Color { isCustom ? mix(0.14, 0.35) : Color.ink.opacity(0.10) }
+
+    func row(isActive: Bool, isHovered: Bool) -> Color {
+        if isCustom {
+            if isActive { return mix(0.13, 0.78) }
+            return card.card.luminance > 0.45 ? card.card.mixed(with: .white, 0.42).color(0.80) : mix(0.12, 0.76)
+        }
+        if isDark { return .white.opacity(isActive ? 0.11 : isHovered ? 0.08 : 0.045) }
+        return .white.opacity(isActive ? 0.85 : isHovered ? 0.75 : 0.50)
+    }
+
+    func rowBorder(isActive: Bool) -> Color {
+        if isCustom { return isActive ? mix(0.24, 0.55) : mix(0.14, 0.35) }
+        return Color.ink.opacity(isActive ? 0.15 : 0.06)
+    }
+
+    func fontButton(isActive: Bool, isHovered: Bool) -> Color {
+        if isCustom { return isActive ? mix(0.13, 0.78) : mix(0.05, 0.52) }
+        return Color.ink.opacity(isActive ? 0.11 : isHovered ? 0.08 : 0.045)
+    }
+
+    func fontButtonBorder(isActive: Bool) -> Color {
+        if isCustom { return isActive ? mix(0.24, 0.55) : mix(0.14, 0.35) }
+        return isActive ? Color.ink.opacity(0.15) : .clear
+    }
+
+    var field: Color { isCustom ? mix(0.05, 0.52) : .white.opacity(isDark ? 0.06 : 0.60) }
+    var fieldBorder: Color { isCustom ? mix(0.14, 0.35) : Color.ink.opacity(0.10) }
+
+    /// Tint for the glass controls that float over the stage.
+    var control: Color { mix(0.05, isCustom ? 0.58 : 0.45) }
+}

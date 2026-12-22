@@ -1,0 +1,38 @@
+import SwiftUI
+
+/// The colours of one card. Custom card and font colours are mixed to derive
+/// borders, badges and inset boxes, so any combination still looks of a piece.
+struct CardPalette {
+    let card: RGB
+    let font: RGB
+    let canvas: RGB
+    let isCustom: Bool
+    let isDark: Bool
+
+    init(_ style: CardStyle, _ scheme: ColorScheme) {
+        isDark = scheme == .dark
+        let defaults = Self.defaults(scheme)
+        card = style.card ?? defaults.card
+        font = style.font ?? defaults.font
+        canvas = style.canvas ?? defaults.canvas
+        isCustom = card != defaults.card
+        hasCustomFont = font != defaults.font
+    }
+
+    private let hasCustomFont: Bool
+
+    static func defaults(_ scheme: ColorScheme) -> (card: RGB, font: RGB, canvas: RGB) {
+        scheme == .dark ? (RGB(0x1C1C1E), RGB(0xF2F2F7), RGB(0x141416)) : (RGB(0xFFFFFF), RGB(0x191B23), RGB(0xFAF8FF))
+    }
+
+    var background: Color { card.color() }
+    var ink: Color { font.color() }
+    var muted: Color { isCustom || hasCustomFont ? font.mixed(with: card, 0.24).color() : .inkMuted }
+    var border: Color { isCustom ? card.mixed(with: font, 0.14).color() : .hairline }
+    var inset: Color {
+        if isCustom { return card.mixed(with: font, 0.065).color() }
+        return isDark ? .white.opacity(0.05) : .surfaceLow
+    }
+    var badgeInk: Color { isCustom ? ink : muted }
+    var badgeBorder: Color { isCustom ? border : .clear }
+}

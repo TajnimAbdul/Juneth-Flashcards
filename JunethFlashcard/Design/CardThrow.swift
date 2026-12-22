@@ -1,0 +1,69 @@
+import SwiftUI
+
+/// Tosses a finished card off screen in an arc, then calls `onFinish`.
+struct ThrownCard<Content: View>: View {
+    enum Direction: CGFloat { case left = -1, right = 1 }
+
+    let direction: Direction
+    /// The width of the window, so the card always clears the edge.
+    let distance: CGFloat
+    let onFinish: () -> Void
+    @ViewBuilder let content: Content
+
+    @State private var progress = 0.0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        content
+            .modifier(ThrowArc(progress: progress, direction: direction.rawValue, distance: distance))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(.linear(duration: Motion.throwDuration(reduced: reduceMotion))) {
+                    progress = 1
+                } completion: {
+                    onFinish()
+                }
+            }
+    }
+}
+
+private struct ThrowArc: ViewModifier, Animatable {
+    var progress: Double
+    let direction: CGFloat
+    let distance: CGFloat
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .scaleEffect(1 - 0.1 * progress)
+            .rotationEffect(.degrees(77.8 * progress * direction))
+            // Rises about 120 points, then falls away.
+            .offset(x: 1.15 * distance * progress * direction, y: 1000 * progress * (progress - 0.7))
+            .opacity(min(1, (1 - progress) * 8))
+    }
+}
+
+/// Settles a new card into place as the previous one leaves.
+private struct RevealOnAppear: ViewModifier {
+    let isEnabled: Bool
+    @State private var isRevealed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let isSettled = isRevealed || !isEnabled
+        content
+            .scaleEffect(isSettled ? 1 : 0.95)
+            .offset(y: isSettled ? 0 : 8)
+            .opacity(isSettled ? 1 : 0.72)
+            .onAppear { withAnimation(Motion.reveal(reduced: reduceMotion)) { isRevealed = true } }
+    }
+}
+
+extension View {
+    func revealOnAppear(_ isEnabled: Bool = true) -> some View { modifier(RevealOnAppear(isEnabled: isEnabled)) }
+}
