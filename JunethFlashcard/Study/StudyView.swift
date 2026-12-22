@@ -37,6 +37,8 @@ struct StudyView: View {
 
     private static let panelWidth: CGFloat = 288
     private static let cardWidth: CGFloat = 576
+    /// Room above and below the card for the dock.
+    private static let cardClearance: CGFloat = 168
 
     var body: some View {
         GeometryReader { window in
@@ -77,7 +79,7 @@ struct StudyView: View {
             )
 
             if !isFocused {
-                StudyQueuePanel(session: session, deckTitle: deck.title, palette: palette, exit: exit)
+                StudyQueuePanel(session: session, palette: palette, exit: exit)
                     .frame(width: Self.panelWidth)
                     .transition(.opacity)
                 if isInspectorShown {
@@ -88,7 +90,13 @@ struct StudyView: View {
                 }
             }
 
-            self.stage(card, deck, palette, size: stage.size)
+            if !isFocused {
+                topBar(card, deck, palette)
+                    .padding(.leading, Self.panelWidth)
+                    .transition(.opacity)
+            }
+
+            self.stage(card, deck, size: stage.size)
                 .frame(width: stage.width, height: stage.height)
                 .overlay {
                     RoundedRectangle(cornerRadius: isFocused ? 0 : Radius.tile)
@@ -106,7 +114,7 @@ struct StudyView: View {
                 .id(thrown.id)
                 .transition(.identity)
                 .frame(width: min(Self.cardWidth, stage.width - Spacing.xl * 2))
-                .frame(maxHeight: stage.height - 200)
+                .frame(maxHeight: stage.height - Self.cardClearance)
                 .position(x: stage.midX + thrown.offset.width, y: stage.midY + thrown.offset.height)
             }
         }
@@ -119,15 +127,15 @@ struct StudyView: View {
         let trailing = isInspectorShown ? Self.panelWidth : Spacing.md
         return CGRect(
             x: Self.panelWidth,
-            y: Spacing.md,
+            y: TitleBar.height,
             width: max(0, window.width - Self.panelWidth - trailing),
-            height: max(0, window.height - Spacing.md * 2)
+            height: max(0, window.height - TitleBar.height - Spacing.md)
         )
     }
 
     // MARK: Stage
 
-    private func stage(_ card: Card, _ deck: Deck, _ palette: StudyPalette, size: CGSize) -> some View {
+    private func stage(_ card: Card, _ deck: Deck, size: CGSize) -> some View {
         ZStack {
             Group {
                 if session.isComplete {
@@ -148,15 +156,14 @@ struct StudyView: View {
                     .transition(.identity)
                 }
             }
-            .frame(maxWidth: Self.cardWidth, maxHeight: max(200, size.height - 200))
+            .frame(maxWidth: Self.cardWidth, maxHeight: max(200, size.height - Self.cardClearance))
             .padding(.horizontal, Spacing.xl)
 
             if isFocused {
                 exitFocusButton
+                    .padding(.trailing, Spacing.md)
+                    .frame(height: TitleBar.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .padding(Spacing.lg)
-            } else {
-                topBar(card, deck, palette).frame(maxHeight: .infinity, alignment: .top)
             }
 
             if !session.isComplete {
@@ -168,7 +175,7 @@ struct StudyView: View {
     private func topBar(_ card: Card, _ deck: Deck, _ palette: StudyPalette) -> some View {
         HStack(spacing: Spacing.sm) {
             Button(action: exit) {
-                Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).glassCircle(36, tint: palette.control)
+                Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).glassCircle(TitleBar.controlHeight, tint: palette.control)
             }
             .help("Back to all decks")
             .accessibilityLabel("Back to all decks")
@@ -179,7 +186,7 @@ struct StudyView: View {
             }
             .lineLimit(1)
             .padding(.horizontal, Spacing.md)
-            .frame(height: 44)
+            .frame(height: TitleBar.controlHeight)
             .glassEffect(.regular.tint(palette.control), in: .capsule)
 
             Spacer(minLength: Spacing.md)
@@ -188,28 +195,22 @@ struct StudyView: View {
                 Label("Focus", systemImage: "viewfinder")
                     .textStyle(.label)
                     .padding(.horizontal, Spacing.md)
-                    .frame(height: 36)
+                    .frame(height: TitleBar.controlHeight)
                     .glassCapsule(tint: palette.control)
             }
             .fixedSize()
             .help("Enter focus mode")
 
             Button { isInspectorShown.toggle() } label: {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium)).glassCircle(36, tint: palette.control)
+                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium)).glassCircle(TitleBar.controlHeight, tint: palette.control)
             }
             .help(isInspectorShown ? "Hide inspector" : "Show inspector")
             .accessibilityLabel(isInspectorShown ? "Hide inspector" : "Show inspector")
         }
         .buttonStyle(.plain)
         .foregroundStyle(palette.text)
-        .padding(.horizontal, Spacing.lg)
-        .padding(.top, Spacing.md)
-        .padding(.bottom, Spacing.xl)
-        .background {
-            LinearGradient(colors: [.black.opacity(0.25), .black.opacity(0.10), .clear], startPoint: .top, endPoint: .bottom)
-                .clipShape(.rect(topLeadingRadius: Radius.tile, topTrailingRadius: Radius.tile))
-                .allowsHitTesting(false)
-        }
+        .padding(.trailing, Spacing.panel)
+        .frame(height: TitleBar.height)
     }
 
     private var exitFocusButton: some View {

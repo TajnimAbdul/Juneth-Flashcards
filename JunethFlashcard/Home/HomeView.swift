@@ -28,13 +28,6 @@ struct HomeView: View {
 
             ScrollView {
                 VStack(spacing: 0) {
-                    HomeHeader(
-                        folder: openFolder,
-                        closeFolder: { openFolder = nil },
-                        addCard: addCard,
-                        createDeck: createDeck,
-                        resume: { studyToday(nil) }
-                    )
                     if let openFolder {
                         DeckGrid(decks: store.decks(in: openFolder), folders: [], openDeck: study, openFolder: { _ in })
                             .frame(maxWidth: Self.contentWidth)
@@ -48,6 +41,16 @@ struct HomeView: View {
             }
             .scrollIndicators(.automatic)
             .id(openFolder?.id)
+            // Pinned, so it stays level with the traffic lights as the decks scroll under it.
+            .safeAreaBar(edge: .top, spacing: 0) {
+                HomeHeader(
+                    folder: openFolder,
+                    closeFolder: { openFolder = nil },
+                    addCard: addCard,
+                    createDeck: createDeck,
+                    resume: { studyToday(nil) }
+                )
+            }
 
             SettingsMenu()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -143,10 +146,12 @@ private struct HomeHeader: View {
     let createDeck: () -> Void
     let resume: () -> Void
 
+    @Environment(\.hasTrafficLights) private var hasTrafficLights
+
     var body: some View {
         HStack(spacing: Spacing.sm) {
             Button(action: closeFolder) {
-                Text(AppInfo.name).textStyle(.titleLarge).foregroundStyle(Color.ink)
+                Text(AppInfo.shortName).textStyle(.titleLarge).foregroundStyle(Color.ink)
             }
             .buttonStyle(.plain)
             .allowsHitTesting(folder != nil)
@@ -169,7 +174,7 @@ private struct HomeHeader: View {
                 Image(systemName: "plus")
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Color.ink)
-                    .glassCircle(40)
+                    .glassCircle(TitleBar.controlHeight)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
@@ -185,16 +190,16 @@ private struct HomeHeader: View {
                         Image(systemName: "arrow.right").font(.system(size: 13, weight: .semibold))
                     }
                     .foregroundStyle(Color.ink)
-                    .padding(.horizontal, Spacing.lg)
-                    .frame(height: 40)
+                    .padding(.horizontal, Spacing.panel)
+                    .frame(height: TitleBar.controlHeight)
                     .glassCapsule()
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, Spacing.xl)
-        .padding(.top, Spacing.lg + Spacing.sm)
-        .padding(.bottom, Spacing.sm)
+        .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.xl)
+        .padding(.trailing, Spacing.md)
+        .frame(height: TitleBar.height)
     }
 }
 

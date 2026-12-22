@@ -3,26 +3,14 @@ import SwiftUI
 /// Cards still to study, then cards already reviewed.
 struct StudyQueuePanel: View {
     let session: StudySession
-    let deckTitle: String
     let palette: StudyPalette
     let exit: () -> Void
+
+    @Environment(\.hasTrafficLights) private var hasTrafficLights
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.lg) {
-                Button(action: exit) {
-                    HoverReader { isHovered in
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(AppInfo.name).font(Font(TextStyle.title.nsFont)).foregroundStyle(palette.text)
-                            Text(deckTitle).font(Font(TextStyle.bodySmall.nsFont)).foregroundStyle(palette.muted)
-                        }
-                        .opacity(isHovered ? 0.8 : 1)
-                        .contentShape(.rect)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help("Back to all decks")
-
                 list("Study queue", session.queue)
 
                 if !session.reviewed.isEmpty {
@@ -30,11 +18,30 @@ struct StudyQueuePanel: View {
                     list("Reviewed", session.reviewed)
                 }
             }
-            .padding(Spacing.panel)
-            // Clears the window's close, minimise and zoom buttons.
-            .padding(.top, 20)
+            .padding(.horizontal, Spacing.panel)
+            .padding(.top, Spacing.sm)
+            .padding(.bottom, Spacing.panel)
         }
         .scrollIndicators(.never)
+        .safeAreaBar(edge: .top, spacing: 0) { header }
+    }
+
+    private var header: some View {
+        Button(action: exit) {
+            HoverReader { isHovered in
+                Text(AppInfo.shortName)
+                    .textStyle(.titleLarge)
+                    .foregroundStyle(palette.text)
+                    .opacity(isHovered ? 0.8 : 1)
+                    .contentShape(.rect)
+            }
+        }
+        .buttonStyle(.plain)
+        .help("Back to all decks")
+        .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
+        .padding(.trailing, Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(height: TitleBar.height)
     }
 
     private func list(_ title: String, _ ids: [Card.ID]) -> some View {

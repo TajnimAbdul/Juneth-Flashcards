@@ -20,9 +20,10 @@ struct InspectorPanel: View {
                 fonts
             }
             .padding(.horizontal, Spacing.panel)
-            .padding(.vertical, Spacing.md)
+            .padding(.bottom, Spacing.md)
         }
         .scrollIndicators(.never)
+        .padding(.top, TitleBar.height)
     }
 
     private var divider: some View { Rectangle().fill(palette.divider).frame(height: 1) }
