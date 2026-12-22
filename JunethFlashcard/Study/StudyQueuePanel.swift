@@ -58,23 +58,21 @@ private struct QueueRow: View {
     var body: some View {
         if let card = store.card(id) {
             Button(action: select) {
-                HoverReader { isHovered in
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(card.title).textStyle(.title).foregroundStyle(palette.text)
-                        HStack {
-                            Text(store.deck(containing: id)?.title ?? "").textStyle(.bodySmall)
-                            Spacer()
-                            Text(card.mastery.progress.percentText).textStyle(.mono)
-                        }
-                        .foregroundStyle(palette.muted)
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    Text(card.title).textStyle(.title).foregroundStyle(palette.text)
+                    HStack {
+                        Text(store.deck(containing: id)?.title ?? "").textStyle(.bodySmall)
+                        Spacer()
+                        Text(card.mastery.progress.percentText).textStyle(.mono)
                     }
-                    .lineLimit(1)
-                    .padding(Spacing.md)
-                    .background(palette.row(isActive: isActive, isHovered: isHovered), in: .rect(cornerRadius: Radius.tile))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.tile).strokeBorder(palette.rowBorder(isActive: isActive)))
-                    .shadow(color: .black.opacity(isActive ? 0.06 : 0), radius: 2, y: 1)
-                    .contentShape(.rect(cornerRadius: Radius.tile))
+                    .foregroundStyle(palette.muted)
                 }
+                .lineLimit(1)
+                .padding(Spacing.md)
+                .lightsUp(in: .rect(cornerRadius: Radius.tile), palette.hoverLight)
+                .background(palette.row(isActive: isActive), in: .rect(cornerRadius: Radius.tile))
+                .overlay(RoundedRectangle(cornerRadius: Radius.tile).strokeBorder(palette.rowBorder(isActive: isActive)))
+                .shadow(color: .black.opacity(isActive ? 0.06 : 0), radius: 2, y: 1)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isActive ? .isSelected : [])

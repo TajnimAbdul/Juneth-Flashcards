@@ -153,7 +153,7 @@ private struct ArtworkTile: View {
                         .foregroundStyle(.white)
                         .padding(10)
                 }
-                .overlay(Color.white.opacity(isHovered ? 0.08 : 0))
+                .overlay(Color.hoverLight.opacity(isHovered ? 1 : 0))
                 .clipShape(.rect(cornerRadius: Radius.field))
                 .contentShape(.rect(cornerRadius: Radius.field))
         }

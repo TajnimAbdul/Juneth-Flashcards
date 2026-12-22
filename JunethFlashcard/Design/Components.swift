@@ -41,38 +41,84 @@ struct PaintingView: View {
     }
 }
 
-/// Text or icon on interactive Liquid Glass.
+/// A button's text or icon on interactive Liquid Glass.
 struct GlassLabel<S: Shape>: ViewModifier {
     let shape: S
-    var tint: Color?
+    let tint: Color?
+    let hoverLight: Color
 
     func body(content: Content) -> some View {
         content
-            .contentShape(shape)
+            .lightsUp(in: shape, hoverLight)
             .glassEffect(.regular.tint(tint).interactive(), in: shape)
     }
 }
 
 extension View {
-    func glassCircle(_ diameter: CGFloat, tint: Color? = nil) -> some View {
-        frame(width: diameter, height: diameter).modifier(GlassLabel(shape: .circle, tint: tint))
+    func glassCircle(_ diameter: CGFloat, tint: Color? = nil, hoverLight: Color = .hoverLight) -> some View {
+        frame(width: diameter, height: diameter).modifier(GlassLabel(shape: .circle, tint: tint, hoverLight: hoverLight))
     }
 
-    func glassCapsule(tint: Color? = nil) -> some View {
-        modifier(GlassLabel(shape: .capsule, tint: tint))
+    func glassCapsule(tint: Color? = nil, hoverLight: Color = .hoverLight) -> some View {
+        modifier(GlassLabel(shape: .capsule, tint: tint, hoverLight: hoverLight))
+    }
+
+    /// Lights a button up under the pointer, as Safari's do. Goes before the button's own background, and
+    /// makes `shape` the area that can be clicked. The light can be drawn smaller than that with `inset`.
+    func lightsUp(in shape: some Shape, _ light: Color = .hoverLight, inset: CGFloat = 0) -> some View {
+        modifier(HoverLight(shape: shape, light: light, inset: inset))
     }
 }
 
-/// A quiet button that sits inside the glass dock and highlights on hover, in the dock's text colour.
+private struct HoverLight<S: Shape>: ViewModifier {
+    let shape: S
+    let light: Color
+    let inset: CGFloat
+
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                shape.fill(light)
+                    .padding(inset)
+                    .opacity(isHovered && isEnabled ? 1 : 0)
+                    .animation(Motion.state, value: isHovered)
+            }
+            .contentShape(shape)
+            .onHover { isHovered = $0 }
+    }
+}
+
+/// The app's name in a top bar, as the label of a button that leads home.
+struct AppTitle: View {
+    var hoverLight = Color.hoverLight
+
+    var body: some View {
+        Text(AppInfo.shortName)
+            .textStyle(.titleLarge)
+            .padding(.horizontal, Spacing.sm)
+            .frame(height: TitleBar.controlHeight)
+            .lightsUp(in: .capsule, hoverLight)
+            // Keeps the name itself where it would be without the room for the light.
+            .padding(.horizontal, -Spacing.sm)
+    }
+}
+
+/// A quiet button that sits inside the glass dock.
 struct DockButtonStyle: ButtonStyle {
     var padding: CGFloat = Spacing.md
+    var hoverLight = Color.hoverLight
 
-    func makeBody(configuration: Configuration) -> some View { DockButton(configuration: configuration, padding: padding) }
+    func makeBody(configuration: Configuration) -> some View {
+        DockButton(configuration: configuration, padding: padding, hoverLight: hoverLight)
+    }
 
     private struct DockButton: View {
         let configuration: Configuration
         let padding: CGFloat
-        @State private var isHovered = false
+        let hoverLight: Color
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
@@ -81,13 +127,10 @@ struct DockButtonStyle: ButtonStyle {
                 .fixedSize()
                 .padding(.horizontal, padding)
                 .frame(height: 36)
-                .background(.foreground.opacity(isHovered && isEnabled ? 0.07 : 0), in: .capsule)
-                .contentShape(.capsule)
+                .lightsUp(in: .capsule, hoverLight)
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .animation(Motion.state, value: isHovered)
                 .animation(Motion.state, value: configuration.isPressed)
-                .onHover { isHovered = $0 }
         }
     }
 }
@@ -98,20 +141,17 @@ struct DockDivider: View {
     }
 }
 
-/// Fades to a hover background. Used by round close and reset buttons.
+/// Used by round close and reset buttons.
 struct QuietCircleButtonStyle: ButtonStyle {
     var diameter: CGFloat
     var fill: Color = .clear
 
     func makeBody(configuration: Configuration) -> some View {
-        HoverReader { isHovered in
-            configuration.label
-                .frame(width: diameter, height: diameter)
-                .background(Color.ink.opacity(isHovered ? 0.07 : 0), in: .circle)
-                .background(fill, in: .circle)
-                .contentShape(.circle)
-                .opacity(configuration.isPressed ? 0.7 : 1)
-        }
+        configuration.label
+            .frame(width: diameter, height: diameter)
+            .lightsUp(in: .circle)
+            .background(fill, in: .circle)
+            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 

@@ -258,19 +258,23 @@ struct StudyView: View {
 
     private func topBar(_ card: Card, _ deck: Deck, _ palette: StudyPalette) -> some View {
         HStack(spacing: Spacing.sm) {
-            appTitle
+            Button(action: exit) { AppTitle(hoverLight: palette.hoverLight) }
+                .help("Back to all decks")
                 .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
                 .frame(width: Self.panelWidth - Spacing.sm, alignment: .leading)
 
             Button(action: exit) {
-                Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).glassCircle(TitleBar.controlHeight, tint: palette.control)
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .semibold))
+                    .glassCircle(TitleBar.controlHeight, tint: palette.control, hoverLight: palette.hoverLight)
             }
             .help("Back to all decks")
             .accessibilityLabel("Back to all decks")
 
-            VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Text(card.title).font(Font(TextStyle.title.nsFont))
-                Text(deck.title).font(Font(TextStyle.bodySmall.nsFont)).opacity(0.85)
+                // A card without a name goes by its question, which is cut short before the deck's name is.
+                Text(" • \(deck.title)").font(Font(TextStyle.body.nsFont)).opacity(0.85).layoutPriority(1)
             }
             .lineLimit(1)
             .padding(.horizontal, Spacing.md)
@@ -294,42 +298,31 @@ struct StudyView: View {
                 wantsInspector = false
                 rearrange { isFocused = true; isInspectorShown = false }
             } label: {
-                viewControlIcon("viewfinder")
+                viewControlIcon("viewfinder", palette)
             }
             .help("Enter focus mode")
             .accessibilityLabel("Enter focus mode")
 
             Button { showInspector(!isInspectorShown) } label: {
-                viewControlIcon("slider.horizontal.3")
-                    .background {
-                        if isInspectorShown { Capsule().fill(palette.controlSelected).padding(3) }
-                    }
+                viewControlIcon("slider.horizontal.3", palette, isSelected: isInspectorShown)
             }
             .accessibilityAddTraits(isInspectorShown ? .isSelected : [])
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { inspectorButton = $0 }
             .help(isInspectorShown ? "Hide inspector" : "Show inspector")
             .accessibilityLabel(isInspectorShown ? "Hide inspector" : "Show inspector")
         }
-        .glassCapsule(tint: palette.control)
+        .glassEffect(.regular.tint(palette.control).interactive(), in: .capsule)
     }
 
-    private func viewControlIcon(_ symbol: String) -> some View {
+    private func viewControlIcon(_ symbol: String, _ palette: StudyPalette, isSelected: Bool = false) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 14, weight: .medium))
             .frame(width: 46, height: TitleBar.controlHeight)
-            .contentShape(.rect)
-    }
-
-    private var appTitle: some View {
-        Button(action: exit) {
-            HoverReader { isHovered in
-                Text(AppInfo.shortName)
-                    .textStyle(.titleLarge)
-                    .opacity(isHovered ? 0.8 : 1)
-                    .contentShape(.rect)
+            .lightsUp(in: .capsule, palette.hoverLight, inset: 3)
+            .background {
+                if isSelected { Capsule().fill(palette.controlSelected).padding(3) }
             }
-        }
-        .help("Back to all decks")
+            .contentShape(.rect)
     }
 
     private func exitFocusButton(_ palette: StudyPalette) -> some View {
@@ -339,7 +332,7 @@ struct StudyView: View {
                 .foregroundStyle(palette.text)
                 .padding(.horizontal, Spacing.md)
                 .frame(height: 30)
-                .glassCapsule(tint: palette.control)
+                .glassCapsule(tint: palette.control, hoverLight: palette.hoverLight)
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.cancelAction)
@@ -369,11 +362,11 @@ struct StudyView: View {
                 }
             } else {
                 Button { setFlipped(true) } label: { Text("Show answer").textStyle(.labelLarge.face(typeface)) }
-                    .buttonStyle(DockButtonStyle(padding: Spacing.lg))
+                    .buttonStyle(DockButtonStyle(padding: Spacing.lg, hoverLight: palette.hoverLight))
             }
         }
         .foregroundStyle(palette.text)
-        .buttonStyle(DockButtonStyle())
+        .buttonStyle(DockButtonStyle(hoverLight: palette.hoverLight))
         .padding(6)
         .glassEffect(.regular.tint(palette.control), in: .capsule)
         .animation(Motion.settle(0.32), value: session.isFlipped)

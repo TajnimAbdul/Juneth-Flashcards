@@ -23,10 +23,10 @@ struct SessionSummary: View {
                 }
                 .padding(Spacing.lg)
                 .frame(width: Self.size.width, height: Self.size.height)
+                .lightsUp(in: .rect(cornerRadius: Radius.card))
                 .background(Color.surfaceCard, in: .rect(cornerRadius: Radius.card))
                 .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.hairline))
                 .floatingShadow(dark: colorScheme == .dark)
-                .contentShape(.rect(cornerRadius: Radius.card))
             }
             .buttonStyle(PressScaleStyle())
             .accessibilityHint("Celebrates with confetti")

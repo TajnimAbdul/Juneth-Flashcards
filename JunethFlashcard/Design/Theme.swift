@@ -19,6 +19,9 @@ extension Color {
     static let hairline = Color(light: 0xDFDFE3, dark: 0x36363A)
     static let outline = Color(light: 0xC7C8CE, dark: 0x4B4B52)
 
+    /// Washed over a button under the pointer: brightens a dark button, and shades a light one.
+    static let hoverLight = Color(light: 0x000000, lightOpacity: 0.07, dark: 0xFFFFFF, darkOpacity: 0.16)
+
     static let homeFrost = Color(light: 0xF3F3F5, lightOpacity: 0.70, dark: 0x141416, darkOpacity: 0.75)
     static let ambientShadow = Color(light: 0x191B23, dark: 0x000000)
 

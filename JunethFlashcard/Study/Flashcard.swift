@@ -105,12 +105,15 @@ struct Flashcard: View {
 
     private var backToQuestion: some View {
         Button(action: showQuestion) {
-            HoverReader { isHovered in
-                Text("Back to question")
-                    .underline(isHovered)
-                    .textStyle(.label.face(face))
-                    .foregroundStyle(isHovered ? palette.ink : palette.muted)
-            }
+            Text("Back to question")
+                .textStyle(.label.face(face))
+                .foregroundStyle(palette.muted)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .lightsUp(in: .capsule, palette.hoverLight)
+                // The light reaches past the text, which stays in line with the card's edge.
+                .padding(.horizontal, -10)
+                .padding(.vertical, -6)
         }
         .buttonStyle(.plain)
     }
@@ -139,8 +142,8 @@ struct QueueCompleteCard: View {
                     .foregroundStyle(Color.onInk)
                     .padding(.horizontal, Spacing.lg)
                     .frame(height: 36)
+                    .lightsUp(in: .capsule, .onInk.opacity(0.16))
                     .background(Color.ink, in: .capsule)
-                    .contentShape(.capsule)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.xs)

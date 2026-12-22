@@ -49,10 +49,10 @@ struct ReviewCarousel: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Color.ink)
                 .frame(width: 40, height: 40)
+                .lightsUp(in: .circle)
                 .background(Color.surfaceCard.opacity(0.75), in: .circle)
                 .overlay(Circle().strokeBorder(Color.hairline.opacity(0.6)))
                 .shadow(color: .black.opacity(0.06), radius: 1.5, y: 1)
-                .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .pointerStyle(.default)
@@ -66,10 +66,13 @@ struct ReviewCarousel: View {
         return HStack(spacing: Spacing.sm) {
             ForEach(cards.indices, id: \.self) { index in
                 Button { turn(to: position.rounded() + offset(of: index)) } label: {
-                    Capsule()
-                        .fill(index == active ? Color.ink : Color.hairline)
-                        .frame(width: index == active ? 24 : 8, height: 8)
-                        .contentShape(.rect)
+                    // Too small for a wash of light to show.
+                    HoverReader { isHovered in
+                        Capsule()
+                            .fill(index == active ? Color.ink : isHovered ? .inkMuted : .hairline)
+                            .frame(width: index == active ? 24 : 8, height: 8)
+                            .contentShape(.rect)
+                    }
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Card \(index + 1)")

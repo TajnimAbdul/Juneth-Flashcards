@@ -197,9 +197,9 @@ struct WizardCard: View {
                     .lineLimit(1)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 6)
+                    .lightsUp(in: .capsule)
                     .background(Color.surfaceLow, in: .capsule)
                     .overlay(Capsule().strokeBorder(Color.hairline.opacity(0.7)))
-                    .contentShape(.capsule)
                 }
                 .buttonStyle(.plain)
                 if index < 9, page.isFlipped {
@@ -234,9 +234,9 @@ struct WizardCard: View {
                 .padding(Spacing.lg)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: 176)
-                .background(isHovered ? Color.surfaceMid : .surfaceLow, in: .rect(cornerRadius: Radius.card))
+                .lightsUp(in: .rect(cornerRadius: Radius.card))
+                .background(Color.surfaceLow, in: .rect(cornerRadius: Radius.card))
                 .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(isHovered ? Color.outline : .hairline.opacity(0.7)))
-                .contentShape(.rect(cornerRadius: Radius.card))
             }
         }
         .buttonStyle(.plain)

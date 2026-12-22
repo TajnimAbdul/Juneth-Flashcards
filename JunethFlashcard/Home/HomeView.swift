@@ -150,7 +150,7 @@ private struct HomeHeader: View {
     var body: some View {
         HStack(spacing: Spacing.sm) {
             Button(action: closeFolder) {
-                Text(AppInfo.shortName).textStyle(.titleLarge).foregroundStyle(Color.ink)
+                AppTitle().foregroundStyle(Color.ink)
             }
             .buttonStyle(.plain)
             .allowsHitTesting(folder != nil)

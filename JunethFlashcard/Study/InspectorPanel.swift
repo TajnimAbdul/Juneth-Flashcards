@@ -99,21 +99,19 @@ struct InspectorPanel: View {
                         .accessibilityLabel("Reset backdrop")
                     }
                     Button(action: choosePainting) {
-                        HoverReader { isHovered in
-                            HStack(spacing: 0) {
-                                Text("Choose").textStyle(.labelSmall).foregroundStyle(palette.text)
-                                Spacer(minLength: 0)
-                                PaintingView(painting: deck.painting)
-                                    .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
-                                    .clipShape(.capsule)
-                                    .overlay(Capsule().strokeBorder(Color.ink.opacity(0.15)))
-                            }
-                            .padding(.leading, Spacing.md)
-                            // Starts level with the hex fields below.
-                            .frame(width: Self.hexWidth + Spacing.xs + Self.swatchSize.width)
-                            .background(palette.fontButton(isActive: false, isHovered: isHovered), in: .capsule)
-                            .contentShape(.capsule)
+                        HStack(spacing: 0) {
+                            Text("Choose").textStyle(.labelSmall).foregroundStyle(palette.text)
+                            Spacer(minLength: 0)
+                            PaintingView(painting: deck.painting)
+                                .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
+                                .clipShape(.capsule)
+                                .overlay(Capsule().strokeBorder(Color.ink.opacity(0.15)))
                         }
+                        .padding(.leading, Spacing.md)
+                        // Starts level with the hex fields below.
+                        .frame(width: Self.hexWidth + Spacing.xs + Self.swatchSize.width)
+                        .lightsUp(in: .capsule, palette.hoverLight)
+                        .background(palette.fontButton(isActive: false), in: .capsule)
                     }
                     .buttonStyle(.plain)
                     .help("Choose a painting for this deck")
@@ -155,17 +153,15 @@ struct InspectorPanel: View {
                 ForEach(Typeface.allCases) { option in
                     let isActive = option == typeface
                     Button { setTypeface(option) } label: {
-                        HoverReader { isHovered in
-                            Text(option.label)
-                                .textStyle(.labelSmall.face(option))
-                                .foregroundStyle(palette.text)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 28)
-                                .background(palette.fontButton(isActive: isActive, isHovered: isHovered), in: .capsule)
-                                .overlay(Capsule().strokeBorder(palette.fontButtonBorder(isActive: isActive)))
-                                .contentShape(.capsule)
-                        }
+                        Text(option.label)
+                            .textStyle(.labelSmall.face(option))
+                            .foregroundStyle(palette.text)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 28)
+                            .lightsUp(in: .capsule, palette.hoverLight)
+                            .background(palette.fontButton(isActive: isActive), in: .capsule)
+                            .overlay(Capsule().strokeBorder(palette.fontButtonBorder(isActive: isActive)))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isActive ? .isSelected : [])
