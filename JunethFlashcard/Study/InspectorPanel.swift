@@ -1,28 +1,44 @@
 import SwiftUI
 
-/// Colours and typeface for the current card.
+/// Colours and typeface for the current card, on a sheet of glass that floats over the stage.
 struct InspectorPanel: View {
     let card: Card
     let painting: Painting
     let palette: StudyPalette
 
     @Environment(LibraryStore.self) private var store
-    @Environment(\.colorScheme) private var colorScheme
+
+    static let width: CGFloat = 280
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Spacing.md) {
-                preview
-                divider
-                colors
-                divider
-                fonts
-            }
-            .padding(.horizontal, Spacing.panel)
-            .padding(.bottom, Spacing.md)
+        // As tall as its content, and scrolls only in a window too short for it.
+        ViewThatFits(in: .vertical) {
+            content
+            ScrollView { content }.scrollIndicators(.never)
         }
-        .scrollIndicators(.never)
-        .padding(.top, TitleBar.height)
+        .frame(width: Self.width)
+        .clipShape(shape)
+        // Keeps drags between the controls from reaching a card underneath.
+        .contentShape(shape)
+        .gesture(DragGesture(minimumDistance: 0))
+        .glassEffect(.regular.tint(palette.sheet), in: shape)
+        .environment(\.colorScheme, palette.sheetScheme)
+    }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card) }
+
+    private var content: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            Text("Style")
+                .textStyle(.title)
+                .foregroundStyle(palette.text)
+                .accessibilityAddTraits(.isHeader)
+            preview
+            colors
+            divider
+            fonts
+        }
+        .padding(Spacing.md)
     }
 
     private var typeface: Typeface { card.style.typeface ?? .cardDefault }

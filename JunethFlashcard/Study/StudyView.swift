@@ -41,6 +41,8 @@ struct StudyView: View {
 
     private static let panelWidth: CGFloat = 288
     private static let cardWidth: CGFloat = 576
+    /// The gap between the floating inspector and the edges of the stage.
+    private static let inspectorInset: CGFloat = 12
     /// Room above and below the card for the dock.
     private static let cardClearance: CGFloat = 168
 
@@ -83,22 +85,21 @@ struct StudyView: View {
                 progress: progress,
                 center: CGPoint(x: stage.midX + drag.width, y: stage.midY + drag.height)
             ) {
-                cards(card, deck, stage: stage, window: window)
+                cards(card, deck, in: stage, window: window)
             } silhouettes: {
-                silhouettes(card, stage: stage, window: window)
+                silhouettes(card, in: stage, window: window)
             }
 
-            controls(card, deck, palette, stage: stage, window: window)
+            controls(card, deck, palette, stage: stage)
         }
     }
 
     private func stageFrame(in window: CGSize) -> CGRect {
         if isFocused { return CGRect(origin: .zero, size: window) }
-        let trailing = isInspectorShown ? Self.panelWidth : Spacing.md
         return CGRect(
             x: Self.panelWidth,
             y: TitleBar.height,
-            width: max(0, window.width - Self.panelWidth - trailing),
+            width: max(0, window.width - Self.panelWidth - Spacing.md),
             height: max(0, window.height - TitleBar.height - Spacing.md)
         )
     }
@@ -106,7 +107,7 @@ struct StudyView: View {
     // MARK: Cards
 
     @ViewBuilder
-    private func cards(_ card: Card, _ deck: Deck, stage: CGRect, window: CGSize) -> some View {
+    private func cards(_ card: Card, _ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
         Group {
             if session.isComplete {
                 QueueCompleteCard(restart: restart).revealOnAppear()
@@ -146,7 +147,7 @@ struct StudyView: View {
 
     /// Follows the same moves as `cards`.
     @ViewBuilder
-    private func silhouettes(_ card: Card, stage: CGRect, window: CGSize) -> some View {
+    private func silhouettes(_ card: Card, in stage: CGRect, window: CGSize) -> some View {
         if !session.isComplete {
             silhouette(of: card, size: cardSize)
                 .offset(drag)
@@ -172,9 +173,10 @@ struct StudyView: View {
 
     // MARK: Controls
 
-    /// In focus mode the opening grows to fill the window. Each panel travels as far as the edge beside it,
-    /// so the gap between them holds until the panel is off screen.
-    private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect, window: CGSize) -> some View {
+    /// In focus mode the opening grows to fill the window. The queue and top bar travel as far as the edge
+    /// beside them, so the gap between them holds until they are off screen. The inspector floats over the
+    /// stage, and leaves past the right of the window.
+    private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             if isFocused {
                 exitFocusButton
@@ -192,9 +194,10 @@ struct StudyView: View {
                     .transition(.offset(x: -Self.panelWidth))
                 if isInspectorShown {
                     InspectorPanel(card: card, painting: deck.painting, palette: palette)
-                        .frame(width: Self.panelWidth)
-                        .offset(x: window.width - Self.panelWidth)
-                        .transition(.offset(x: Self.panelWidth))
+                        .padding(Self.inspectorInset)
+                        .frame(width: stage.width, height: stage.height, alignment: .topTrailing)
+                        .offset(x: stage.minX, y: stage.minY)
+                        .transition(.offset(x: InspectorPanel.width + Spacing.xl * 2))
                 }
                 topBar(card, deck, palette)
                     .transition(.offset(y: -TitleBar.height))

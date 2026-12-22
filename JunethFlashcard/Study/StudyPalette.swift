@@ -50,4 +50,10 @@ struct StudyPalette {
 
     /// Tint for the glass controls that float over the stage.
     var control: Color { mix(0.05, isCustom ? 0.58 : 0.45) }
+    /// A lighter tint for glass large enough to show the painting through it. It's stronger where the glass
+    /// goes against the app's appearance, as the canvas behind works against the text there.
+    var sheet: Color { mix(0.05, (sheetScheme == .dark) == isDark ? 0.22 : 0.50) }
+    /// Light glass behind dark text and dark glass behind light text. A card's own colours can call for
+    /// the opposite of the app's appearance.
+    var sheetScheme: ColorScheme { card.font.luminance > card.card.luminance ? .dark : .light }
 }
