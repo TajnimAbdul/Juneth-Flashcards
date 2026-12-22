@@ -83,9 +83,23 @@ struct LibraryStoreTests {
         let url = folder.appending(path: "library.json")
         let store = makeStore(fileURL: url)
         let card = store.dueCards[0].id
-        store.setStyle(CardStyle(card: RGB(0xFFE4B5)), for: card)
+        store.setStyle(CardStyle(card: RGB(0xFFE4B5), typeface: .mono), for: card)
         store.createDeck(titled: "Compilers", drafts: [CardDraft(question: "Q", answer: "A")])
         #expect(makeStore(fileURL: url).library == store.library)
+    }
+
+    @Test func stylingACardLeavesTheOthersAlone() {
+        let store = makeStore()
+        let cards = store.dueCards
+        store.setStyle(CardStyle(typeface: .mono), for: cards[0].id)
+        #expect(store.card(cards[0].id)?.style.typeface == .mono)
+        #expect(store.card(cards[1].id)?.style == CardStyle())
+    }
+
+    /// Cards saved before fonts were kept per card have no typeface.
+    @Test func readsStylesSavedWithoutATypeface() throws {
+        let style = try JSONDecoder().decode(CardStyle.self, from: Data("{}".utf8))
+        #expect(style.typeface == nil)
     }
 
     @Test func keepsAFileItCannotRead() throws {

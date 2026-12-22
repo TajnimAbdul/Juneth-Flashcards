@@ -162,10 +162,10 @@ private struct CarouselCard: View {
         let palette = CardPalette(card.style, colorScheme)
         HoverReader { isHovered in
             VStack(alignment: .leading, spacing: Spacing.md) {
-                DeckBadge(title: store.deck(containing: card.id)?.title ?? "", palette: palette)
+                DeckBadge(title: store.deck(containing: card.id)?.title ?? "", palette: palette, face: card.style.typeface)
                 Spacer(minLength: 0)
                 Text(card.title)
-                    .textStyle(.display)
+                    .textStyle(.display.face(card.style.typeface))
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
                     .foregroundStyle(palette.ink)
@@ -186,11 +186,11 @@ private struct CarouselCard: View {
             Rectangle().fill(palette.border).frame(height: 1)
             HStack {
                 Text("\(card.mastery.progress.percentText) edge dissolve")
-                    .textStyle(.mono)
+                    .textStyle(.mono.face(card.style.typeface))
                     .foregroundStyle(palette.muted)
                 Spacer()
                 HStack(spacing: Spacing.xs) {
-                    Text("Open card").textStyle(.labelLarge)
+                    Text("Open card").textStyle(.labelLarge.face(card.style.typeface))
                     Image(systemName: "arrow.right").font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(palette.ink)

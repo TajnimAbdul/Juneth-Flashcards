@@ -4,7 +4,6 @@ import SwiftUI
 struct Flashcard: View {
     let card: Card
     let deckTitle: String
-    let face: Typeface
     let isFlipped: Bool
     var showQuestion: () -> Void = {}
 
@@ -19,6 +18,7 @@ struct Flashcard: View {
     }
 
     private var palette: CardPalette { CardPalette(card.style, colorScheme) }
+    private var face: Typeface { card.style.typeface ?? .cardDefault }
 
     private func side(_ label: String, trailing: some View, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {

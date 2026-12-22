@@ -39,7 +39,7 @@ struct DeckGrid: View {
     }
 }
 
-/// Lifts on hover to show the deck's first card underneath.
+/// Lifts on hover to show the deck's first card underneath. Takes its colours and font from that card.
 struct DeckTile: View {
     let deck: Deck
     let open: () -> Void
@@ -48,7 +48,7 @@ struct DeckTile: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let palette = CardPalette(deck.cards.first?.style ?? CardStyle(), colorScheme)
+        let palette = CardPalette(style, colorScheme)
         Button(action: open) {
             titleCard(palette)
                 .compositingGroup()
@@ -76,6 +76,8 @@ struct DeckTile: View {
         .accessibilityLabel("\(deck.title), \(counted(deck.cards.count, "card")), \(deck.progress.percentText) revealed")
     }
 
+    private var style: CardStyle { deck.cards.first?.style ?? CardStyle() }
+
     private func titleCard(_ palette: CardPalette) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -85,11 +87,11 @@ struct DeckTile: View {
                 Text(deck.progress.percentText)
                     .foregroundStyle(palette.muted)
             }
-            .textStyle(.mono)
+            .textStyle(.mono.face(style.typeface))
             Spacer(minLength: Spacing.md)
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(deck.title).textStyle(.deckTitle).foregroundStyle(palette.ink)
-                Text(deck.cards.first?.title ?? "No cards yet").textStyle(.bodySmall).foregroundStyle(palette.muted)
+                Text(deck.title).textStyle(.deckTitle.face(style.typeface)).foregroundStyle(palette.ink)
+                Text(deck.cards.first?.title ?? "No cards yet").textStyle(.bodySmall.face(style.typeface)).foregroundStyle(palette.muted)
             }
             .lineLimit(1)
         }
@@ -99,8 +101,8 @@ struct DeckTile: View {
     private func firstCard(_ palette: CardPalette) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
             Spacer(minLength: 0)
-            Text("First card").textStyle(.labelSmall).foregroundStyle(palette.muted)
-            Text(deck.cards.first?.title ?? "").textStyle(.title).foregroundStyle(palette.ink).lineLimit(1)
+            Text("First card").textStyle(.labelSmall.face(style.typeface)).foregroundStyle(palette.muted)
+            Text(deck.cards.first?.title ?? "").textStyle(.title.face(style.typeface)).foregroundStyle(palette.ink).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .modifier(TileCard(fill: palette.isCustom ? palette.background : .surfaceLow, border: palette.border))

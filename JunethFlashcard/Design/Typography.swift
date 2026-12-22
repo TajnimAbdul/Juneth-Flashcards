@@ -2,8 +2,12 @@ import SwiftUI
 import CoreText
 
 /// The typefaces a card can be set in, and the roles they play in the interface.
-nonisolated enum Typeface: String, CaseIterable, Identifiable, Sendable {
+nonisolated enum Typeface: String, Codable, CaseIterable, Identifiable, Sendable {
+    /// `system` is whatever font macOS itself uses, so it follows the learner's Mac.
     case serif, sans, mono, system
+
+    /// What a card is set in until the learner picks something else.
+    static let cardDefault = Typeface.serif
 
     var id: Self { self }
 
@@ -12,7 +16,7 @@ nonisolated enum Typeface: String, CaseIterable, Identifiable, Sendable {
         case .serif: "Serif"
         case .sans: "Sans"
         case .mono: "Mono"
-        case .system: "macOS"
+        case .system: "System"
         }
     }
 
@@ -56,7 +60,9 @@ struct TextStyle: Hashable {
     static let mono = TextStyle(face: .mono, size: 12, weight: .medium, lineHeight: 17)
     static let monoTiny = TextStyle(face: .mono, size: 10, weight: .medium, lineHeight: 12)
 
-    func face(_ face: Typeface) -> TextStyle {
+    /// The same style in another typeface. `nil` keeps the style's own.
+    func face(_ face: Typeface?) -> TextStyle {
+        guard let face else { return self }
         var copy = self
         copy.face = face
         return copy

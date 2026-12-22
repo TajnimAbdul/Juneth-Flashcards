@@ -4,7 +4,7 @@ import SwiftUI
 struct DeckBadge: View {
     let title: String
     let palette: CardPalette
-    var face: Typeface = .sans
+    var face: Typeface?
     var style: TextStyle = .labelSmall
 
     var body: some View {

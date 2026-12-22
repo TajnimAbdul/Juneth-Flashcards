@@ -8,7 +8,6 @@ struct StudyView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("cardTypeface") private var typeface = Typeface.serif
 
     @State private var isInspectorShown = true
     @State private var isFocused = false
@@ -83,7 +82,7 @@ struct StudyView: View {
                     .frame(width: Self.panelWidth)
                     .transition(.opacity)
                 if isInspectorShown {
-                    InspectorPanel(card: card, painting: deck.painting, palette: palette, typeface: $typeface)
+                    InspectorPanel(card: card, painting: deck.painting, palette: palette)
                         .frame(width: Self.panelWidth)
                         .offset(x: window.width - Self.panelWidth)
                         .transition(.opacity)
@@ -109,7 +108,7 @@ struct StudyView: View {
                 ThrownCard(direction: thrown.direction, distance: window.width) {
                     if self.thrown?.id == thrown.id { self.thrown = nil }
                 } content: {
-                    Flashcard(card: thrown.card, deckTitle: thrown.deckTitle, face: typeface, isFlipped: true)
+                    Flashcard(card: thrown.card, deckTitle: thrown.deckTitle, isFlipped: true)
                 }
                 .id(thrown.id)
                 .transition(.identity)
@@ -144,7 +143,6 @@ struct StudyView: View {
                     Flashcard(
                         card: card,
                         deckTitle: deck.title,
-                        face: typeface,
                         isFlipped: session.isFlipped,
                         showQuestion: { setFlipped(false) }
                     )
@@ -167,7 +165,7 @@ struct StudyView: View {
             }
 
             if !session.isComplete {
-                dock.frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 20)
+                dock(card.style.typeface ?? .cardDefault).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 20)
             }
         }
     }
@@ -226,7 +224,7 @@ struct StudyView: View {
         .keyboardShortcut(.cancelAction)
     }
 
-    private var dock: some View {
+    private func dock(_ typeface: Typeface) -> some View {
         HStack(spacing: 2) {
             if session.isFlipped {
                 ForEach(Rating.allCases) { rating in

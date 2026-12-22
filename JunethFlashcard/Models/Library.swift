@@ -10,11 +10,13 @@ nonisolated enum Painting: String, Codable, CaseIterable, Sendable {
     var assetName: String { rawValue }
 }
 
-/// Per-card colour choices. `nil` follows the app's light or dark default.
+/// Per-card colour and font choices. A `nil` colour follows the app's light or dark default.
 nonisolated struct CardStyle: Codable, Hashable, Sendable {
     var card: RGB?
     var font: RGB?
     var canvas: RGB?
+    /// `nil` is the default look: serif on the study card, and the design's mix of fonts on the home screen.
+    var typeface: Typeface?
 }
 
 nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {

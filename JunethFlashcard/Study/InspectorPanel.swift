@@ -5,7 +5,6 @@ struct InspectorPanel: View {
     let card: Card
     let painting: Painting
     let palette: StudyPalette
-    @Binding var typeface: Typeface
 
     @Environment(LibraryStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
@@ -25,6 +24,8 @@ struct InspectorPanel: View {
         .scrollIndicators(.never)
         .padding(.top, TitleBar.height)
     }
+
+    private var typeface: Typeface { card.style.typeface ?? .cardDefault }
 
     private var divider: some View { Rectangle().fill(palette.divider).frame(height: 1) }
 
@@ -59,7 +60,7 @@ struct InspectorPanel: View {
             HStack {
                 sectionTitle("Color")
                 Spacer()
-                Button { store.setStyle(CardStyle(), for: card.id) } label: {
+                Button { store.setStyle(CardStyle(typeface: card.style.typeface), for: card.id) } label: {
                     Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.muted)
                 }
                 .buttonStyle(QuietCircleButtonStyle(diameter: 24))
@@ -104,7 +105,7 @@ struct InspectorPanel: View {
             HStack(spacing: Spacing.xs) {
                 ForEach(Typeface.allCases) { option in
                     let isActive = option == typeface
-                    Button { typeface = option } label: {
+                    Button { setTypeface(option) } label: {
                         HoverReader { isHovered in
                             Text(option.label)
                                 .textStyle(.labelSmall.face(option))
@@ -122,6 +123,12 @@ struct InspectorPanel: View {
                 }
             }
         }
+    }
+
+    private func setTypeface(_ typeface: Typeface) {
+        var style = card.style
+        style.typeface = typeface == .cardDefault ? nil : typeface
+        store.setStyle(style, for: card.id)
     }
 
     private func sectionTitle(_ title: String) -> some View {
