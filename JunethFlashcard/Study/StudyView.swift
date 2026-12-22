@@ -12,6 +12,8 @@ struct StudyView: View {
 
     @State private var isInspectorShown = true
     @State private var isFocused = false
+    /// True while the panels slide in or out.
+    @State private var isRearranging = false
     @State private var progress: Double
     @State private var drag = CGSize.zero
     @State private var isDragging = false
@@ -88,8 +90,6 @@ struct StudyView: View {
 
             controls(card, deck, palette, stage: stage, window: window)
         }
-        .animation(.smooth(duration: 0.35), value: isFocused)
-        .animation(.smooth(duration: 0.35), value: isInspectorShown)
     }
 
     private func stageFrame(in window: CGSize) -> CGRect {
@@ -232,7 +232,7 @@ struct StudyView: View {
 
             Spacer(minLength: Spacing.md)
 
-            Button { isFocused = true } label: {
+            Button { rearrange { isFocused = true } } label: {
                 Label("Focus", systemImage: "viewfinder")
                     .textStyle(.label)
                     .padding(.horizontal, Spacing.md)
@@ -242,7 +242,7 @@ struct StudyView: View {
             .fixedSize()
             .help("Enter focus mode")
 
-            Button { isInspectorShown.toggle() } label: {
+            Button { rearrange { isInspectorShown.toggle() } } label: {
                 Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium)).glassCircle(TitleBar.controlHeight, tint: palette.control)
             }
             .help(isInspectorShown ? "Hide inspector" : "Show inspector")
@@ -267,7 +267,7 @@ struct StudyView: View {
     }
 
     private var exitFocusButton: some View {
-        Button { isFocused = false } label: {
+        Button { rearrange { isFocused = false } } label: {
             Label("Exit focus", systemImage: "arrow.down.right.and.arrow.up.left")
                 .textStyle(.labelSmall)
                 .foregroundStyle(Color.ink)
@@ -325,6 +325,14 @@ struct StudyView: View {
     }
 
     // MARK: Actions
+
+    /// Slides the panels to a new layout. Ignored until the last slide has finished: reversing one midway
+    /// adds a second set of panels while the first is still leaving.
+    private func rearrange(_ change: () -> Void) {
+        guard !isRearranging else { return }
+        isRearranging = true
+        withAnimation(.smooth(duration: 0.35), completionCriteria: .logicallyComplete, change) { isRearranging = false }
+    }
 
     private func setFlipped(_ isFlipped: Bool) {
         withAnimation(Motion.flip(reduced: reduceMotion)) { session.isFlipped = isFlipped }
