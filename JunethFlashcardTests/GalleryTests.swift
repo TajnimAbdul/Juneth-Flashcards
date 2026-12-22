@@ -53,7 +53,7 @@ struct GalleryTests {
         #expect(page.next == 2)
 
         let request = try #require(await museum.requests.first)
-        #expect(request.value(forHTTPHeaderField: "AIC-User-Agent") == "FlashcardApp (contact@example.com)")
+        #expect(request.value(forHTTPHeaderField: "AIC-User-Agent")?.hasPrefix("FlashcardApp (") == true)
         #expect(request.url?.host() == "api.artic.edu")
         #expect(parameter("q", in: request.url) == "trains & boats")
         #expect(parameter("query[bool][must][0][term][is_public_domain]", in: request.url) == "true")

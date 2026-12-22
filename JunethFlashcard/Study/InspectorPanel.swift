@@ -12,6 +12,8 @@ struct InspectorPanel: View {
     @Environment(LibraryStore.self) private var store
 
     static let width: CGFloat = 280
+    fileprivate static let hexWidth: CGFloat = 80
+    private static let swatchSize = CGSize(width: 44, height: 28)
 
     var body: some View {
         // As tall as its content, and scrolls only in a window too short for it.
@@ -98,14 +100,17 @@ struct InspectorPanel: View {
                     }
                     Button(action: choosePainting) {
                         HoverReader { isHovered in
-                            HStack(spacing: Spacing.sm) {
-                                Text("Choose").textStyle(.labelSmall).foregroundStyle(palette.text).fixedSize()
+                            HStack(spacing: 0) {
+                                Text("Choose").textStyle(.labelSmall).foregroundStyle(palette.text)
+                                Spacer(minLength: 0)
                                 PaintingView(painting: deck.painting)
-                                    .frame(width: 44, height: 28)
+                                    .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
                                     .clipShape(.capsule)
                                     .overlay(Capsule().strokeBorder(Color.ink.opacity(0.15)))
                             }
-                            .padding(.leading, 10)
+                            .padding(.leading, Spacing.md)
+                            // Starts level with the hex fields below.
+                            .frame(width: Self.hexWidth + Spacing.xs + Self.swatchSize.width)
                             .background(palette.fontButton(isActive: false, isHovered: isHovered), in: .capsule)
                             .contentShape(.capsule)
                         }
@@ -137,7 +142,7 @@ struct InspectorPanel: View {
                     .opacity(isFading ? 0 : 1)
                     .transaction(value: isFading) { $0.animation = nil }
                     .background(value.color(), in: .capsule)
-                    .frame(width: 44, height: 28)
+                    .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
                     .accessibilityLabel("\(label) color")
             }
         }
@@ -210,7 +215,7 @@ private struct HexField: View {
             .foregroundStyle(palette.text)
             .multilineTextAlignment(.center)
             .focused($isFocused)
-            .frame(width: 80, height: 32)
+            .frame(width: InspectorPanel.hexWidth, height: 32)
             .background(palette.field, in: .rect(cornerRadius: Radius.field))
             .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(isFocused ? palette.text : palette.fieldBorder))
             .onAppear { text = color.hex }

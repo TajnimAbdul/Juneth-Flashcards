@@ -54,6 +54,8 @@ struct StudyView: View {
     private static let cardClearance: CGFloat = 168
     /// Room in the middle of the stage's bottom edge for the dock, which the painting's credit stays clear of.
     private static let dockAllowance: CGFloat = 360
+    /// Far enough down to take the credit off the bottom of the window.
+    private static let creditDrop: CGFloat = 64
 
     var body: some View {
         GeometryReader { window in
@@ -219,13 +221,18 @@ struct StudyView: View {
                     .transition(.offset(y: -TitleBar.height))
             }
 
-            // Nothing to credit until some of the painting shows.
-            if let artwork = deck.painting.artwork, card.mastery.progress > 0 {
-                credit(artwork, palette)
-                    .frame(maxWidth: max(120, (stage.width - Self.dockAllowance) / 2), alignment: .leading)
-                    .padding(Spacing.md)
-                    .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
-                    .offset(x: stage.minX, y: stage.minY)
+            if !isFocused {
+                ZStack {
+                    // Nothing to credit until some of the painting shows.
+                    if let artwork = deck.painting.artwork, card.mastery.progress > 0 {
+                        credit(artwork, palette)
+                            .frame(maxWidth: max(120, (stage.width - Self.dockAllowance) / 2), alignment: .leading)
+                            .padding(Spacing.md)
+                    }
+                }
+                .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
+                .offset(x: stage.minX, y: stage.minY)
+                .transition(.offset(y: Self.creditDrop))
             }
 
             if !session.isComplete {
@@ -260,31 +267,45 @@ struct StudyView: View {
 
             Spacer(minLength: Spacing.md)
 
+            viewControls(palette)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(palette.text)
+        .padding(.trailing, Spacing.panel)
+        .frame(height: TitleBar.height)
+    }
+
+    /// Focus mode and the inspector, side by side in one capsule.
+    private func viewControls(_ palette: StudyPalette) -> some View {
+        HStack(spacing: 0) {
             Button {
                 wantsInspector = false
                 rearrange { isFocused = true; isInspectorShown = false }
             } label: {
-                Label("Focus", systemImage: "viewfinder")
-                    .textStyle(.label)
-                    .padding(.horizontal, Spacing.md)
-                    .frame(height: TitleBar.controlHeight)
-                    .glassCapsule(tint: palette.control)
+                viewControlIcon("viewfinder")
             }
-            .fixedSize()
             .help("Enter focus mode")
+            .accessibilityLabel("Enter focus mode")
 
             Button { showInspector(!isInspectorShown) } label: {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 14, weight: .medium)).glassCircle(TitleBar.controlHeight, tint: isInspectorShown ? palette.controlSelected : palette.control)
+                viewControlIcon("slider.horizontal.3")
+                    .background {
+                        if isInspectorShown { Capsule().fill(palette.controlSelected).padding(3) }
+                    }
             }
             .accessibilityAddTraits(isInspectorShown ? .isSelected : [])
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { inspectorButton = $0 }
             .help(isInspectorShown ? "Hide inspector" : "Show inspector")
             .accessibilityLabel(isInspectorShown ? "Hide inspector" : "Show inspector")
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(palette.text)
-        .padding(.trailing, Spacing.panel)
-        .frame(height: TitleBar.height)
+        .glassCapsule(tint: palette.control)
+    }
+
+    private func viewControlIcon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .medium))
+            .frame(width: 46, height: TitleBar.controlHeight)
+            .contentShape(.rect)
     }
 
     private var appTitle: some View {
