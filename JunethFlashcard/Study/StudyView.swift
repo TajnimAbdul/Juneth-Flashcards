@@ -7,6 +7,7 @@ struct StudyView: View {
 
     @Environment(LibraryStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.hasTrafficLights) private var hasTrafficLights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var isInspectorShown = true
@@ -14,6 +15,7 @@ struct StudyView: View {
     @State private var progress: Double
     @State private var drag = CGSize.zero
     @State private var isDragging = false
+    @State private var cardSize = CGSize.zero
     @State private var thrown: Toss?
     @State private var clock = Date.now
     /// The last card shown. It stays behind the "queue complete" message.
@@ -23,8 +25,9 @@ struct StudyView: View {
         let id = UUID()
         let card: Card
         let deckTitle: String
-        let direction: ThrownCard<Flashcard>.Direction
+        let direction: ThrowDirection
         let offset: CGSize
+        let size: CGSize
     }
 
     init(session: StudySession, exit: @escaping () -> Void) {
@@ -63,59 +66,27 @@ struct StudyView: View {
         (session.activeID ?? stagedID).flatMap(store.card)?.mastery.progress ?? 0
     }
 
+    /// Drawn back to front: the painting, the cards, the frosted glass, then the controls.
     private func workspace(_ card: Card, _ deck: Deck, in window: CGSize) -> some View {
         let palette = StudyPalette(card: CardPalette(card.style, colorScheme))
         let stage = stageFrame(in: window)
         return ZStack(alignment: .topLeading) {
-            DissolveBackdrop(
+            StudyStage(
                 painting: deck.painting,
                 blank: palette.blank,
                 frost: palette.frost,
-                stage: stage,
-                stageRadius: isFocused ? 0 : Radius.tile,
+                opening: stage,
+                openingRadius: isFocused ? 0 : Radius.tile,
+                openingBorder: .white.opacity(isFocused ? 0 : colorScheme == .dark ? 0.12 : 0.35),
                 progress: progress,
                 center: CGPoint(x: stage.midX + drag.width, y: stage.midY + drag.height)
-            )
-
-            if !isFocused {
-                StudyQueuePanel(session: session, palette: palette, exit: exit)
-                    .frame(width: Self.panelWidth)
-                    .transition(.opacity)
-                if isInspectorShown {
-                    InspectorPanel(card: card, painting: deck.painting, palette: palette)
-                        .frame(width: Self.panelWidth)
-                        .offset(x: window.width - Self.panelWidth)
-                        .transition(.opacity)
-                }
+            ) {
+                cards(card, deck, stage: stage, window: window)
+            } silhouettes: {
+                silhouettes(card, stage: stage, window: window)
             }
 
-            if !isFocused {
-                topBar(card, deck, palette)
-                    .padding(.leading, Self.panelWidth)
-                    .transition(.opacity)
-            }
-
-            self.stage(card, deck, size: stage.size)
-                .frame(width: stage.width, height: stage.height)
-                .overlay {
-                    RoundedRectangle(cornerRadius: isFocused ? 0 : Radius.tile)
-                        .strokeBorder(.white.opacity(isFocused ? 0 : colorScheme == .dark ? 0.12 : 0.35))
-                        .allowsHitTesting(false)
-                }
-                .offset(x: stage.minX, y: stage.minY)
-
-            if let thrown {
-                ThrownCard(direction: thrown.direction, distance: window.width) {
-                    if self.thrown?.id == thrown.id { self.thrown = nil }
-                } content: {
-                    Flashcard(card: thrown.card, deckTitle: thrown.deckTitle, isFlipped: true)
-                }
-                .id(thrown.id)
-                .transition(.identity)
-                .frame(width: min(Self.cardWidth, stage.width - Spacing.xl * 2))
-                .frame(maxHeight: stage.height - Self.cardClearance)
-                .position(x: stage.midX + thrown.offset.width, y: stage.midY + thrown.offset.height)
-            }
+            controls(card, deck, palette, stage: stage, window: window)
         }
         .animation(.smooth(duration: 0.35), value: isFocused)
         .animation(.smooth(duration: 0.35), value: isInspectorShown)
@@ -132,46 +103,118 @@ struct StudyView: View {
         )
     }
 
-    // MARK: Stage
+    // MARK: Cards
 
-    private func stage(_ card: Card, _ deck: Deck, size: CGSize) -> some View {
-        ZStack {
-            Group {
-                if session.isComplete {
-                    QueueCompleteCard(restart: restart).revealOnAppear()
-                } else {
-                    Flashcard(
-                        card: card,
-                        deckTitle: deck.title,
-                        isFlipped: session.isFlipped,
-                        showQuestion: { setFlipped(false) }
-                    )
-                    .offset(drag)
-                    .gesture(moveCard(in: size))
-                    .pointerStyle(isDragging ? .grabActive : .grabIdle)
-                    .revealOnAppear(session.turn > 0)
-                    .id(session.turn)
-                    .transition(.identity)
-                }
+    @ViewBuilder
+    private func cards(_ card: Card, _ deck: Deck, stage: CGRect, window: CGSize) -> some View {
+        Group {
+            if session.isComplete {
+                QueueCompleteCard(restart: restart).revealOnAppear()
+            } else {
+                Flashcard(
+                    card: card,
+                    deckTitle: deck.title,
+                    isFlipped: session.isFlipped,
+                    showQuestion: { setFlipped(false) }
+                )
+                .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
+                .offset(drag)
+                .gesture(moveCard(in: stage.size))
+                .pointerStyle(isDragging ? .grabActive : .grabIdle)
+                .revealOnAppear(session.turn > 0)
+                .id(session.turn)
+                .transition(.identity)
             }
-            .frame(maxWidth: Self.cardWidth, maxHeight: max(200, size.height - Self.cardClearance))
-            .padding(.horizontal, Spacing.xl)
+        }
+        .frame(maxWidth: Self.cardWidth, maxHeight: max(200, stage.height - Self.cardClearance))
+        .padding(.horizontal, Spacing.xl)
+        .frame(width: stage.width, height: stage.height)
+        .offset(x: stage.minX, y: stage.minY)
 
+        if let thrown {
+            ThrownCard(direction: thrown.direction, distance: window.width) {
+                if self.thrown?.id == thrown.id { self.thrown = nil }
+            } content: {
+                Flashcard(card: thrown.card, deckTitle: thrown.deckTitle, isFlipped: true)
+            }
+            .id(thrown.id)
+            .transition(.identity)
+            .frame(width: thrown.size.width, height: thrown.size.height)
+            .position(x: stage.midX + thrown.offset.width, y: stage.midY + thrown.offset.height)
+        }
+    }
+
+    /// Follows the same moves as `cards`.
+    @ViewBuilder
+    private func silhouettes(_ card: Card, stage: CGRect, window: CGSize) -> some View {
+        if !session.isComplete {
+            silhouette(of: card, size: cardSize)
+                .offset(drag)
+                .id(session.turn)
+                .transition(.identity)
+                .position(x: stage.midX, y: stage.midY)
+        }
+        if let thrown {
+            ThrownCard(direction: thrown.direction, distance: window.width, onFinish: {}) {
+                silhouette(of: thrown.card, size: thrown.size)
+            }
+            .id(thrown.id)
+            .transition(.identity)
+            .position(x: stage.midX + thrown.offset.width, y: stage.midY + thrown.offset.height)
+        }
+    }
+
+    private func silhouette(of card: Card, size: CGSize) -> some View {
+        RoundedRectangle(cornerRadius: Radius.card)
+            .fill(CardPalette(card.style, colorScheme).background)
+            .frame(width: size.width, height: size.height)
+    }
+
+    // MARK: Controls
+
+    /// In focus mode the opening grows to fill the window. Each panel travels as far as the edge beside it,
+    /// so the gap between them holds until the panel is off screen.
+    private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect, window: CGSize) -> some View {
+        ZStack(alignment: .topLeading) {
             if isFocused {
                 exitFocusButton
                     .padding(.trailing, Spacing.md)
                     .frame(height: TitleBar.height)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    // Waits for the top bar to clear its corner.
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.2)),
+                        removal: .opacity.animation(Motion.state)
+                    ))
+            } else {
+                StudyQueuePanel(session: session, palette: palette)
+                    .frame(width: Self.panelWidth)
+                    .transition(.offset(x: -Self.panelWidth))
+                if isInspectorShown {
+                    InspectorPanel(card: card, painting: deck.painting, palette: palette)
+                        .frame(width: Self.panelWidth)
+                        .offset(x: window.width - Self.panelWidth)
+                        .transition(.offset(x: Self.panelWidth))
+                }
+                topBar(card, deck, palette)
+                    .transition(.offset(y: -TitleBar.height))
             }
 
             if !session.isComplete {
-                dock(card.style.typeface ?? .cardDefault).frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, 20)
+                dock(card.style.typeface ?? .cardDefault)
+                    .padding(.bottom, 20)
+                    .frame(width: stage.width, height: stage.height, alignment: .bottom)
+                    .offset(x: stage.minX, y: stage.minY)
             }
         }
     }
 
     private func topBar(_ card: Card, _ deck: Deck, _ palette: StudyPalette) -> some View {
         HStack(spacing: Spacing.sm) {
+            appTitle
+                .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
+                .frame(width: Self.panelWidth - Spacing.sm, alignment: .leading)
+
             Button(action: exit) {
                 Image(systemName: "chevron.left").font(.system(size: 13, weight: .semibold)).glassCircle(TitleBar.controlHeight, tint: palette.control)
             }
@@ -209,6 +252,18 @@ struct StudyView: View {
         .foregroundStyle(palette.text)
         .padding(.trailing, Spacing.panel)
         .frame(height: TitleBar.height)
+    }
+
+    private var appTitle: some View {
+        Button(action: exit) {
+            HoverReader { isHovered in
+                Text(AppInfo.shortName)
+                    .textStyle(.titleLarge)
+                    .opacity(isHovered ? 0.8 : 1)
+                    .contentShape(.rect)
+            }
+        }
+        .help("Back to all decks")
     }
 
     private var exitFocusButton: some View {
@@ -284,7 +339,8 @@ struct StudyView: View {
             card: card,
             deckTitle: deck.title,
             direction: outcome == .requeued ? .left : .right,
-            offset: offset
+            offset: offset,
+            size: cardSize
         )
         store.recordReview(of: id, masteryChange: rating.masteryChange, isDoneForToday: outcome == .reviewed)
         logStudyTime()

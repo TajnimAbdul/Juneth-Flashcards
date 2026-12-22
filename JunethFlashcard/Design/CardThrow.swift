@@ -1,10 +1,10 @@
 import SwiftUI
 
+enum ThrowDirection: CGFloat { case left = -1, right = 1 }
+
 /// Tosses a finished card off screen in an arc, then calls `onFinish`.
 struct ThrownCard<Content: View>: View {
-    enum Direction: CGFloat { case left = -1, right = 1 }
-
-    let direction: Direction
+    let direction: ThrowDirection
     /// The width of the window, so the card always clears the edge.
     let distance: CGFloat
     let onFinish: () -> Void

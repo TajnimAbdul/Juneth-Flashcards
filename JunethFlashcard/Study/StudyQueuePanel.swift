@@ -4,9 +4,6 @@ import SwiftUI
 struct StudyQueuePanel: View {
     let session: StudySession
     let palette: StudyPalette
-    let exit: () -> Void
-
-    @Environment(\.hasTrafficLights) private var hasTrafficLights
 
     var body: some View {
         ScrollView {
@@ -23,24 +20,8 @@ struct StudyQueuePanel: View {
             .padding(.bottom, Spacing.panel)
         }
         .scrollIndicators(.never)
-        .topBar { header }
-    }
-
-    private var header: some View {
-        Button(action: exit) {
-            HoverReader { isHovered in
-                Text(AppInfo.shortName)
-                    .textStyle(.titleLarge)
-                    .foregroundStyle(palette.text)
-                    .opacity(isHovered ? 0.8 : 1)
-                    .contentShape(.rect)
-            }
-        }
-        .buttonStyle(.plain)
-        .help("Back to all decks")
-        .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
-        .padding(.trailing, Spacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The study screen draws one bar across all of its panels.
+        .topBar {}
     }
 
     private func list(_ title: String, _ ids: [Card.ID]) -> some View {
