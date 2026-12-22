@@ -46,8 +46,17 @@ struct SessionSummary: View {
 
     private var gallery: some View {
         Grid(horizontalSpacing: Spacing.sm, verticalSpacing: Spacing.sm) {
-            GridRow { frame(.alpineDawn); frame(.botanicalCourtyard) }
-            GridRow { frame(.coastalCliffs); frame(.autumnArchway) }
+            let slots = slots
+            GridRow { frame(slots[0]); frame(slots[1]) }
+            GridRow { frame(slots[2]); frame(slots[3]) }
+        }
+    }
+
+    /// The bundled paintings in their usual places. Artworks the learner picked fill those still locked.
+    private var slots: [Painting] {
+        var artworks = unlocked.filter { $0.artwork != nil }.sorted { ($0.artwork?.id ?? 0) < ($1.artwork?.id ?? 0) }[...]
+        return BundledPainting.allCases.map { painting in
+            unlocked.contains(.bundled(painting)) ? .bundled(painting) : artworks.popFirst() ?? .bundled(painting)
         }
     }
 

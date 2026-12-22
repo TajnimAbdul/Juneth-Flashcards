@@ -1,15 +1,5 @@
 import Foundation
 
-nonisolated enum Painting: String, Codable, CaseIterable, Sendable {
-    case alpineDawn = "AlpineDawn"
-    case botanicalCourtyard = "BotanicalCourtyard"
-    case coastalCliffs = "CoastalCliffs"
-    case autumnArchway = "AutumnArchway"
-
-    /// The asset catalog name.
-    var assetName: String { rawValue }
-}
-
 /// Per-card colour and font choices. A `nil` colour follows the app's light or dark default.
 nonisolated struct CardStyle: Codable, Hashable, Sendable {
     var card: RGB?

@@ -128,9 +128,15 @@ final class LibraryStore {
         save()
     }
 
+    /// Pass `nil` to go back to the painting the deck started with.
+    func setPainting(_ painting: Painting?, forDeck id: Deck.ID) {
+        guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
+        library.decks[index].painting = painting ?? .standard(forDeckAt: index)
+        save()
+    }
+
     func createDeck(titled title: String, drafts: [CardDraft]) {
-        let painting = Painting.allCases[decks.count % Painting.allCases.count]
-        library.decks.append(Deck(title: title, painting: painting, cards: cards(from: drafts)))
+        library.decks.append(Deck(title: title, painting: .standard(forDeckAt: decks.count), cards: cards(from: drafts)))
         save()
     }
 

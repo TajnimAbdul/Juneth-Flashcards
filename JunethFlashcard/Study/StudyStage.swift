@@ -78,6 +78,7 @@ struct StudyStage<Cards: View, Silhouettes: View>: View, Animatable {
             if mask != nil || progress >= 0.999 {
                 PaintingView(painting: painting)
                     .blur(radius: isFrosted ? frostRadius : 0, opaque: true)
+                    .overlay { if painting.artwork != nil { Color.paintingScrim } }
                     .mask {
                         if let mask {
                             Image(decorative: mask, scale: 1)

@@ -17,9 +17,9 @@ struct HomeView: View {
 
     private var backdrop: Painting {
         let cards = carouselCards
-        guard !cards.isEmpty else { return store.decks.first?.painting ?? .alpineDawn }
+        guard !cards.isEmpty else { return store.decks.first?.painting ?? .bundled(.alpineDawn) }
         let index = ReviewCarousel.wrapped(Int(carouselPosition.rounded()), count: cards.count)
-        return store.deck(containing: cards[index].id)?.painting ?? .alpineDawn
+        return store.deck(containing: cards[index].id)?.painting ?? .bundled(.alpineDawn)
     }
 
     var body: some View {

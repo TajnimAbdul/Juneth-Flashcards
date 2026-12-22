@@ -3,10 +3,11 @@ import SwiftUI
 /// Colours and typeface for the current card, on a sheet of glass that floats over the stage.
 struct InspectorPanel: View {
     let card: Card
-    let painting: Painting
+    let deck: Deck
     let palette: StudyPalette
     /// True while the panel fades out.
     let isFading: Bool
+    let choosePainting: () -> Void
 
     @Environment(LibraryStore.self) private var store
 
@@ -48,7 +49,7 @@ struct InspectorPanel: View {
     private var divider: some View { Rectangle().fill(palette.divider).frame(height: 1) }
 
     private var preview: some View {
-        PaintingView(painting: painting)
+        PaintingView(painting: deck.painting)
             .frame(height: 112)
             .overlay {
                 VStack(alignment: .leading) {
@@ -86,10 +87,33 @@ struct InspectorPanel: View {
                 .accessibilityLabel("Reset card colors")
             }
             row("Backdrop") {
-                PaintingView(painting: painting)
-                    .frame(width: 44, height: 28)
-                    .clipShape(.capsule)
-                    .overlay(Capsule().strokeBorder(Color.ink.opacity(0.15)))
+                HStack(spacing: Spacing.xs) {
+                    if deck.painting.artwork != nil {
+                        Button { store.setPainting(nil, forDeck: deck.id) } label: {
+                            Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.muted)
+                        }
+                        .buttonStyle(QuietCircleButtonStyle(diameter: 24))
+                        .help("Go back to the deck's original painting")
+                        .accessibilityLabel("Reset backdrop")
+                    }
+                    Button(action: choosePainting) {
+                        HoverReader { isHovered in
+                            HStack(spacing: Spacing.sm) {
+                                Text("Choose").textStyle(.labelSmall).foregroundStyle(palette.text).fixedSize()
+                                PaintingView(painting: deck.painting)
+                                    .frame(width: 44, height: 28)
+                                    .clipShape(.capsule)
+                                    .overlay(Capsule().strokeBorder(Color.ink.opacity(0.15)))
+                            }
+                            .padding(.leading, 10)
+                            .background(palette.fontButton(isActive: false, isHovered: isHovered), in: .capsule)
+                            .contentShape(.capsule)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Choose a painting for this deck")
+                    .accessibilityLabel("Choose backdrop")
+                }
             }
             colorRow("Flashcard", palette.card.card, \.card)
             colorRow("Font", palette.card.font, \.font)

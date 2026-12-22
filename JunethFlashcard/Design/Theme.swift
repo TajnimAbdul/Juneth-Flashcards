@@ -11,6 +11,11 @@ extension Color {
     static let surfaceLow = Color(light: 0xF3F3F5, dark: 0x262629)
     static let surfaceMid = Color(light: 0xECECEF, dark: 0x2C2C30)
 
+    /// The painting picker, which is dark in both appearances.
+    static let gallery = RGB(0x1E1E1E).color()
+    /// Laid over a museum's painting on the study screen. The bundled ones are soft enough without it.
+    static let paintingScrim = Color.black.opacity(0.15)
+
     static let hairline = Color(light: 0xDFDFE3, dark: 0x36363A)
     static let outline = Color(light: 0xC7C8CE, dark: 0x4B4B52)
 

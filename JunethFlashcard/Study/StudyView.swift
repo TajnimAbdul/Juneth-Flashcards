@@ -17,6 +17,7 @@ struct StudyView: View {
     @State private var wantsInspector = false
     /// The inspector's button, in global coordinates.
     @State private var inspectorButton = CGRect.zero
+    @State private var isChoosingPainting = false
     @State private var isFocused = false
     /// True while the panels slide in or out.
     @State private var isRearranging = false
@@ -51,6 +52,8 @@ struct StudyView: View {
     private static let inspectorInset: CGFloat = 12
     /// Room above and below the card for the dock.
     private static let cardClearance: CGFloat = 168
+    /// Room in the middle of the stage's bottom edge for the dock, which the painting's credit stays clear of.
+    private static let dockAllowance: CGFloat = 360
 
     var body: some View {
         GeometryReader { window in
@@ -98,6 +101,9 @@ struct StudyView: View {
 
             controls(card, deck, palette, stage: stage)
                 .contentTransition(.identity)
+        }
+        .sheet(isPresented: $isChoosingPainting) {
+            PaintingPicker { store.setPainting(.artwork($0), forDeck: deck.id) }
         }
     }
 
@@ -200,7 +206,7 @@ struct StudyView: View {
                     .frame(width: Self.panelWidth)
                     .transition(.offset(x: -Self.panelWidth))
                 if isInspectorShown {
-                    InspectorPanel(card: card, painting: deck.painting, palette: palette, isFading: isInspectorFading)
+                    InspectorPanel(card: card, deck: deck, palette: palette, isFading: isInspectorFading) { isChoosingPainting = true }
                         .updatesAtOnce(with: card.id)
                         .onClickOutside(ignoring: inspectorButton) { showInspector(false) }
                         .padding(Self.inspectorInset)
@@ -211,6 +217,15 @@ struct StudyView: View {
                 topBar(card, deck, palette)
                     .updatesAtOnce(with: card.id)
                     .transition(.offset(y: -TitleBar.height))
+            }
+
+            // Nothing to credit until some of the painting shows.
+            if let artwork = deck.painting.artwork, card.mastery.progress > 0 {
+                credit(artwork, palette)
+                    .frame(maxWidth: max(120, (stage.width - Self.dockAllowance) / 2), alignment: .leading)
+                    .padding(Spacing.md)
+                    .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
+                    .offset(x: stage.minX, y: stage.minY)
             }
 
             if !session.isComplete {
@@ -295,6 +310,21 @@ struct StudyView: View {
         }
         .buttonStyle(.plain)
         .keyboardShortcut(.cancelAction)
+    }
+
+    private func credit(_ artwork: Artwork, _ palette: StudyPalette) -> some View {
+        HStack(spacing: 0) {
+            Text(artwork.title)
+            // A long title is cut short before the artist's name is.
+            Text(" — \(artwork.artist)").layoutPriority(1)
+        }
+        .textStyle(.labelSmall)
+        .lineLimit(1)
+        .foregroundStyle(palette.text)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .glassEffect(.regular.tint(palette.control), in: .capsule)
+        .help(artwork.credit)
     }
 
     private func dock(_ typeface: Typeface) -> some View {

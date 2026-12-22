@@ -27,9 +27,14 @@ struct PaintingView: View {
         Color.clear.overlay {
             // A new view for each painting, so the GPU fades between them. Changing the image of one view
             // would blend the two on the CPU, at full size, for every frame of an animation.
-            Image(painting.assetName).resizable().scaledToFill()
-                .id(painting)
-                .transition(.opacity)
+            Group {
+                switch painting {
+                case .bundled(let painting): Image(painting.assetName).resizable().scaledToFill()
+                case .artwork(let artwork): ArtworkImage(artwork: artwork, size: .backdrop)
+                }
+            }
+            .id(painting)
+            .transition(.opacity)
         }
         .clipped()
         .accessibilityHidden(true)
