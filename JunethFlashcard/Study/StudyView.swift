@@ -7,7 +7,6 @@ struct StudyView: View {
 
     @Environment(LibraryStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.hasTrafficLights) private var hasTrafficLights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
 
@@ -35,7 +34,7 @@ struct StudyView: View {
     private struct Toss: Identifiable {
         let id = UUID()
         let card: Card
-        let deckTitle: String
+        let deck: Deck
         let direction: ThrowDirection
         let offset: CGSize
         let size: CGSize
@@ -50,8 +49,10 @@ struct StudyView: View {
 
     private static let panelWidth: CGFloat = 288
     private static let cardWidth: CGFloat = 576
-    /// The gap between the floating inspector and the edges of the stage.
-    private static let inspectorInset: CGFloat = 12
+    /// The gap between the edges of the stage and what floats in its top corners: the buttons and the inspector.
+    private static let stageInset: CGFloat = 12
+    /// Far enough up to take the buttons off the top of the window.
+    private static let stageControlsRise: CGFloat = 72
     /// Room above and below the card for the dock.
     private static let cardClearance: CGFloat = 168
     /// Room in the middle of the stage's bottom edge for the dock, which the painting's credit stays clear of.
@@ -87,7 +88,7 @@ struct StudyView: View {
 
     /// Drawn back to front: the painting, the cards, the frosted glass, then the controls.
     private func workspace(_ card: Card, _ deck: Deck, in window: CGSize) -> some View {
-        let palette = StudyPalette(card: CardPalette(card.style, colorScheme))
+        let palette = StudyPalette(card: CardPalette(deck.style, colorScheme))
         let stage = stageFrame(in: window)
         return ZStack(alignment: .topLeading) {
             StudyStage(
@@ -102,7 +103,7 @@ struct StudyView: View {
             ) {
                 cards(card, deck, in: stage, window: window)
             } silhouettes: {
-                silhouettes(card, in: stage, window: window)
+                silhouettes(deck, in: stage, window: window)
             }
 
             controls(card, deck, palette, stage: stage)
@@ -120,9 +121,9 @@ struct StudyView: View {
         if isFocused { return CGRect(origin: .zero, size: window) }
         return CGRect(
             x: Self.panelWidth,
-            y: TitleBar.height,
+            y: Spacing.md,
             width: max(0, window.width - Self.panelWidth - Spacing.md),
-            height: max(0, window.height - TitleBar.height - Spacing.md)
+            height: max(0, window.height - 2 * Spacing.md)
         )
     }
 
@@ -136,7 +137,7 @@ struct StudyView: View {
             } else {
                 Flashcard(
                     card: card,
-                    deckTitle: deck.title,
+                    deck: deck,
                     isFlipped: session.isFlipped,
                     showQuestion: { setFlipped(false) }
                 )
@@ -158,7 +159,7 @@ struct StudyView: View {
             ThrownCard(direction: thrown.direction, distance: window.width) {
                 if self.thrown?.id == thrown.id { self.thrown = nil }
             } content: {
-                Flashcard(card: thrown.card, deckTitle: thrown.deckTitle, isFlipped: true)
+                Flashcard(card: thrown.card, deck: thrown.deck, isFlipped: true)
             }
             .id(thrown.id)
             .transition(.identity)
@@ -169,9 +170,9 @@ struct StudyView: View {
 
     /// Follows the same moves as `cards`.
     @ViewBuilder
-    private func silhouettes(_ card: Card, in stage: CGRect, window: CGSize) -> some View {
+    private func silhouettes(_ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
         if !session.isComplete {
-            silhouette(of: card, size: cardSize)
+            silhouette(in: deck, size: cardSize)
                 .offset(drag)
                 .id(session.turn)
                 .transition(.identity)
@@ -179,7 +180,7 @@ struct StudyView: View {
         }
         if let thrown {
             ThrownCard(direction: thrown.direction, distance: window.width, onFinish: {}) {
-                silhouette(of: thrown.card, size: thrown.size)
+                silhouette(in: thrown.deck, size: thrown.size)
             }
             .id(thrown.id)
             .transition(.identity)
@@ -187,17 +188,17 @@ struct StudyView: View {
         }
     }
 
-    private func silhouette(of card: Card, size: CGSize) -> some View {
+    private func silhouette(in deck: Deck, size: CGSize) -> some View {
         RoundedRectangle(cornerRadius: Radius.card)
-            .fill(CardPalette(card.style, colorScheme).background)
+            .fill(CardPalette(deck.style, colorScheme).background)
             .frame(width: size.width, height: size.height)
     }
 
     // MARK: Controls
 
-    /// In focus mode the opening grows to fill the window. The queue and top bar travel as far as the edge
-    /// beside them, so the gap between them holds until they are off screen. The inspector floats over the
-    /// stage. It appears at once, and fades out.
+    /// In focus mode the opening grows to fill the window. The queue travels as far as the edge beside it, so
+    /// the gap between them holds until it is off screen, and the stage's buttons leave over the top. The
+    /// inspector floats over the stage, below those buttons. It appears at once, and fades out.
     private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             if isFocused {
@@ -209,27 +210,31 @@ struct StudyView: View {
                     .padding(.trailing, Spacing.md)
                     .frame(height: TitleBar.height)
                     .frame(maxWidth: .infinity, alignment: .trailing)
-                    // Waits for the top bar to clear its corner.
+                    // Waits for the stage's buttons to clear its corner.
                     .transition(.asymmetric(
                         insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.2)),
                         removal: .opacity.animation(Motion.state)
                     ))
             } else {
-                StudyQueuePanel(session: session, palette: palette)
+                StudyQueuePanel(session: session, palette: palette, exit: exit)
                     .frame(width: Self.panelWidth)
                     .transition(.offset(x: -Self.panelWidth))
                 if isInspectorShown {
                     InspectorPanel(card: card, deck: deck, palette: palette, isFading: isInspectorFading) { isChoosingPainting = true }
                         .updatesAtOnce(with: card.id)
                         .onClickOutside(ignoring: inspectorButton) { showInspector(false) }
-                        .padding(Self.inspectorInset)
+                        .padding(Self.stageInset)
+                        .padding(.top, TitleBar.controlHeight + Spacing.sm)
                         .frame(width: stage.width, height: stage.height, alignment: .topTrailing)
                         .offset(x: stage.minX, y: stage.minY)
                         .transition(.opacity)
                 }
-                topBar(card, deck, palette)
+                stageControls(palette)
                     .updatesAtOnce(with: card.id)
-                    .transition(.offset(y: -TitleBar.height))
+                    .padding(Self.stageInset)
+                    .frame(width: stage.width)
+                    .offset(x: stage.minX, y: stage.minY)
+                    .transition(.offset(y: -Self.stageControlsRise))
             }
 
             if !isFocused {
@@ -247,7 +252,7 @@ struct StudyView: View {
             }
 
             if !session.isComplete {
-                dock(card.style.typeface ?? .cardDefault, palette)
+                dock(deck.style.typeface ?? .cardDefault, palette)
                     .updatesAtOnce(with: card.id)
                     .padding(.bottom, 20)
                     .frame(width: stage.width, height: stage.height, alignment: .bottom)
@@ -256,13 +261,9 @@ struct StudyView: View {
         }
     }
 
-    private func topBar(_ card: Card, _ deck: Deck, _ palette: StudyPalette) -> some View {
-        HStack(spacing: Spacing.sm) {
-            Button(action: exit) { AppTitle(hoverLight: palette.hoverLight) }
-                .help("Back to all decks")
-                .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
-                .frame(width: Self.panelWidth - Spacing.sm, alignment: .leading)
-
+    /// The buttons in the stage's top corners.
+    private func stageControls(_ palette: StudyPalette) -> some View {
+        HStack {
             Button(action: exit) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 13, weight: .semibold))
@@ -271,24 +272,12 @@ struct StudyView: View {
             .help("Back to all decks")
             .accessibilityLabel("Back to all decks")
 
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text(card.title).font(Font(TextStyle.title.nsFont))
-                // A card without a name goes by its question, which is cut short before the deck's name is.
-                Text(" • \(deck.title)").font(Font(TextStyle.body.nsFont)).opacity(0.85).layoutPriority(1)
-            }
-            .lineLimit(1)
-            .padding(.horizontal, Spacing.md)
-            .frame(height: TitleBar.controlHeight)
-            .glassEffect(.regular.tint(palette.control), in: .capsule)
-
             Spacer(minLength: Spacing.md)
 
             viewControls(palette)
         }
         .buttonStyle(.plain)
         .foregroundStyle(palette.text)
-        .padding(.trailing, Spacing.panel)
-        .frame(height: TitleBar.height)
     }
 
     /// Focus mode and the inspector, side by side in one capsule.
@@ -436,7 +425,7 @@ struct StudyView: View {
         drag = .zero
         thrown = Toss(
             card: card,
-            deckTitle: deck.title,
+            deck: deck,
             direction: outcome == .requeued ? .left : .right,
             offset: offset,
             size: cardSize

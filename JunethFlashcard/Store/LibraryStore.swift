@@ -123,8 +123,9 @@ final class LibraryStore {
 
     // MARK: Editing
 
-    func setStyle(_ style: CardStyle, for id: Card.ID) {
-        updateCards { if $0.id == id { $0.style = style } }
+    func setStyle(_ style: CardStyle, forDeck id: Deck.ID) {
+        guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
+        library.decks[index].style = style
         save()
     }
 

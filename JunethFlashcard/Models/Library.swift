@@ -1,6 +1,6 @@
 import Foundation
 
-/// Per-card colour and font choices. A `nil` colour follows the app's light or dark default.
+/// A deck's colour and font choices, shared by all its cards. A `nil` colour follows the app's light or dark default.
 nonisolated struct CardStyle: Codable, Hashable, Sendable {
     var card: RGB?
     var font: RGB?
@@ -20,7 +20,6 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     var detail: String?
     var note: String?
     var mastery = Mastery(day: 0)
-    var style = CardStyle()
     var dueOn: Date
     var reviewedOn: Date?
 
@@ -31,12 +30,33 @@ nonisolated struct Deck: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var title: String
     var painting: Painting
+    var style = CardStyle()
     var folderID: UUID?
     var cards: [Card]
 
     /// Average share of the painting revealed across the deck.
     var progress: Double {
         cards.isEmpty ? 0 : cards.map(\.mastery.progress).reduce(0, +) / Double(cards.count)
+    }
+}
+
+nonisolated extension Deck {
+    private struct StyledCard: Decodable { var style: CardStyle? }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        title = try container.decode(String.self, forKey: .title)
+        painting = try container.decode(Painting.self, forKey: .painting)
+        folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
+        cards = try container.decode([Card].self, forKey: .cards)
+        if let saved = try container.decodeIfPresent(CardStyle.self, forKey: .style) {
+            style = saved
+        } else {
+            // Each card used to have a style of its own. The first one that was changed becomes the deck's.
+            let styles = try container.decode([StyledCard].self, forKey: .cards).compactMap(\.style)
+            style = styles.first { $0 != CardStyle() } ?? CardStyle()
+        }
     }
 }
 

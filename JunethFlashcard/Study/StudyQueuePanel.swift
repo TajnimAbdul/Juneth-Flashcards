@@ -1,9 +1,12 @@
 import SwiftUI
 
-/// Cards still to study, then cards already reviewed.
+/// The app's title over the cards still to study, then the cards already reviewed.
 struct StudyQueuePanel: View {
     let session: StudySession
     let palette: StudyPalette
+    let exit: () -> Void
+
+    @Environment(\.hasTrafficLights) private var hasTrafficLights
 
     var body: some View {
         ScrollView {
@@ -20,8 +23,14 @@ struct StudyQueuePanel: View {
             .padding(.bottom, Spacing.panel)
         }
         .scrollIndicators(.never)
-        // The study screen draws one bar across all of its panels.
-        .topBar {}
+        .topBar {
+            Button(action: exit) { AppTitle(hoverLight: palette.hoverLight) }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.text)
+                .help("Back to all decks")
+                .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func list(_ title: String, _ ids: [Card.ID]) -> some View {

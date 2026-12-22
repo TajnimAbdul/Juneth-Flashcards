@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Colours and typeface for the current card, on a sheet of glass that floats over the stage.
+/// Colours, typeface and painting for the current card's deck, on a sheet of glass that floats over the stage.
 struct InspectorPanel: View {
     let card: Card
     let deck: Deck
@@ -46,7 +46,7 @@ struct InspectorPanel: View {
         .padding(Spacing.md)
     }
 
-    private var typeface: Typeface { card.style.typeface ?? .cardDefault }
+    private var typeface: Typeface { deck.style.typeface ?? .cardDefault }
 
     private var divider: some View { Rectangle().fill(palette.divider).frame(height: 1) }
 
@@ -81,12 +81,12 @@ struct InspectorPanel: View {
             HStack {
                 sectionTitle("Color")
                 Spacer()
-                Button { store.setStyle(CardStyle(typeface: card.style.typeface), for: card.id) } label: {
+                Button { store.setStyle(CardStyle(typeface: deck.style.typeface), forDeck: deck.id) } label: {
                     Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.muted)
                 }
                 .buttonStyle(QuietCircleButtonStyle(diameter: 24))
                 .help("Reset colors")
-                .accessibilityLabel("Reset card colors")
+                .accessibilityLabel("Reset deck colors")
             }
             row("Backdrop") {
                 HStack(spacing: Spacing.xs) {
@@ -128,9 +128,9 @@ struct InspectorPanel: View {
         let binding = Binding { value } set: { newValue in
             // Colour wells echo the value they're given. Only a real change becomes a custom colour.
             guard newValue.hex != value.hex else { return }
-            var style = card.style
+            var style = deck.style
             style[keyPath: keyPath] = newValue
-            store.setStyle(style, for: card.id)
+            store.setStyle(style, forDeck: deck.id)
         }
         return row(label) {
             HStack(spacing: Spacing.xs) {
@@ -171,9 +171,9 @@ struct InspectorPanel: View {
     }
 
     private func setTypeface(_ typeface: Typeface) {
-        var style = card.style
+        var style = deck.style
         style.typeface = typeface == .cardDefault ? nil : typeface
-        store.setStyle(style, for: card.id)
+        store.setStyle(style, forDeck: deck.id)
     }
 
     private func sectionTitle(_ title: String) -> some View {

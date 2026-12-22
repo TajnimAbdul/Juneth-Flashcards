@@ -82,21 +82,48 @@ struct LibraryStoreTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appending(path: "library.json")
         let store = makeStore(fileURL: url)
-        let card = store.dueCards[0].id
-        store.setStyle(CardStyle(card: RGB(0xFFE4B5), typeface: .mono), for: card)
+        store.setStyle(CardStyle(card: RGB(0xFFE4B5), typeface: .mono), forDeck: store.decks[0].id)
         store.createDeck(titled: "Compilers", drafts: [CardDraft(question: "Q", answer: "A")])
         #expect(makeStore(fileURL: url).library == store.library)
     }
 
-    @Test func stylingACardLeavesTheOthersAlone() {
+    @Test func stylingADeckLeavesTheOthersAlone() {
         let store = makeStore()
-        let cards = store.dueCards
-        store.setStyle(CardStyle(typeface: .mono), for: cards[0].id)
-        #expect(store.card(cards[0].id)?.style.typeface == .mono)
-        #expect(store.card(cards[1].id)?.style == CardStyle())
+        store.setStyle(CardStyle(typeface: .mono), forDeck: store.decks[0].id)
+        #expect(store.decks[0].style.typeface == .mono)
+        #expect(store.decks.dropFirst().allSatisfy { $0.style == CardStyle() })
     }
 
-    /// Cards saved before fonts were kept per card have no typeface.
+    @Test func cardsAddedToADeckShareItsStyle() throws {
+        let store = makeStore()
+        let style = CardStyle(card: RGB(0xFFE4B5), typeface: .mono)
+        store.setStyle(style, forDeck: store.decks[0].id)
+        store.addCards([CardDraft(question: "Q", answer: "A")], toDeckTitled: store.decks[0].title)
+        let added = try #require(store.decks[0].cards.last)
+        #expect(store.deck(containing: added.id)?.style == style)
+    }
+
+    /// Libraries saved before decks had styles kept one on each card.
+    @Test func movesASavedCardStyleToItsDeck() throws {
+        func deck(cardStyles: String...) throws -> Deck {
+            let cards = cardStyles.map {
+                #"{"id": "\#(UUID())", "question": "Q", "answer": "A", "mastery": 0, "dueOn": 0, "style": \#($0)}"#
+            }
+            let json = #"{"id": "\#(UUID())", "title": "T", "painting": "AlpineDawn", "cards": [\#(cards.joined(separator: ","))]}"#
+            return try JSONDecoder().decode(Deck.self, from: Data(json.utf8))
+        }
+        let styled = try deck(cardStyles: "{}", ##"{"card": "#B17D55", "typeface": "mono"}"##, ##"{"card": "#000000"}"##)
+        #expect(styled.style == CardStyle(card: RGB(0xB17D55), typeface: .mono))
+        #expect(styled.cards.count == 3)
+        #expect(try deck(cardStyles: "{}").style == CardStyle())
+
+        // Once the deck has a style, even the default one, that's what counts.
+        var reset = styled
+        reset.style = CardStyle()
+        #expect(try JSONDecoder().decode(Deck.self, from: JSONEncoder().encode(reset)) == reset)
+    }
+
+    /// Cards saved before fonts were saved have no typeface.
     @Test func readsStylesSavedWithoutATypeface() throws {
         let style = try JSONDecoder().decode(CardStyle.self, from: Data("{}".utf8))
         #expect(style.typeface == nil)

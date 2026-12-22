@@ -3,7 +3,7 @@ import SwiftUI
 /// The card on the stage: question on the front, answer on the back.
 struct Flashcard: View {
     let card: Card
-    let deckTitle: String
+    let deck: Deck
     let isFlipped: Bool
     var showQuestion: () -> Void = {}
 
@@ -17,8 +17,8 @@ struct Flashcard: View {
         }
     }
 
-    private var palette: CardPalette { CardPalette(card.style, colorScheme) }
-    private var face: Typeface { card.style.typeface ?? .cardDefault }
+    private var palette: CardPalette { CardPalette(deck.style, colorScheme) }
+    private var face: Typeface { deck.style.typeface ?? .cardDefault }
 
     private func side(_ label: String, trailing: some View, @ViewBuilder content: () -> some View) -> some View {
         // Switching cards fades from one view to the next, which the GPU does. Left alone, SwiftUI would
@@ -26,7 +26,7 @@ struct Flashcard: View {
         ZStack {
             VStack(alignment: .leading, spacing: Spacing.lg) {
                 HStack(spacing: Spacing.sm) {
-                    DeckBadge(title: deckTitle, palette: palette, face: face)
+                    DeckBadge(title: deck.title, palette: palette, face: face)
                     Text(label).textStyle(.mono.face(face)).foregroundStyle(palette.muted)
                     Spacer(minLength: 0)
                     trailing

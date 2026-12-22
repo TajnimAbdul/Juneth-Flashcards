@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The colours of one card. Custom card and font colours are mixed to derive
+/// The colours of a deck's cards. Custom card and font colours are mixed to derive
 /// borders, badges and inset boxes, so any combination still looks of a piece.
 struct CardPalette {
     let card: RGB

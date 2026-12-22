@@ -162,18 +162,20 @@ private struct CarouselCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let palette = CardPalette(card.style, colorScheme)
+        let deck = store.deck(containing: card.id)
+        let style = deck?.style ?? CardStyle()
+        let palette = CardPalette(style, colorScheme)
         HoverReader { isHovered in
             VStack(alignment: .leading, spacing: Spacing.md) {
-                DeckBadge(title: store.deck(containing: card.id)?.title ?? "", palette: palette, face: card.style.typeface)
+                DeckBadge(title: deck?.title ?? "", palette: palette, face: style.typeface)
                 Spacer(minLength: 0)
                 Text(card.title)
-                    .textStyle(.display.face(card.style.typeface))
+                    .textStyle(.display.face(style.typeface))
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
                     .foregroundStyle(palette.ink)
                 Spacer(minLength: 0)
-                footer(palette)
+                footer(palette, style.typeface)
             }
             .padding(Spacing.card)
             .frame(width: 496, height: 276, alignment: .leading)
@@ -184,16 +186,16 @@ private struct CarouselCard: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func footer(_ palette: CardPalette) -> some View {
+    private func footer(_ palette: CardPalette, _ face: Typeface?) -> some View {
         VStack(spacing: Spacing.md) {
             Rectangle().fill(palette.border).frame(height: 1)
             HStack {
                 Text("\(card.mastery.progress.percentText) edge dissolve")
-                    .textStyle(.mono.face(card.style.typeface))
+                    .textStyle(.mono.face(face))
                     .foregroundStyle(palette.muted)
                 Spacer()
                 HStack(spacing: Spacing.xs) {
-                    Text("Open card").textStyle(.labelLarge.face(card.style.typeface))
+                    Text("Open card").textStyle(.labelLarge.face(face))
                     Image(systemName: "arrow.right").font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(palette.ink)

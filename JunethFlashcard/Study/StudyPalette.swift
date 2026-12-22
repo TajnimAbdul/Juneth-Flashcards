@@ -56,7 +56,7 @@ struct StudyPalette {
     /// A lighter tint for glass large enough to show the painting through it. It's stronger where the glass
     /// goes against the app's appearance, as the canvas behind works against the text there.
     var sheet: Color { mix(0.05, (sheetScheme == .dark) == isDark ? 0.22 : 0.50) }
-    /// Light glass behind dark text and dark glass behind light text. A card's own colours can call for
+    /// Light glass behind dark text and dark glass behind light text. A deck's own colours can call for
     /// the opposite of the app's appearance.
     var sheetScheme: ColorScheme { card.isLightOnDark ? .dark : .light }
 }
