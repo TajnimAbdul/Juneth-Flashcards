@@ -39,6 +39,8 @@ struct CardPalette {
         if isCustom { return card.mixed(with: font, 0.065).color() }
         return isDark ? .white.opacity(0.05) : .surfaceLow
     }
+    /// Behind inline code. Solid, as it's drawn outside SwiftUI.
+    var pill: RGB { card.mixed(with: font, 0.09) }
     /// `Color.hoverLight` for buttons in the card's colours, which may be the opposite of the app's appearance.
     var hoverLight: Color { font.color(isLightOnDark ? 0.16 : 0.08) }
     var isLightOnDark: Bool { font.luminance > card.luminance }

@@ -1,38 +1,36 @@
 import SwiftUI
 
-/// The card on the stage: question on the front, answer on the back.
+/// The card on the stage. Each side is a page of blocks.
 struct Flashcard: View {
     let card: Card
     let deck: Deck
     let isFlipped: Bool
-    /// The copy being typed into, while the learner edits the side that's showing.
-    var draft: Binding<Card>?
-    var finishEditing: () -> Void = {}
+    /// The most height the card can take up.
+    var room = CGFloat.infinity
+    /// Set while the learner writes on the side that's showing.
+    var editor: PageEditor?
     var showQuestion: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var codeWidth: CGFloat = 0
+    @State private var headerHeight: CGFloat = 0
+    @State private var pageHeight: CGFloat = 0
 
     var body: some View {
         FlipCard(isFlipped: isFlipped) {
-            side("Question", trailing: EmptyView(), isEditing: draft != nil && !isFlipped) { question(isFlipped ? nil : draft) }
+            side(.front, "Question", trailing: EmptyView(), unwritten: "No question written yet")
         } back: {
-            side("Answer", trailing: backToQuestion, isEditing: draft != nil && isFlipped) { answer(isFlipped ? draft : nil) }
+            side(.back, "Answer", trailing: backToQuestion, unwritten: "No answer written yet")
         }
     }
 
     private var palette: CardPalette { CardPalette(deck.style, colorScheme) }
     private var face: Typeface { deck.style.typeface ?? .cardDefault }
 
-    private func side(
-        _ label: String,
-        trailing: some View,
-        isEditing: Bool,
-        @ViewBuilder content: () -> some View
-    ) -> some View {
+    private func side(_ side: Card.Side, _ label: String, trailing: some View, unwritten: String) -> some View {
+        let editor = editor?.side == side ? editor : nil
         // Switching cards fades from one view to the next, which the GPU does. Left alone, SwiftUI would
         // blend the old and new text on the CPU for every frame.
-        ZStack {
+        return ZStack {
             VStack(alignment: .leading, spacing: Spacing.lg) {
                 HStack(spacing: Spacing.sm) {
                     DeckBadge(title: deck.title, palette: palette, face: face)
@@ -40,17 +38,24 @@ struct Flashcard: View {
                     Spacer(minLength: 0)
                     trailing
                 }
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
                 Group {
-                    if isEditing {
+                    if let editor {
                         // Always scrolls, as changing views midway would lose the caret.
-                        ScrollView { content() }
-                            .scrollBounceBehavior(.basedOnSize)
-                            .transition(.identity)
+                        ScrollView {
+                            page(editor.page.blocks, editor: editor, prompt: label)
+                                .onGeometryChange(for: CGFloat.self, of: \.size.height) { pageHeight = $0 }
+                        }
+                        .scrollBounceBehavior(.basedOnSize)
+                        // A new line shows at once, while the card is still growing to hold it.
+                        .scrollClipDisabled(fits)
+                        .onChange(of: fits, initial: true) { _, fits in editor.fits = fits }
+                        .transition(.identity)
                     } else {
                         // Scrolls only when the text is taller than the stage.
                         ViewThatFits(in: .vertical) {
-                            content()
-                            ScrollView { content() }
+                            page(card[side], prompt: unwritten)
+                            ScrollView { page(card[side], prompt: unwritten) }
                         }
                         .transition(.identity)
                     }
@@ -70,84 +75,13 @@ struct Flashcard: View {
         .contentShape(.rect(cornerRadius: Radius.card))
     }
 
-    private func question(_ draft: Binding<Card>?) -> some View {
-        let card = draft?.wrappedValue ?? card
-        return VStack(alignment: .leading, spacing: Spacing.md) {
-            EditableText(
-                label: "Question", text: card.question, edits: draft?.question,
-                style: .headline.face(face), color: palette.ink, prompt: "Question",
-                startsWithCaret: true, finish: finishEditing
-            )
-            .accessibilityAddTraits(draft == nil ? .isHeader : [])
-            if let code = card.code {
-                inset {
-                    ScrollView(.horizontal) {
-                        EditableText(
-                            label: "Code", text: code, edits: draft?.code.orEmpty,
-                            style: .code, color: palette.ink, prompt: "Code",
-                            isCode: true, finish: finishEditing
-                        )
-                        // A click past the end of a line still lands in the code.
-                        .frame(minWidth: codeWidth, alignment: .leading)
-                    }
-                    .scrollIndicators(.never)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self, of: \.size.width) { codeWidth = $0 }
-                }
-            }
-            if let hint = card.hint {
-                EditableText(
-                    label: "Hint", text: hint, edits: draft?.hint.orEmpty,
-                    style: .body.face(face), color: palette.muted, prompt: "Hint", finish: finishEditing
-                )
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    /// Whether the side being edited can be seen whole.
+    private var fits: Bool { pageHeight + headerHeight + Spacing.lg + 2 * Spacing.card <= room }
 
-    private func answer(_ draft: Binding<Card>?) -> some View {
-        let card = draft?.wrappedValue ?? card
-        let isUnwritten = card.answer.isEmpty && draft == nil
-        return VStack(alignment: .leading, spacing: Spacing.md) {
-            // Short answers read as a headline. Longer ones are set as body text.
-            EditableText(
-                label: "Answer", text: isUnwritten ? "No answer written yet" : card.answer, edits: draft?.answer,
-                style: (card.answer.count <= 80 ? TextStyle.answer : .bodyLarge).face(face),
-                color: isUnwritten ? palette.muted : palette.ink, prompt: "Answer",
-                startsWithCaret: true, finish: finishEditing
-            )
-            if let detail = card.detail {
-                EditableText(
-                    label: "Detail", text: detail, edits: draft?.detail.orEmpty,
-                    style: .bodyLarge.face(face), color: palette.ink, prompt: "Detail", finish: finishEditing
-                )
-            }
-            if let note = card.note {
-                inset {
-                    HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-                        Image(systemName: "lightbulb")
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.muted)
-                            .accessibilityHidden(true)
-                        EditableText(
-                            label: "Note", text: note, edits: draft?.note.orEmpty,
-                            style: .bodySmall.face(face), color: palette.ink, prompt: "Note", finish: finishEditing
-                        )
-                    }
-                }
-            }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func inset(@ViewBuilder content: () -> some View) -> some View {
-        content()
-            .padding(Spacing.md)
+    private func page(_ blocks: [Block], editor: PageEditor? = nil, prompt: String) -> some View {
+        PageView(blocks: blocks, editor: editor, palette: palette, face: face, prompt: prompt)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(palette.inset, in: .rect(cornerRadius: Radius.tile))
-            .overlay(RoundedRectangle(cornerRadius: Radius.tile).strokeBorder(palette.border))
     }
 
     private var backToQuestion: some View {
@@ -164,10 +98,6 @@ struct Flashcard: View {
         }
         .buttonStyle(.plain)
     }
-}
-
-private extension Binding where Value == String? {
-    var orEmpty: Binding<String> { Binding<String> { wrappedValue ?? "" } set: { wrappedValue = $0 } }
 }
 
 /// Shown when every card in the session is done.

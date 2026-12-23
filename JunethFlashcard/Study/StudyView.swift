@@ -19,8 +19,10 @@ struct StudyView: View {
     /// The inspector's button, in global coordinates.
     @State private var inspectorButton = CGRect.zero
     @State private var isChoosingPainting = false
-    /// The copy of the card being typed into. `nil` when not editing.
-    @State private var draft: Card?
+    /// Holds what's being written on the side of the card that's showing. `nil` when not editing.
+    @State private var editor: PageEditor?
+    /// The panel of sliders, in global coordinates.
+    @State private var tuningPanel = CGRect.zero
     /// The last card added from the queue, which is still being written.
     @State private var newCardID: Card.ID?
     /// The edit button, in global coordinates.
@@ -38,7 +40,7 @@ struct StudyView: View {
     /// The last card shown. It stays behind the "queue complete" message.
     @State private var stagedID: Card.ID?
     /// Stands in for a card in a deck that has none.
-    @State private var noCard = Card(question: "", answer: "", dueOn: .distantFuture)
+    @State private var noCard = Card(dueOn: .distantFuture)
 
     private struct Toss: Identifiable {
         let id = UUID()
@@ -80,7 +82,7 @@ struct StudyView: View {
             let id = session.activeID ?? stagedID
             if let deck = id.flatMap({ store.deck(containing: $0) }) ?? session.deckID.flatMap({ store.deck($0) }) {
                 // A card left blank is deleted on the way out, but stays in view until the screen has gone.
-                workspace(id.map { store.card($0) ?? Card(id: $0, question: "", answer: "", dueOn: .now) } ?? noCard, deck, in: window.size)
+                workspace(id.map { store.card($0) ?? Card(id: $0, dueOn: .now) } ?? noCard, deck, in: window.size)
             }
         }
         .ignoresSafeArea()
@@ -99,7 +101,7 @@ struct StudyView: View {
         .background { shortcuts }
         .onChange(of: session.activeID) { _, id in
             // A card that was just added is already being edited.
-            if draft?.id != id { finishEditing() }
+            if editor?.cardID != id { finishEditing() }
             guard let id, id != stagedID else { return }
             let last = stagedID
             stagedID = id
@@ -125,19 +127,14 @@ struct StudyView: View {
             Button("Edit card", action: toggleEditing)
                 .keyboardShortcut("e")
                 .disabled(session.isComplete)
-            Button("Finish editing", action: finishEditing)
-                .keyboardShortcut(draft == nil ? nil : .cancelAction)
+            // Reached before the text gets to see the key, so the menu's turn comes first.
+            Button("Finish editing") { if editor?.menu != nil { editor?.closeMenu() } else { finishEditing() } }
+                .keyboardShortcut(editor == nil ? nil : .cancelAction)
             Button("Focus mode") { setFocused(!isFocused) }
                 .keyboardShortcut(".")
         }
         .opacity(0)
         .accessibilityHidden(true)
-    }
-
-    /// The copy being edited, for the card it belongs to. A card arriving in its place starts out plain.
-    private func edits(to card: Card) -> Binding<Card>? {
-        guard draft?.id == card.id else { return nil }
-        return Binding { draft ?? card } set: { if draft != nil { draft = $0 } }
     }
 
     /// Drawn back to front: the painting, the cards, the frosted glass, then the controls.
@@ -162,6 +159,10 @@ struct StudyView: View {
 
             controls(card, deck, palette, stage: stage)
                 .contentTransition(.identity)
+
+            if let editor, let menu = editor.menu {
+                SlashMenuView(menu: menu, editor: editor, palette: palette, window: window)
+            }
         }
         .onContinuousHover { phase in
             isPointerNearTop = if case .active(let pointer) = phase { pointer.y < Self.exitFocusReach } else { false }
@@ -195,26 +196,28 @@ struct StudyView: View {
                     card: card,
                     deck: deck,
                     isFlipped: session.isFlipped,
-                    draft: edits(to: card),
-                    finishEditing: finishEditing,
+                    room: room(in: stage),
+                    // A card arriving in the edited one's place starts out plain.
+                    editor: editor?.cardID == card.id ? editor : nil,
                     showQuestion: { setFlipped(false) }
                 )
                 .background {
-                    if draft != nil {
-                        Color.clear.onClickOutside(ignoring: isFocused ? [] : [editButton], perform: finishEditing)
+                    if let editor {
+                        let kept = [tuningPanel, editor.menuFrame] + (isFocused ? [] : [editButton])
+                        Color.clear.onClickOutside(ignoring: kept, perform: finishEditing)
                     }
                 }
                 .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
                 .offset(drag)
                 // While editing, a drag selects text.
-                .gesture(moveCard(in: stage.size), isEnabled: draft == nil)
-                .pointerStyle(draft != nil ? nil : isDragging ? .grabActive : .grabIdle)
+                .gesture(moveCard(in: stage.size), isEnabled: editor == nil)
+                .pointerStyle(editor != nil ? nil : isDragging ? .grabActive : .grabIdle)
                 .revealOnAppear(session.turn > 0)
                 .id(session.turn)
                 .transition(.identity)
             }
         }
-        .frame(maxWidth: Self.cardWidth, maxHeight: max(200, stage.height - Self.cardClearance))
+        .frame(maxWidth: Self.cardWidth, maxHeight: room(in: stage))
         .padding(.horizontal, Spacing.xl)
         .frame(width: stage.width, height: stage.height)
         .offset(x: stage.minX, y: stage.minY)
@@ -231,6 +234,9 @@ struct StudyView: View {
             .position(x: stage.midX + thrown.offset.width, y: stage.midY + thrown.offset.height)
         }
     }
+
+    /// The most height a card can take up.
+    private func room(in stage: CGRect) -> CGFloat { max(200, stage.height - Self.cardClearance) }
 
     /// Follows the same moves as `cards`.
     @ViewBuilder
@@ -328,6 +334,14 @@ struct StudyView: View {
                 .transition(.offset(y: Self.creditDrop))
             }
 
+            if editor != nil, !isFocused {
+                TuningPanel(palette: palette, frame: $tuningPanel)
+                    .padding(Self.stageInset)
+                    .padding(.top, Self.inspectorDrop)
+                    .frame(width: stage.width, height: stage.height, alignment: .topLeading)
+                    .offset(x: stage.minX, y: stage.minY)
+            }
+
             if !session.isComplete {
                 dock(deck.style.typeface ?? .cardDefault, palette)
                     .updatesAtOnce(with: card.id)
@@ -367,14 +381,14 @@ struct StudyView: View {
             .accessibilityLabel("Enter focus mode")
 
             Button(action: toggleEditing) {
-                viewControlIcon("pencil", shortcut: draft == nil ? "⌘E" : "esc", palette, isSelected: draft != nil)
+                viewControlIcon("pencil", shortcut: editor == nil ? "⌘E" : "esc", palette, isSelected: editor != nil)
             }
             .disabled(session.isComplete)
             .opacity(session.isComplete ? 0.4 : 1)
-            .accessibilityAddTraits(draft != nil ? .isSelected : [])
+            .accessibilityAddTraits(editor != nil ? .isSelected : [])
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editButton = $0 }
-            .help(draft != nil ? "Finish editing" : "Edit card")
-            .accessibilityLabel(draft != nil ? "Finish editing" : "Edit card")
+            .help(editor != nil ? "Finish editing" : "Edit card")
+            .accessibilityLabel(editor != nil ? "Finish editing" : "Edit card")
 
             Button { showInspector(!isInspectorShown) } label: {
                 viewControlIcon("slider.horizontal.3", palette, isSelected: isInspectorShown)
@@ -418,7 +432,7 @@ struct StudyView: View {
         }
         .buttonStyle(.plain)
         // While editing, Escape ends that first.
-        .keyboardShortcut(draft == nil ? .cancelAction : nil)
+        .keyboardShortcut(editor == nil ? .cancelAction : nil)
     }
 
     private func credit(_ artwork: Artwork, _ palette: StudyPalette) -> some View {
@@ -457,7 +471,7 @@ struct StudyView: View {
             // Space turns the card over in either direction.
             Button("Flip card") { setFlipped(!session.isFlipped) }
                 .keyboardShortcut(.space, modifiers: [])
-                .disabled(draft != nil)
+                .disabled(editor != nil)
                 .opacity(0)
                 .accessibilityHidden(true)
         }
@@ -485,14 +499,21 @@ struct StudyView: View {
     // MARK: Actions
 
     private func toggleEditing() {
-        if draft != nil { return finishEditing() }
-        draft = session.activeID.flatMap(store.card)
+        if editor != nil { return finishEditing() }
+        if let card = session.activeID.flatMap(store.card) { edit(card) }
+    }
+
+    /// Opens the side that's showing to be written on.
+    private func edit(_ card: Card) {
+        let editor = PageEditor(card, side: session.isFlipped ? .back : .front)
+        editor.finish = finishEditing
+        self.editor = editor
     }
 
     private func finishEditing() {
-        guard let draft else { return }
-        self.draft = nil
-        store.saveText(of: draft)
+        guard let editor else { return }
+        self.editor = nil
+        store.write(editor.page.blocks, on: editor.side, of: editor.cardID)
     }
 
     /// Adds a blank card to the deck and opens it to be written. Returns `nil` if the card showing is still
@@ -502,21 +523,21 @@ struct StudyView: View {
         finishEditing()
         if let id = session.activeID, let card = store.card(id), card.isBlank {
             session.isFlipped = false
-            draft = card
+            edit(card)
             return nil
         }
         guard let id = store.addBlankCard(toDeck: deckID) else { return nil }
         withAnimation(Motion.flip(reduced: reduceMotion)) { session.add(id) }
         newCardID = id
-        draft = store.card(id)
+        if let card = store.card(id) { edit(card) }
         return id
     }
 
     /// Goes on editing a new card when it's turned to a side with nothing on it.
     private func continueNewCard() {
-        guard let id = newCardID, id == session.activeID, draft == nil, let card = store.card(id),
-              (session.isFlipped ? card.answer : card.question).isEmpty else { return }
-        draft = card
+        guard let id = newCardID, id == session.activeID, editor == nil, let card = store.card(id),
+              card[session.isFlipped ? .back : .front].isBlank else { return }
+        edit(card)
     }
 
     /// A new card that was never written on isn't kept.

@@ -1,0 +1,275 @@
+import Foundation
+
+/// One side of a card while it's being written: its blocks, and where the caret is. What each key does to
+/// them is worked out here, away from any views.
+nonisolated struct Page: Equatable, Sendable {
+    private(set) var blocks: [Block]
+    /// The block the caret is in.
+    private(set) var focus: Block.ID
+    /// What's selected in that block. Empty for a plain caret.
+    private(set) var selection: Range<Int>
+    /// What the next letter is set in, once the learner has asked for something other than its surroundings.
+    private(set) var typing: InlineStyles?
+
+    init(_ blocks: [Block], caret: Int? = nil) {
+        let blocks = blocks.isEmpty ? [Block(.body)] : blocks
+        self.blocks = blocks
+        focus = blocks[0].id
+        let caret = caret ?? blocks[0].text.length
+        selection = caret..<caret
+    }
+
+    var index: Int { blocks.firstIndex { $0.id == focus } ?? 0 }
+
+    var block: Block {
+        get { blocks[index] }
+        set { blocks[index] = newValue }
+    }
+
+    var typingStyles: InlineStyles {
+        block.kind == .code ? [] : typing ?? block.text.styles(before: selection.lowerBound)
+    }
+
+    // MARK: Caret
+
+    mutating func select(_ range: Range<Int>, in id: Block.ID) {
+        guard let target = blocks.first(where: { $0.id == id }) else { return }
+        focus = id
+        selection = range.clamped(to: 0..<target.text.length + 1)
+        typing = nil
+    }
+
+    private mutating func putCaret(in index: Int, at offset: Int) {
+        focus = blocks[index].id
+        selection = offset..<offset
+        typing = nil
+    }
+
+    // MARK: Typing
+
+    /// Takes on what a text view has just made of a block.
+    mutating func take(_ text: RichText, selection: Range<Int>, in id: Block.ID) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
+        blocks[index].text = text
+        focus = id
+        self.selection = selection
+        typing = nil
+    }
+
+    /// Types text at the caret. Each line of it becomes a block, except in code.
+    mutating func insert(_ string: String) {
+        let lines = block.kind == .code ? [string] : string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for (number, line) in lines.enumerated() {
+            if number > 0 { pressReturn() }
+            let styles = typing
+            block.text.replace(selection, with: RichText(line, typingStyles))
+            putCaret(in: index, at: selection.lowerBound + line.utf16.count)
+            typing = styles
+        }
+    }
+
+    mutating func delete(_ range: Range<Int>) {
+        block.text.replace(range, with: RichText())
+        putCaret(in: index, at: range.lowerBound)
+    }
+
+    // MARK: Keys
+
+    mutating func pressReturn() {
+        if block.kind == .code { return insert("\n") }
+        if !selection.isEmpty { delete(selection) }
+        if block.text.isEmpty {
+            if block.kind == .bullet {
+                block.kind = .body
+                block.level = 0
+                return
+            }
+            if block.decoration != nil, !block.kind.isHeading {
+                block.decoration = nil
+                return
+            }
+        }
+
+        let text = block.text, caret = selection.lowerBound
+        if caret == 0, !text.isEmpty {
+            // The line moves down whole, below a new empty one.
+            var above = Block(block.kind.isHeading ? .body : block.kind, decoration: block.decoration)
+            above.level = block.level
+            blocks.insert(above, at: index)
+            return
+        }
+        var below = block
+        below.id = UUID()
+        below.text = text[caret..<text.length]
+        if below.text.isEmpty, below.kind.isHeading { below.kind = .body }
+        block.text = text[0..<caret]
+        blocks.insert(below, at: index + 1)
+        putCaret(in: index + 1, at: 0)
+    }
+
+    /// Leaves a block that keeps Return for itself, for a new line below it.
+    mutating func leaveBlock() {
+        blocks.insert(Block(.body), at: index + 1)
+        putCaret(in: index + 1, at: 0)
+    }
+
+    /// Backspace where the text view has nothing of its own to delete.
+    mutating func pressBackspaceAtStart() {
+        let index = index, block = block
+        if block.kind == .code {
+            if block.text.isEmpty { self.block.kind = .body } else { moveToEnd(of: index - 1) }
+        } else if block.kind != .body {
+            self.block.kind = .body
+            self.block.level = 0
+        } else if let decoration = block.decoration, index == 0 || blocks[index - 1].decoration != decoration {
+            self.block.decoration = nil
+        } else if index > 0 {
+            let above = blocks[index - 1]
+            if above.text.isEmpty {
+                blocks.remove(at: index - 1)
+            } else if above.kind != .code || block.text.isEmpty {
+                blocks[index - 1].text = above.text + block.text
+                blocks.remove(at: index)
+                putCaret(in: index - 1, at: above.text.length)
+            } else {
+                moveToEnd(of: index - 1)
+            }
+        }
+    }
+
+    /// Forward delete where the text view has nothing of its own to delete.
+    mutating func pressDeleteAtEnd() {
+        let index = index
+        guard index + 1 < blocks.count else { return }
+        let below = blocks[index + 1]
+        if block.text.isEmpty {
+            blocks.remove(at: index)
+            putCaret(in: index, at: 0)
+        } else if below.text.isEmpty || (block.kind != .code && below.kind != .code) {
+            block.text = block.text + below.text
+            blocks.remove(at: index + 1)
+        }
+    }
+
+    private mutating func moveToEnd(of index: Int) {
+        guard blocks.indices.contains(index) else { return }
+        putCaret(in: index, at: blocks[index].text.length)
+    }
+
+    mutating func pressTab(isBackwards: Bool) {
+        switch block.kind {
+        case .bullet: block.level = min(Block.deepestLevel, max(0, block.level + (isBackwards ? -1 : 1)))
+        case .code: if !isBackwards { insert("    ") }
+        default: break
+        }
+    }
+
+    // MARK: Commands
+
+    mutating func setKind(_ kind: Block.Kind) {
+        if kind == .code {
+            if block.text.isEmpty {
+                block.kind = .code
+                block.level = 0
+                block.decoration = nil
+                putCaret(in: index, at: 0)
+            } else {
+                blocks.insert(Block(.code), at: index + 1)
+                putCaret(in: index + 1, at: 0)
+            }
+        } else {
+            if kind != .bullet { block.level = 0 }
+            block.kind = kind
+        }
+    }
+
+    mutating func toggle(_ decoration: Block.Decoration) {
+        guard block.kind != .code else { return }
+        block.decoration = block.decoration == decoration ? nil : decoration
+    }
+
+    /// Changes the selected words, or what's typed next when nothing is selected.
+    mutating func toggle(_ style: InlineStyles) {
+        guard block.kind != .code else { return }
+        if selection.isEmpty {
+            typing = typingStyles.symmetricDifference(style)
+        } else {
+            block.text.toggle(style, in: selection)
+        }
+    }
+
+    /// Goes on in plain text after inline code. Returns whether the caret was at the end of any.
+    @discardableResult
+    mutating func leaveInlineCode() -> Bool {
+        let caret = selection.lowerBound, text = block.text
+        guard selection.isEmpty, typingStyles.contains(.code),
+              caret == text.length || !text.styles(before: caret + 1).contains(.code) else { return false }
+        typing = typingStyles.subtracting(.code)
+        return true
+    }
+
+    // MARK: Typed shortcuts
+
+    private static let lineShortcuts: [(typed: String, apply: @Sendable (inout Page) -> Void)] = [
+        ("# ", { $0.setKind(.title) }),
+        ("## ", { $0.setKind(.subtitle) }),
+        ("### ", { $0.setKind(.heading) }),
+        ("#### ", { $0.setKind(.strong) }),
+        ("- ", { $0.setKind(.bullet) }),
+        ("> ", { if $0.block.decoration != .focus { $0.toggle(.focus) } }),
+        ("```", { $0.setKind(.code) })
+    ]
+
+    /// Turns a shortcut that has just been typed into what it stands for. Returns whether there was one.
+    mutating func expandShortcut() -> Bool {
+        guard selection.isEmpty, block.kind != .code else { return false }
+        let caret = selection.lowerBound
+        let typed = block.text[0..<caret].string
+        if let shortcut = Self.lineShortcuts.first(where: { $0.typed == typed }) {
+            delete(0..<caret)
+            shortcut.apply(&self)
+            return true
+        }
+        // In inline code, a backtick closes it.
+        if caret > 0, let last = block.text[caret - 1..<caret].runs.first, last.text == "`", last.styles.contains(.code) {
+            delete(caret - 1..<caret)
+            leaveInlineCode()
+            return true
+        }
+        return expandInline(before: caret)
+    }
+
+    private static let inlineShortcuts: [(mark: String, style: InlineStyles)] = [("**", .bold), ("*", .italic), ("`", .code)]
+
+    /// `**bold**`, `*italic*` and `` `code` ``, as their last mark is typed.
+    private mutating func expandInline(before caret: Int) -> Bool {
+        let units = Array(block.text[0..<caret].string.utf16)
+        for (mark, style) in Self.inlineShortcuts {
+            let mark = Array(mark.utf16), length = mark.count
+            guard units.count > 2 * length, Array(units.suffix(length)) == mark else { continue }
+            let end = units.count - length
+            // The nearest mark before that isn't part of a longer one.
+            guard let start = (0..<end - length).last(where: { place in
+                Array(units[place..<place + length]) == mark
+                    && (place == 0 || units[place - 1] != mark[0])
+                    && units[place + length] != mark[0]
+            }) else { continue }
+            let inside = start + length..<end
+            // In "2 * 3 * 4" and "2*3*4" the marks are only stars.
+            guard units[end - 1] != mark[0], !Self.isSpace(units[inside.lowerBound]), !Self.isSpace(units[end - 1]),
+                  start == 0 || !Self.isWordUnit(units[start - 1]),
+                  block.text[start..<caret].runs.allSatisfy({ !$0.styles.contains(.code) }) else { continue }
+            var words = block.text[inside]
+            words = RichText(runs: words.runs.map { .init(text: $0.text, styles: $0.styles.union(style)) })
+            let after = block.text.styles(before: start).subtracting(style)
+            block.text.replace(start..<caret, with: words)
+            putCaret(in: index, at: start + words.length)
+            typing = after
+            return true
+        }
+        return false
+    }
+
+    private static func isSpace(_ unit: UInt16) -> Bool { Unicode.Scalar(unit).map(CharacterSet.whitespacesAndNewlines.contains) ?? false }
+    private static func isWordUnit(_ unit: UInt16) -> Bool { Unicode.Scalar(unit).map(CharacterSet.alphanumerics.contains) ?? true }
+}

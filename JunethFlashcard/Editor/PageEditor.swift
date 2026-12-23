@@ -1,0 +1,305 @@
+import AppKit
+import SwiftUI
+
+/// The open `/` menu.
+struct SlashMenu: Equatable {
+    /// Where the `/` is in the text.
+    let start: Int
+    /// Where the `/` is on screen, from the top left of its block.
+    var anchor: CGRect
+    var commands: [EditorCommand]
+    var selected = 0
+}
+
+/// Edits one side of a card. Each block has a text view of its own, and this holds what they show between them.
+///
+/// Text views type into themselves, then hand over the result. Everything else a key does is worked out by
+/// `Page`, and the text views follow it. A new block's text view only turns up with SwiftUI's next update, so
+/// letters typed before then come here from the old one.
+@Observable
+final class PageEditor: Identifiable {
+    let cardID: Card.ID
+    let side: Card.Side
+
+    private(set) var page: Page
+    private(set) var menu: SlashMenu?
+    /// Where each block is, in global coordinates.
+    var frames: [Block.ID: CGRect] = [:]
+    /// The menu, in global coordinates. A click there doesn't count as leaving the card.
+    var menuFrame = CGRect.zero
+
+    @ObservationIgnored var finish: () -> Void = {}
+    /// Whether all of the page can be seen, once anything moving has settled.
+    @ObservationIgnored var fits = true
+
+    @ObservationIgnored let undoManager = UndoManager()
+    @ObservationIgnored private var views: [Block.ID: Weak] = [:]
+    @ObservationIgnored private var lastStep = Step.own
+    /// The page just after a typed shortcut took effect, when Backspace takes it back.
+    @ObservationIgnored private var expanded: Page?
+    /// How far across the window the caret keeps to as it moves up and down through blocks.
+    @ObservationIgnored private var column: CGFloat?
+
+    private struct Weak { weak var view: BlockTextView? }
+    /// Typing and deleting go on as one step to undo. Everything else is a step each.
+    private enum Step { case typing, deleting, own }
+
+    init(_ card: Card, side: Card.Side) {
+        cardID = card.id
+        self.side = side
+        page = Page(card[side])
+        undoManager.groupsByEvent = false
+    }
+
+    // MARK: Text views
+
+    func register(_ view: BlockTextView) {
+        views[view.id] = Weak(view: view)
+        if view.id == page.focus { settle() }
+    }
+
+    func unregister(_ view: BlockTextView) {
+        if views[view.id]?.view === view { views[view.id] = nil }
+    }
+
+    /// Brings the focused text view, if it's there yet, into line with the page.
+    private func settle() {
+        guard let view = views[page.focus]?.view, view.window != nil else { return }
+        view.adopt(page.block.text, selection: page.selection, typing: page.typing)
+        for (id, other) in views where id != page.focus { other.view?.dropSelection() }
+    }
+
+    // MARK: Changes
+
+    static var spring: Animation? {
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : Tuning.shared.values.spring
+    }
+
+    private func change(_ step: Step = .own, _ edit: (inout Page) -> Void) {
+        var new = page
+        edit(&new)
+        guard new != page else { return }
+        if new.blocks != page.blocks { remember(as: step) }
+        show(new)
+    }
+
+    private func show(_ new: Page) {
+        expanded = nil
+        column = nil
+        withAnimation(Self.spring) { page = new }
+        settle()
+    }
+
+    private func remember(as step: Step) {
+        defer { lastStep = step }
+        guard step == .own || step != lastStep else { return }
+        registerUndo(to: page)
+    }
+
+    private func registerUndo(to old: Page) {
+        // Grouped by hand, or a letter and the shortcut it completes would be undone together.
+        let isOurs = !undoManager.isUndoing && !undoManager.isRedoing
+        if isOurs { undoManager.beginUndoGrouping() }
+        undoManager.registerUndo(withTarget: self) { editor in
+            MainActor.assumeIsolated {
+                editor.registerUndo(to: editor.page)
+                editor.lastStep = .own
+                editor.closeMenu()
+                editor.show(old)
+            }
+        }
+        if isOurs { undoManager.endUndoGrouping() }
+    }
+
+    /// Takes on what a text view has just typed or deleted.
+    func take(from view: BlockTextView, inserted: String) {
+        let text = view.written, selection = view.selection
+        let caret = page.selection.lowerBound
+        // A new word is a new step.
+        if caret > 0, !inserted.isEmpty, !inserted.allSatisfy(\.isWhitespace),
+           page.block.text[caret - 1..<caret].isBlank { lastStep = .own }
+        change(inserted.isEmpty ? .deleting : .typing) { $0.take(text, selection: selection, in: view.id) }
+        guard !view.hasMarkedText() else { return }
+
+        var new = page
+        if !inserted.isEmpty, new.expandShortcut() {
+            remember(as: .own)
+            show(new)
+            expanded = new
+        }
+        if menu != nil { filterMenu() } else if inserted == "/" { openMenu(in: view) }
+    }
+
+    /// Types something that didn't come through a text view.
+    func insert(_ string: String) {
+        change { $0.insert(string.replacing("\r\n", with: "\n")) }
+    }
+
+    func toggle(_ style: InlineStyles) { change { $0.toggle(style) } }
+
+    func leaveBlock() { change { $0.leaveBlock() } }
+
+    // MARK: Caret
+
+    func select(_ range: Range<Int>, in view: BlockTextView) {
+        guard page.focus != view.id || page.selection != range else { return }
+        page.select(range, in: view.id)
+        lastStep = .own
+        expanded = nil
+        column = nil
+        if let menu, range.lowerBound <= menu.start || !range.isEmpty { closeMenu() } else if menu != nil { filterMenu() }
+    }
+
+    /// Puts the caret in whichever line is nearest a point, in global coordinates.
+    func click(at point: CGPoint) {
+        let nearest = page.blocks.min { distance(from: point, to: $0.id) < distance(from: point, to: $1.id) }
+        guard let nearest, let view = views[nearest.id]?.view, let frame = frames[nearest.id] else { return }
+        moveCaret(to: view, isAtTop: point.y < frame.midY, column: point.x)
+    }
+
+    private func distance(from point: CGPoint, to id: Block.ID) -> CGFloat {
+        guard let frame = frames[id] else { return .infinity }
+        return max(frame.minY - point.y, point.y - frame.maxY, 0)
+    }
+
+    private func moveCaret(to view: BlockTextView, isAtTop: Bool, column: CGFloat) {
+        let offset = view.offset(inFirstLine: isAtTop, column: column)
+        var new = page
+        new.select(offset..<offset, in: view.id)
+        lastStep = .own
+        show(new)
+    }
+
+    private func neighbour(_ step: Int) -> BlockTextView? {
+        let index = page.index + step
+        return page.blocks.indices.contains(index) ? views[page.blocks[index].id]?.view : nil
+    }
+
+    private func moveToEdge(of index: Int, isStart: Bool) {
+        let block = page.blocks[index], offset = isStart ? 0 : block.text.length
+        var new = page
+        new.select(offset..<offset, in: block.id)
+        lastStep = .own
+        show(new)
+    }
+
+    // MARK: Keys
+
+    /// Does what a key asks for. Returns `false` to leave it to the text view.
+    func handle(_ command: Selector, in view: BlockTextView) -> Bool {
+        if menu != nil, handleInMenu(command) { return true }
+        // Until the new block's own text view arrives, everything is for the page.
+        let isStale = view.id != page.focus
+        let block = page.block, selection = page.selection
+        switch command {
+        case #selector(NSResponder.insertNewline(_:)):
+            change { $0.pressReturn() }
+        case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+            if isStale { return true }
+            view.breakLine()
+        case #selector(NSResponder.insertTab(_:)):
+            change { $0.pressTab(isBackwards: false) }
+        case #selector(NSResponder.insertBacktab(_:)):
+            change { $0.pressTab(isBackwards: true) }
+        case #selector(NSResponder.deleteBackward(_:)),
+             #selector(NSResponder.deleteWordBackward(_:)),
+             #selector(NSResponder.deleteToBeginningOfLine(_:)):
+            if expanded == page {
+                undoManager.undo()
+            } else if selection == 0..<0 {
+                change { $0.pressBackspaceAtStart() }
+            } else if isStale {
+                change(.deleting) { $0.delete(selection.isEmpty ? selection.lowerBound - 1..<selection.lowerBound : selection) }
+            } else {
+                return false
+            }
+        case #selector(NSResponder.deleteForward(_:)) where selection.isEmpty && selection.lowerBound == block.text.length:
+            change { $0.pressDeleteAtEnd() }
+        case #selector(NSResponder.moveUp(_:)) where selection.isEmpty && !isStale && view.isCaretInFirstLine:
+            let column = column ?? view.caretColumn
+            if let above = neighbour(-1) { moveCaret(to: above, isAtTop: false, column: column) } else { return false }
+            self.column = column
+        case #selector(NSResponder.moveDown(_:)) where selection.isEmpty && !isStale && view.isCaretInLastLine:
+            let column = column ?? view.caretColumn
+            if let below = neighbour(1) { moveCaret(to: below, isAtTop: true, column: column) } else { return false }
+            self.column = column
+        case #selector(NSResponder.moveLeft(_:)) where selection == 0..<0 && page.index > 0:
+            moveToEdge(of: page.index - 1, isStart: false)
+        case #selector(NSResponder.moveRight(_:)) where selection.isEmpty:
+            var new = page
+            if new.leaveInlineCode() {
+                show(new)
+            } else if selection.lowerBound == block.text.length, page.index + 1 < page.blocks.count {
+                moveToEdge(of: page.index + 1, isStart: true)
+            } else {
+                return isStale
+            }
+        case #selector(NSResponder.moveToBeginningOfDocument(_:)):
+            moveToEdge(of: 0, isStart: true)
+        case #selector(NSResponder.moveToEndOfDocument(_:)):
+            moveToEdge(of: page.blocks.count - 1, isStart: false)
+        case #selector(NSResponder.cancelOperation(_:)):
+            finish()
+        default:
+            return isStale
+        }
+        return true
+    }
+
+    // MARK: Menu
+
+    private func openMenu(in view: BlockTextView) {
+        let start = page.selection.lowerBound - 1
+        guard page.block.kind != .code, start >= 0, start == 0 || page.block.text[start - 1..<start].isBlank,
+              !page.block.text.styles(before: start + 1).contains(.code) else { return }
+        withAnimation(nil) { menu = SlashMenu(start: start, anchor: view.frameInHost(of: start), commands: EditorCommand.allCases) }
+    }
+
+    /// Narrows the menu to what's typed after the `/`, and closes it when nothing is left.
+    private func filterMenu() {
+        guard let menu else { return }
+        let caret = page.selection.lowerBound
+        guard caret > menu.start, page.block.text.length > menu.start,
+              page.block.text[menu.start..<menu.start + 1].string == "/" else { return closeMenu() }
+        let commands = EditorCommand.matching(page.block.text[menu.start + 1..<caret].string)
+        guard !commands.isEmpty else { return closeMenu() }
+        guard commands != menu.commands else { return }
+        self.menu?.commands = commands
+        self.menu?.selected = 0
+    }
+
+    func closeMenu() {
+        if menu != nil { menu = nil }
+        menuFrame = .zero
+    }
+
+    func highlight(_ index: Int) {
+        if menu?.selected != index { menu?.selected = index }
+    }
+
+    func choose(_ command: EditorCommand) {
+        guard let menu else { return }
+        closeMenu()
+        change {
+            $0.delete(menu.start..<$0.selection.upperBound)
+            command.apply(to: &$0)
+        }
+    }
+
+    private func handleInMenu(_ command: Selector) -> Bool {
+        guard let menu else { return false }
+        switch command {
+        case #selector(NSResponder.moveUp(_:)):
+            highlight((menu.selected + menu.commands.count - 1) % menu.commands.count)
+        case #selector(NSResponder.moveDown(_:)):
+            highlight((menu.selected + 1) % menu.commands.count)
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
+            choose(menu.commands[menu.selected])
+        case #selector(NSResponder.cancelOperation(_:)):
+            closeMenu()
+        default:
+            return false
+        }
+        return true
+    }
+}

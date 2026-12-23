@@ -11,37 +11,94 @@ nonisolated struct CardStyle: Codable, Hashable, Sendable {
 }
 
 nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
+    /// Each side is a small page, written as blocks.
+    enum Side: Sendable {
+        case front, back
+
+        /// What an empty side starts as.
+        var firstKind: Block.Kind { self == .front ? .title : .subtitle }
+    }
+
     var id = UUID()
-    /// A short name. Cards written by hand have none and go by their question.
+    /// A short name. Cards written by hand have none and go by the first line of their front.
     var name: String?
-    var question: String
-    var code: String?
-    var hint: String?
-    var answer: String
-    var detail: String?
-    var note: String?
+    /// Neither side ever runs out of blocks: a blank one has a single empty line.
+    var front = [Block(Side.front.firstKind)]
+    var back = [Block(Side.back.firstKind)]
     var mastery = Mastery(day: 0)
     var dueOn: Date
     var reviewedOn: Date?
 
-    var title: String { name ?? (question.isEmpty ? "New card" : question) }
+    var title: String {
+        name ?? front.lazy.map { $0.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "New card"
+    }
 
     /// True until something is written on either side.
-    var isBlank: Bool { [name, question, code, hint, answer, detail, note].allSatisfy { $0?.isEmpty ?? true } }
+    var isBlank: Bool { (name ?? "").isEmpty && front.isBlank && back.isBlank }
 
-    /// Takes the text of an edited copy. A card always keeps a question, and loses any extra left blank.
-    mutating func takeText(from draft: Card) {
-        func tidy(_ text: String?) -> String? {
-            let tidied = text?.trimmingCharacters(in: .whitespacesAndNewlines)
-            return tidied?.isEmpty == false ? tidied : nil
+    subscript(side: Side) -> [Block] {
+        get { side == .front ? front : back }
+        set {
+            let blocks = newValue.trimmed
+            let kept = blocks.isEmpty ? [Block(side.firstKind)] : blocks
+            if side == .front { front = kept } else { back = kept }
         }
-        question = tidy(draft.question) ?? question
-        // The first line of code may be indented.
-        code = tidy(draft.code) == nil ? nil : draft.code?.trimmingCharacters(in: .newlines)
-        hint = tidy(draft.hint)
-        answer = tidy(draft.answer) ?? ""
-        detail = tidy(draft.detail)
-        note = tidy(draft.note)
+    }
+}
+
+/// Cards used to have a fixed set of texts instead of pages.
+nonisolated extension Card {
+    private enum OldKeys: String, CodingKey { case question, code, hint, answer, detail, note }
+
+    /// Answers up to this long were set as a headline.
+    private static let longestShortAnswer = 80
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(UUID.self, forKey: .id)
+        let name = try container.decodeIfPresent(String.self, forKey: .name)
+        let mastery = try container.decode(Mastery.self, forKey: .mastery)
+        let dueOn = try container.decode(Date.self, forKey: .dueOn)
+        let reviewedOn = try container.decodeIfPresent(Date.self, forKey: .reviewedOn)
+        if let front = try container.decodeIfPresent([Block].self, forKey: .front) {
+            let back = try container.decode([Block].self, forKey: .back)
+            self.init(id: id, name: name, mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn)
+            self[.front] = front
+            self[.back] = back
+        } else {
+            let old = try decoder.container(keyedBy: OldKeys.self)
+            self.init(
+                id: id, name: name,
+                question: try old.decode(String.self, forKey: .question),
+                code: try old.decodeIfPresent(String.self, forKey: .code),
+                hint: try old.decodeIfPresent(String.self, forKey: .hint),
+                answer: try old.decode(String.self, forKey: .answer),
+                detail: try old.decodeIfPresent(String.self, forKey: .detail),
+                note: try old.decodeIfPresent(String.self, forKey: .note),
+                mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn
+            )
+        }
+    }
+
+    init(
+        id: UUID = UUID(), name: String? = nil,
+        question: String, code: String? = nil, hint: String? = nil,
+        answer: String, detail: String? = nil, note: String? = nil,
+        mastery: Mastery = Mastery(day: 0), dueOn: Date, reviewedOn: Date? = nil
+    ) {
+        self.init(id: id, name: name, mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn)
+        self[.front] = [Block(.title, question)] + [code.map { Block(.code, $0) }, hint.map { Block(.body, $0) }].compactMap { $0 }
+        self[.back] = [Block(answer.count <= Self.longestShortAnswer ? .subtitle : .body, answer)]
+            + [detail.map { Block(.body, $0) }, note.map { Block(.body, $0, decoration: .block) }].compactMap { $0 }
+    }
+
+    /// Whether a saved library still has cards in the old form.
+    static func areOld(in data: Data) -> Bool {
+        struct OldCard: Decodable { var question: String? }
+        struct OldDeck: Decodable { var cards: [OldCard] }
+        struct OldLibrary: Decodable { var decks: [OldDeck] }
+        let library = try? JSONDecoder().decode(OldLibrary.self, from: data)
+        return library?.decks.contains { $0.cards.contains { $0.question != nil } } ?? false
     }
 }
 
