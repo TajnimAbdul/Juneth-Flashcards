@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Today's review on top, every deck below, or the contents of an open folder.
@@ -6,11 +7,14 @@ struct HomeView: View {
     let study: (Deck) -> Void
 
     @Environment(LibraryStore.self) private var store
-    @State private var openFolder: Folder?
-    @State private var wizard: DeckWizard?
+    @State private var openFolderID: Folder.ID?
+    /// The deck or folder that was just made, while its name is typed.
+    @State private var naming: Naming?
     @State private var carouselPosition = 0.0
 
     private static let contentWidth: CGFloat = 1152
+
+    private var openFolder: Folder? { store.folders.first { $0.id == openFolderID } }
 
     /// The first few due cards. The carousel shows at most four.
     private var carouselCards: [Card] { Array(store.dueCards.prefix(4)) }
@@ -26,12 +30,40 @@ struct HomeView: View {
         ZStack {
             FrostedBackdrop(painting: backdrop)
 
+            page
+                .topBar {
+                    HomeHeader(
+                        folder: openFolder,
+                        closeFolder: { openFolderID = nil },
+                        createDeck: createDeck,
+                        addFolder: addFolder,
+                        resume: { studyToday(nil) }
+                    )
+                }
+
+            SettingsMenu()
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .padding(Spacing.lg)
+        }
+        .ignoresSafeArea()
+        .focusedSceneValue(\.homeActions, actions)
+        .onDisappear(perform: finishNaming)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            finishNaming()
+        }
+    }
+
+    private var actions: HomeActions {
+        HomeActions(createDeck: createDeck, addFolder: openFolderID == nil ? { addFolder() } : nil)
+    }
+
+    /// Everything that scrolls under the top bar.
+    private var page: some View {
+        ScrollViewReader { scroll in
             ScrollView {
                 VStack(spacing: 0) {
                     if let openFolder {
-                        DeckGrid(decks: store.decks(in: openFolder), folders: [], openDeck: study, openFolder: { _ in })
-                            .frame(maxWidth: Self.contentWidth)
-                            .padding(Spacing.xl)
+                        contents(of: openFolder)
                     } else {
                         hero
                         allDecks
@@ -40,34 +72,45 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.automatic)
-            .id(openFolder?.id)
-            .topBar {
-                HomeHeader(
-                    folder: openFolder,
-                    closeFolder: { openFolder = nil },
-                    addCard: addCard,
-                    createDeck: createDeck,
-                    resume: { studyToday(nil) }
-                )
-            }
-
-            SettingsMenu()
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(Spacing.lg)
-
-            if let wizard {
-                DeckWizardView(wizard: wizard) { self.wizard = nil }
-                    .transition(.opacity)
+            .id(openFolderID)
+            // The decks may be out of sight below today's review.
+            .onChange(of: naming?.id) { _, id in
+                guard let id else { return }
+                withAnimation(Motion.settle(0.5)) { scroll.scrollTo(id, anchor: .center) }
             }
         }
-        .ignoresSafeArea()
-        .animation(.easeOut(duration: 0.2), value: wizard?.id)
-        // Published to the menu bar, which has nothing to add to while the wizard is open.
-        .focusedSceneValue(\.homeActions, wizard == nil ? HomeActions(addCard: addCard, createDeck: createDeck) : nil)
     }
 
-    private func addCard() { wizard = DeckWizard(mode: .addCards) }
-    private func createDeck() { wizard = DeckWizard(mode: .createDeck) }
+    /// A deck made inside a folder goes in it.
+    private func createDeck() {
+        finishNaming()
+        withAnimation(Motion.queue) {
+            let deck = store.createDeck(in: openFolderID)
+            naming = Naming(id: deck.id, name: deck.title)
+        }
+    }
+
+    private func addFolder() {
+        finishNaming()
+        withAnimation(Motion.queue) {
+            let folder = store.createFolder()
+            naming = Naming(id: folder.id, name: folder.title)
+        }
+    }
+
+    private func finishNaming() {
+        guard let naming else { return }
+        self.naming = nil
+        store.rename(naming.id, to: naming.name)
+    }
+
+    private func cancelNaming() {
+        guard let naming else { return }
+        withAnimation(Motion.queue) {
+            self.naming = nil
+            store.discardIfEmpty(naming.id)
+        }
+    }
 
     private var hero: some View {
         VStack(spacing: 0) {
@@ -81,7 +124,8 @@ struct HomeView: View {
                 ReviewCarousel(
                     cards: carouselCards,
                     position: $carouselPosition,
-                    isEnabled: wizard == nil,
+                    // The arrow keys move the caret while a name is typed.
+                    isEnabled: naming == nil,
                     open: { studyToday($0.id) }
                 )
                 .frame(maxWidth: Self.contentWidth)
@@ -105,19 +149,39 @@ struct HomeView: View {
                 .tracking(0.75)
                 .foregroundStyle(Color.ink)
                 .accessibilityAddTraits(.isHeader)
-            DeckGrid(
-                decks: store.looseDecks,
-                folders: store.folders,
-                openDeck: study,
-                openFolder: { openFolder = $0 }
-            )
-            .frame(maxWidth: Self.contentWidth)
+            grid(decks: store.looseDecks, folders: store.folders)
         }
         .padding(.horizontal, Spacing.xl)
         .padding(.top, Spacing.lg)
         .padding(.bottom, Spacing.xl)
         .frame(maxWidth: .infinity)
         .overlay(alignment: .top) { Rectangle().fill(Color.hairline.opacity(0.5)).frame(height: 1) }
+    }
+
+    @ViewBuilder private func contents(of folder: Folder) -> some View {
+        let decks = store.decks(in: folder)
+        if decks.isEmpty {
+            VStack(spacing: Spacing.xs) {
+                Text("This folder is empty").textStyle(.titleLarge).foregroundStyle(Color.ink)
+                Text("Use the + button to create a deck in it.").textStyle(.body).foregroundStyle(Color.inkMuted)
+            }
+            .padding(.top, 160)
+        } else {
+            grid(decks: decks, folders: []).padding(Spacing.xl)
+        }
+    }
+
+    private func grid(decks: [Deck], folders: [Folder]) -> some View {
+        DeckGrid(
+            decks: decks,
+            folders: folders,
+            naming: $naming,
+            openDeck: study,
+            openFolder: { openFolderID = $0.id },
+            finishNaming: finishNaming,
+            cancelNaming: cancelNaming
+        )
+        .frame(maxWidth: Self.contentWidth)
     }
 }
 
@@ -141,8 +205,8 @@ private struct FrostedBackdrop: View {
 private struct HomeHeader: View {
     let folder: Folder?
     let closeFolder: () -> Void
-    let addCard: () -> Void
     let createDeck: () -> Void
+    let addFolder: () -> Void
     let resume: () -> Void
 
     @Environment(\.hasTrafficLights) private var hasTrafficLights
@@ -167,8 +231,11 @@ private struct HomeHeader: View {
             Spacer()
 
             Menu {
-                Button("Add card to deck", systemImage: "rectangle.badge.plus", action: addCard)
                 Button("Create new deck", systemImage: "plus.square.on.square", action: createDeck)
+                // Folders don't go in one another.
+                if folder == nil {
+                    Button("Add a folder", systemImage: "folder.badge.plus", action: addFolder)
+                }
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 15, weight: .medium))
@@ -179,8 +246,8 @@ private struct HomeHeader: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Add card or deck")
-            .accessibilityLabel("Add card or deck")
+            .help(folder == nil ? "Add deck or folder" : "Add deck")
+            .accessibilityLabel(folder == nil ? "Add deck or folder" : "Add deck")
 
             if folder == nil {
                 Button(action: resume) {

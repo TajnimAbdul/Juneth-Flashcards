@@ -3,38 +3,92 @@ import SwiftUI
 struct DeckGrid: View {
     let decks: [Deck]
     let folders: [Folder]
+    @Binding var naming: Naming?
     let openDeck: (Deck) -> Void
     let openFolder: (Folder) -> Void
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.lg), count: 3)
+    let finishNaming: () -> Void
+    let cancelNaming: () -> Void
 
     var body: some View {
         // Not lazy: hovered tiles lift out of their cell and must draw over their neighbours.
-        let tiles = decks.map(Tile.deck) + folders.map(Tile.folder)
-        Grid(horizontalSpacing: Spacing.lg, verticalSpacing: Spacing.lg) {
-            ForEach(Array(stride(from: 0, to: tiles.count, by: columns.count)), id: \.self) { start in
-                GridRow {
-                    ForEach(start..<start + columns.count, id: \.self) { index in
-                        if index < tiles.count {
-                            view(for: tiles[index])
-                        } else {
-                            Color.clear.gridCellUnsizedAxes(.vertical)
-                        }
-                    }
-                }
+        TileLayout(columns: 3, spacing: Spacing.lg) {
+            ForEach(decks) { deck in
+                DeckTile(deck: deck, nameField: nameField(for: deck.id, .deckTitle.face(deck.style.typeface))) { openDeck(deck) }
+                    .id(deck.id)
+                    .transition(Self.arrival)
+            }
+            ForEach(folders) { folder in
+                FolderTile(folder: folder, nameField: nameField(for: folder.id, .deckTitle)) { openFolder(folder) }
+                    .id(folder.id)
+                    .transition(Self.arrival)
             }
         }
     }
 
-    private enum Tile {
-        case deck(Deck)
-        case folder(Folder)
+    private static let arrival = AnyTransition.opacity.combined(with: .scale(scale: 0.94))
+
+    private func nameField(for id: UUID, _ style: TextStyle) -> NameField? {
+        guard naming?.id == id else { return nil }
+        return NameField(
+            name: Binding { naming?.name ?? "" } set: { naming?.name = $0 },
+            style: style,
+            finish: finishNaming,
+            cancel: cancelNaming
+        )
+    }
+}
+
+/// Equal columns, filled a row at a time. Tiles keep their identity as they move from one row to another,
+/// so they slide over when one is added.
+private struct TileLayout: Layout {
+    let columns: Int
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        let heights = rowHeights(subviews, tile: tileWidth(in: width))
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
     }
 
-    @ViewBuilder private func view(for tile: Tile) -> some View {
-        switch tile {
-        case .deck(let deck): DeckTile(deck: deck) { openDeck(deck) }
-        case .folder(let folder): FolderTile(folder: folder) { openFolder(folder) }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = tileWidth(in: bounds.width)
+        let heights = rowHeights(subviews, tile: width)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            for column in 0..<columns where row * columns + column < subviews.count {
+                subviews[row * columns + column].place(
+                    at: CGPoint(x: bounds.minX + CGFloat(column) * (width + spacing), y: y),
+                    proposal: ProposedViewSize(width: width, height: height)
+                )
+            }
+            y += height + spacing
+        }
+    }
+
+    private func tileWidth(in width: CGFloat) -> CGFloat {
+        max(0, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
+
+    private func rowHeights(_ subviews: Subviews, tile width: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: columns).map { start in
+            subviews[start..<min(start + columns, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+                .max() ?? 0
+        }
+    }
+}
+
+/// Opens a tile when it's clicked, except while it's being named: a field can't be typed in inside a button.
+private struct TileButton<Label: View>: View {
+    let isEnabled: Bool
+    let open: () -> Void
+    @ViewBuilder let label: Label
+
+    var body: some View {
+        if isEnabled {
+            Button(action: open) { label }.buttonStyle(.plain).transition(.identity)
+        } else {
+            label.transition(.identity)
         }
     }
 }
@@ -42,14 +96,18 @@ struct DeckGrid: View {
 /// Lifts on hover to show the deck's first card underneath. Takes the deck's colours and font.
 struct DeckTile: View {
     let deck: Deck
+    /// Shown in place of the title while the deck is being named.
+    let nameField: NameField?
     let open: () -> Void
 
-    @State private var isHovered = false
+    @State private var isPointerOver = false
     @Environment(\.colorScheme) private var colorScheme
+
+    private var isHovered: Bool { isPointerOver && nameField == nil }
 
     var body: some View {
         let palette = CardPalette(deck.style, colorScheme)
-        Button(action: open) {
+        TileButton(isEnabled: nameField == nil, open: open) {
             titleCard(palette)
                 .compositingGroup()
                 .shadow(
@@ -69,11 +127,10 @@ struct DeckTile: View {
                 }
                 .contentShape(.rect(cornerRadius: Radius.card))
         }
-        .buttonStyle(.plain)
         .animation(Motion.hover, value: isHovered)
-        .onHover { isHovered = $0 }
+        .onHover { isPointerOver = $0 }
         .zIndex(isHovered ? 1 : 0)
-        .accessibilityLabel("\(deck.title), \(counted(deck.cards.count, "card")), \(deck.progress.percentText) revealed")
+        .accessibilityLabel(nameField != nil ? "New deck" : "\(deck.title), \(counted(deck.cards.count, "card")), \(deck.progress.percentText) revealed")
     }
 
     private func titleCard(_ palette: CardPalette) -> some View {
@@ -88,7 +145,11 @@ struct DeckTile: View {
             .textStyle(.mono.face(deck.style.typeface))
             Spacer(minLength: Spacing.md)
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(deck.title).textStyle(.deckTitle.face(deck.style.typeface)).foregroundStyle(palette.ink)
+                if let nameField {
+                    nameField
+                } else {
+                    Text(deck.title).textStyle(.deckTitle.face(deck.style.typeface)).foregroundStyle(palette.ink)
+                }
                 Text(deck.cards.first?.title ?? "No cards yet").textStyle(.bodySmall.face(deck.style.typeface)).foregroundStyle(palette.muted)
             }
             .lineLimit(1)
@@ -100,7 +161,7 @@ struct DeckTile: View {
         VStack(alignment: .trailing, spacing: 0) {
             Spacer(minLength: 0)
             Text("First card").textStyle(.labelSmall.face(deck.style.typeface)).foregroundStyle(palette.muted)
-            Text(deck.cards.first?.title ?? "").textStyle(.title.face(deck.style.typeface)).foregroundStyle(palette.ink).lineLimit(1)
+            Text(deck.cards.first?.title ?? "Open to write it").textStyle(.title.face(deck.style.typeface)).foregroundStyle(palette.ink).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .modifier(TileCard(fill: palette.isCustom ? palette.background : .surfaceLow, border: palette.border))
@@ -110,13 +171,17 @@ struct DeckTile: View {
 /// A folder's cards wrapped in a paper ribbon. They fan upward on hover.
 struct FolderTile: View {
     let folder: Folder
+    /// Shown in place of the title while the folder is being named.
+    let nameField: NameField?
     let open: () -> Void
 
     @Environment(LibraryStore.self) private var store
-    @State private var isHovered = false
+    @State private var isPointerOver = false
+
+    private var isHovered: Bool { isPointerOver && nameField == nil }
 
     var body: some View {
-        Button(action: open) {
+        TileButton(isEnabled: nameField == nil, open: open) {
             frontCard
                 // Moves as one piece. Without this, the ribbon's text runs ahead of the ribbon mid-hover.
                 .geometryGroup()
@@ -133,11 +198,10 @@ struct FolderTile: View {
                 .glassEffect(.regular, in: .rect(cornerRadius: Radius.card))
                 .contentShape(.rect(cornerRadius: Radius.card))
         }
-        .buttonStyle(.plain)
         .animation(Motion.hover, value: isHovered)
-        .onHover { isHovered = $0 }
+        .onHover { isPointerOver = $0 }
         .zIndex(isHovered ? 1 : 0)
-        .accessibilityLabel("\(folder.title), folder, \(deckCount)")
+        .accessibilityLabel(nameField != nil ? "New folder" : "\(folder.title), folder, \(deckCount)")
     }
 
     private var deckCount: String { counted(store.decks(in: folder).count, "deck") }
@@ -148,7 +212,11 @@ struct FolderTile: View {
             Spacer(minLength: Spacing.md)
             // The ribbon is drawn past the card's edges, as if wrapped around it.
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                Text(folder.title).textStyle(.deckTitle).foregroundStyle(Color(light: 0x4E3424, dark: 0xF2E6D8))
+                if let nameField {
+                    nameField
+                } else {
+                    Text(folder.title).textStyle(.deckTitle).foregroundStyle(Color(light: 0x4E3424, dark: 0xF2E6D8))
+                }
                 Text("Folder").textStyle(.bodySmall).foregroundStyle(Color(light: 0x765845, dark: 0xCDB8A2))
             }
             .lineLimit(1)

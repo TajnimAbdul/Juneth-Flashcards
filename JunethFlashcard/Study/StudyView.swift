@@ -37,6 +37,8 @@ struct StudyView: View {
     @State private var clock = Date.now
     /// The last card shown. It stays behind the "queue complete" message.
     @State private var stagedID: Card.ID?
+    /// Stands in for a card in a deck that has none.
+    @State private var noCard = Card(question: "", answer: "", dueOn: .distantFuture)
 
     private struct Toss: Identifiable {
         let id = UUID()
@@ -75,10 +77,10 @@ struct StudyView: View {
 
     var body: some View {
         GeometryReader { window in
-            if let id = session.activeID ?? stagedID,
-               let deck = store.deck(containing: id) ?? session.deckID.flatMap({ store.deck($0) }) {
+            let id = session.activeID ?? stagedID
+            if let deck = id.flatMap({ store.deck(containing: $0) }) ?? session.deckID.flatMap({ store.deck($0) }) {
                 // A card left blank is deleted on the way out, but stays in view until the screen has gone.
-                workspace(store.card(id) ?? Card(id: id, question: "", answer: "", dueOn: .now), deck, in: window.size)
+                workspace(id.map { store.card($0) ?? Card(id: $0, question: "", answer: "", dueOn: .now) } ?? noCard, deck, in: window.size)
             }
         }
         .ignoresSafeArea()
@@ -184,7 +186,9 @@ struct StudyView: View {
     @ViewBuilder
     private func cards(_ card: Card, _ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
         Group {
-            if session.isComplete {
+            if session.isEmpty {
+                EmptyDeckCard()
+            } else if session.isComplete {
                 QueueCompleteCard(restart: restart).revealOnAppear()
             } else {
                 Flashcard(

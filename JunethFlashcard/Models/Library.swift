@@ -97,9 +97,3 @@ nonisolated struct Library: Codable, Hashable, Sendable {
     var folders: [Folder]
     var log = StudyLog()
 }
-
-/// A question and answer that has been written but not yet added to a deck.
-nonisolated struct CardDraft: Hashable, Sendable {
-    var question: String
-    var answer: String
-}

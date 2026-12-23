@@ -43,10 +43,6 @@ final class LibraryStore {
 
     func deck(containing id: Card.ID) -> Deck? { decks.first { $0.cards.contains { $0.id == id } } }
 
-    private func deckIndex(titled title: String) -> Int? {
-        library.decks.firstIndex { $0.title.localizedCaseInsensitiveCompare(title) == .orderedSame }
-    }
-
     // MARK: Today's review
 
     private var today: Date { calendar.startOfDay(for: now()) }
@@ -148,16 +144,53 @@ final class LibraryStore {
         save()
     }
 
-    func createDeck(titled title: String, drafts: [CardDraft]) {
-        library.decks.append(Deck(title: title, painting: .standard(forDeckAt: decks.count), cards: cards(from: drafts)))
+    /// Adds an empty deck, to be named on its tile. `nil` leaves it outside any folder.
+    func createDeck(in folder: Folder.ID? = nil) -> Deck {
+        let deck = Deck(
+            title: Self.unusedTitle("untitled deck", among: decks.map(\.title)),
+            painting: .standard(forDeckAt: decks.count),
+            folderID: folder,
+            cards: []
+        )
+        library.decks.append(deck)
+        save()
+        return deck
+    }
+
+    /// Adds an empty folder, to be named on its tile.
+    func createFolder() -> Folder {
+        let folder = Folder(title: Self.unusedTitle("untitled folder", among: folders.map(\.title)))
+        library.folders.append(folder)
+        save()
+        return folder
+    }
+
+    /// Names a deck or folder. A blank name leaves it as it is.
+    func rename(_ id: UUID, to title: String) {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }
+        if let index = library.decks.firstIndex(where: { $0.id == id }) { library.decks[index].title = title }
+        if let index = library.folders.firstIndex(where: { $0.id == id }) { library.folders[index].title = title }
         save()
     }
 
-    /// Adds to the deck with this title, creating it if there isn't one.
-    func addCards(_ drafts: [CardDraft], toDeckTitled title: String) {
-        guard let index = deckIndex(titled: title) else { return createDeck(titled: title, drafts: drafts) }
-        library.decks[index].cards += cards(from: drafts)
+    /// Takes away a deck or folder that was made by mistake. One with anything in it stays.
+    func discardIfEmpty(_ id: UUID) {
+        guard deck(id)?.cards.isEmpty ?? true, !decks.contains(where: { $0.folderID == id }) else { return }
+        library.decks.removeAll { $0.id == id }
+        library.folders.removeAll { $0.id == id }
         save()
+    }
+
+    /// Numbers a name that's taken, as the Finder does: "untitled deck 2".
+    private static func unusedTitle(_ title: String, among taken: [String]) -> String {
+        func isTaken(_ title: String) -> Bool {
+            taken.contains { $0.localizedCaseInsensitiveCompare(title) == .orderedSame }
+        }
+        guard isTaken(title) else { return title }
+        var number = 2
+        while isTaken("\(title) \(number)") { number += 1 }
+        return "\(title) \(number)"
     }
 
     /// Adds a card with nothing on it yet, to be written on the study screen. `nil` if the deck is gone.
@@ -172,10 +205,6 @@ final class LibraryStore {
     func deleteCard(_ id: Card.ID) {
         for deck in library.decks.indices { library.decks[deck].cards.removeAll { $0.id == id } }
         save()
-    }
-
-    private func cards(from drafts: [CardDraft]) -> [Card] {
-        drafts.map { Card(question: $0.question, answer: $0.answer, dueOn: today) }
     }
 
     private func updateCards(_ change: (inout Card) -> Void) {

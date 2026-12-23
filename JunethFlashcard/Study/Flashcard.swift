@@ -173,16 +173,10 @@ private extension Binding where Value == String? {
 /// Shown when every card in the session is done.
 struct QueueCompleteCard: View {
     let restart: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            Label("Queue complete", systemImage: "checkmark.circle")
-                .textStyle(.labelSmall)
-                .foregroundStyle(Color.inkMuted)
-                .padding(.horizontal, Spacing.md)
-                .padding(.vertical, Spacing.xs)
-                .background(Color.surfaceLow, in: .capsule)
+            MessageBadge(title: "Queue complete", symbol: "checkmark.circle")
             Text("All cards in this study queue are reviewed").textStyle(.headline).foregroundStyle(Color.ink)
             Text("Select any card from the Reviewed list on the left to revisit it, or restart the study queue.")
                 .textStyle(.body)
@@ -199,11 +193,48 @@ struct QueueCompleteCard: View {
             .buttonStyle(.plain)
             .padding(.top, Spacing.xs)
         }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(Spacing.card)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.surfaceCard, in: .rect(cornerRadius: Radius.card))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.hairline))
-        .floatingShadow(dark: colorScheme == .dark)
+        .modifier(MessageCard())
+    }
+}
+
+/// Takes the card's place in a deck that has none.
+struct EmptyDeckCard: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            MessageBadge(title: "Empty deck", symbol: "rectangle.on.rectangle.slash")
+            Text("This deck has no cards yet").textStyle(.headline).foregroundStyle(Color.ink)
+            Text("Click the + in the bottom left corner to write the first one.")
+                .textStyle(.body)
+                .foregroundStyle(Color.inkMuted)
+        }
+        .modifier(MessageCard())
+    }
+}
+
+private struct MessageBadge: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        Label(title, systemImage: symbol)
+            .textStyle(.labelSmall)
+            .foregroundStyle(Color.inkMuted)
+            .padding(.horizontal, Spacing.md)
+            .padding(.vertical, Spacing.xs)
+            .background(Color.surfaceLow, in: .capsule)
+    }
+}
+
+private struct MessageCard: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(Spacing.card)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.surfaceCard, in: .rect(cornerRadius: Radius.card))
+            .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.hairline))
+            .floatingShadow(dark: colorScheme == .dark)
     }
 }

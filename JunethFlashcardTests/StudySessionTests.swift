@@ -80,4 +80,13 @@ struct StudySessionTests {
         session.restart()
         #expect(session.queue == [ids[0], ids[2]])
     }
+
+    @Test func emptyDeckWaitsForItsFirstCard() {
+        let session = StudySession(cards: [], deckID: UUID())
+        #expect(session.isEmpty)
+        #expect(session.isComplete)
+        session.add(ids[0])
+        #expect(!session.isEmpty)
+        #expect(session.activeID == ids[0])
+    }
 }

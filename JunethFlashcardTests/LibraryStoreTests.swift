@@ -68,13 +68,45 @@ struct LibraryStoreTests {
         #expect(store.streak == 0)
     }
 
-    @Test func addingCardsMatchesTitlesWithoutCase() {
+    @Test func newDecksAndFoldersAreNumberedUntilNamed() {
         let store = makeStore()
-        store.addCards([CardDraft(question: "Q", answer: "A")], toDeckTitled: "algorithms")
-        #expect(store.decks.count == 5)
-        #expect(store.decks.first { $0.title == "Algorithms" }?.cards.count == 2)
-        store.addCards([CardDraft(question: "Q", answer: "A")], toDeckTitled: "Compilers")
-        #expect(store.decks.last?.title == "Compilers")
+        let first = store.createDeck()
+        #expect(store.createDeck().title == "untitled deck 2")
+        #expect(store.createFolder().title == "untitled folder")
+        #expect(store.createFolder().title == "untitled folder 2")
+        #expect(first.title == "untitled deck")
+
+        store.rename(first.id, to: "  Compilers ")
+        #expect(store.deck(first.id)?.title == "Compilers")
+        #expect(store.createDeck().title == "untitled deck")
+    }
+
+    @Test func aBlankNameLeavesTheOldOne() {
+        let store = makeStore()
+        let folder = store.createFolder()
+        store.rename(folder.id, to: " \n")
+        #expect(store.folders.last == folder)
+        store.rename(folder.id, to: "Languages")
+        #expect(store.folders.last?.title == "Languages")
+    }
+
+    @Test func aDeckMadeInAFolderStaysInIt() {
+        let store = makeStore()
+        let folder = store.createFolder()
+        let loose = store.looseDecks
+        let deck = store.createDeck(in: folder.id)
+        #expect(store.decks(in: folder) == [deck])
+        #expect(store.looseDecks == loose)
+    }
+
+    @Test func onlyEmptyDecksAndFoldersAreDiscarded() {
+        let store = makeStore()
+        let before = store.library
+        for id in store.decks.map(\.id) + store.folders.map(\.id) { store.discardIfEmpty(id) }
+        #expect(store.library == before)
+        store.discardIfEmpty(store.createDeck().id)
+        store.discardIfEmpty(store.createFolder().id)
+        #expect(store.library == before)
     }
 
     @Test func survivesARelaunch() throws {
@@ -83,7 +115,7 @@ struct LibraryStoreTests {
         let url = folder.appending(path: "library.json")
         let store = makeStore(fileURL: url)
         store.setStyle(CardStyle(card: RGB(0xFFE4B5), typeface: .mono), forDeck: store.decks[0].id)
-        store.createDeck(titled: "Compilers", drafts: [CardDraft(question: "Q", answer: "A")])
+        store.rename(store.createDeck(in: store.createFolder().id).id, to: "Compilers")
         #expect(makeStore(fileURL: url).library == store.library)
     }
 
@@ -139,9 +171,8 @@ struct LibraryStoreTests {
         let store = makeStore()
         let style = CardStyle(card: RGB(0xFFE4B5), typeface: .mono)
         store.setStyle(style, forDeck: store.decks[0].id)
-        store.addCards([CardDraft(question: "Q", answer: "A")], toDeckTitled: store.decks[0].title)
-        let added = try #require(store.decks[0].cards.last)
-        #expect(store.deck(containing: added.id)?.style == style)
+        let added = try #require(store.addBlankCard(toDeck: store.decks[0].id))
+        #expect(store.deck(containing: added)?.style == style)
     }
 
     /// Libraries saved before decks had styles kept one on each card.

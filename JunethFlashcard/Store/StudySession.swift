@@ -50,6 +50,9 @@ final class StudySession: Identifiable {
 
     var isComplete: Bool { activeID == nil }
 
+    /// True for a deck that has no cards yet.
+    var isEmpty: Bool { allCards.isEmpty }
+
     func select(_ id: Card.ID) {
         activeID = id
         isFlipped = false
