@@ -127,6 +127,7 @@ Typed at the start of a line: `# `, `## ` and `### ` for the three headings, `##
 Fixed rules:
 
 - A letter appears the moment its key is pressed. Nothing ever delays or animates typed text.
+- The caret glides after the letter, along its line, instead of jumping. It goes straight to a new line, or to where you click.
 - Starting or finishing editing doesn't move a single line. The app already keeps to this today.
 - The cursor is as tall as the line it's on, and takes the deck's text colour.
 - The line you're working on changes at once. Only the things around it move.
@@ -150,6 +151,7 @@ The app's own animations are slower (0.34 s for the study queue). Those suit car
 
 | Moment | What you see |
 |---|---|
+| Typing, deleting, or moving with the arrow keys | The letter changes at once, and the caret glides to its new place in 0.15 s. Quick letters run together into one movement |
 | `/` menu opens | Starts to appear within 0.05 s of the `/`. Fades in over 0.07 s while growing from 96% to full size, from the edge nearest the line |
 | Filtering | The names change at once. The menu's height follows on the spring, with the edge nearest the line staying still |
 | Typing again before it settles | The spring carries on from where it is, without restarting |

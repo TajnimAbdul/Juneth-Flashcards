@@ -29,6 +29,8 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
 
     var springDuration = 0.2
     var springBounce = 0.0
+    /// How long the caret takes to follow a letter. The letter itself is never delayed.
+    var caretGlide = 0.15
     var menuFadeIn = 0.07
     var menuFadeOut = 0.1
     var menuScale = 0.96
@@ -67,6 +69,17 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
     }
 }
 
+nonisolated extension PageTuning {
+    /// Reads saved values over the defaults, so one that's new since they were saved doesn't lose the rest.
+    init?(saved: Data) {
+        guard let defaults = try? JSONSerialization.jsonObject(with: JSONEncoder().encode(PageTuning())) as? [String: Any],
+              let values = try? JSONSerialization.jsonObject(with: saved) as? [String: Any],
+              let merged = try? JSONSerialization.data(withJSONObject: defaults.merging(values) { $1 }),
+              let tuning = try? JSONDecoder().decode(PageTuning.self, from: merged) else { return nil }
+        self = tuning
+    }
+}
+
 /// The learner's tuning, kept in the user defaults.
 @Observable
 final class Tuning {
@@ -80,7 +93,7 @@ final class Tuning {
 
     private init() {
         let saved = UserDefaults.standard.data(forKey: Self.key)
-        values = saved.flatMap { try? JSONDecoder().decode(PageTuning.self, from: $0) } ?? PageTuning()
+        values = saved.flatMap(PageTuning.init(saved:)) ?? PageTuning()
     }
 }
 

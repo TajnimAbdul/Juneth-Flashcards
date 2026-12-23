@@ -41,6 +41,11 @@ struct TypingTests {
         }
     }
 
+    /// Shows a caret without having to come to the front.
+    private final class KeyWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+    }
+
     private let editor: PageEditor
     private let window: NSWindow
 
@@ -48,10 +53,11 @@ struct TypingTests {
         FontLibrary.registerBundledFonts()
         let card = Card(dueOn: .now)
         editor = PageEditor(card, side: .front)
-        window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
         window.orderBack(nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         try await settle()
     }
 
@@ -230,6 +236,33 @@ struct TypingTests {
         let shown = view.convert(scroll.contentView.bounds, from: scroll.contentView).insetBy(dx: -1, dy: -1)
         #expect(shown.minX <= caret.minX && caret.minX <= shown.maxX)
         #expect(shown.minY <= caret.minY && caret.maxY <= shown.maxY, "\(caret) in \(shown)")
+    }
+
+    /// The caret slides to follow a letter that's already there, and is put straight onto a new line.
+    @Test func caretGlidesAlongItsLine() async throws {
+        defer { window.close() }
+        func caret() throws -> (layer: CALayer, frame: CGRect, glides: Int) {
+            let view = try #require(window.firstResponder as? BlockTextView)
+            let caret = try #require(view.subviews.first { $0 is NSTextInsertionIndicator })
+            let layer = try #require(caret.layer)
+            let glides = (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) as? CASpringAnimation }
+            return (layer, caret.frame, glides.count)
+        }
+        type("One")
+        try await Task.sleep(for: .seconds(1))
+        let before = try caret()
+        #expect(before.glides == 0)
+        type(" ")
+        let after = try caret()
+        #expect(after.glides == 1)
+        #expect(after.frame.minX > before.frame.minX)
+        try await Task.sleep(for: .milliseconds(30))
+        let midway = try #require(after.layer.presentation()).frame.minX
+        #expect(before.frame.minX < midway && midway < after.frame.minX)
+
+        type("\n")
+        try await settle()
+        #expect(try caret().glides == 0)
     }
 
     @Test func undoGoesWordByWord() async throws {

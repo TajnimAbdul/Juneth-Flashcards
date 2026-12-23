@@ -70,16 +70,23 @@ final class BlockHost: NSView {
     }
 
     /// An empty line is only a caret, which slides over to its new place.
-    private func glide(from shift: CGFloat) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+    private func glide(from shift: CGFloat) { text.layer?.glide(from: shift, duration: Tuning.shared.values.springDuration) }
+}
+
+private extension CALayer {
+    /// Slides sideways to where the layer already is. A slide still under way carries on underneath, so quick
+    /// ones run together.
+    func glide(from shift: CGFloat, duration: Double) {
         let tuning = Tuning.shared.values
-        let spring = CASpringAnimation(perceptualDuration: tuning.springDuration * tuning.slowMotion, bounce: tuning.springBounce)
+        guard duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let spring = CASpringAnimation(perceptualDuration: duration * tuning.slowMotion, bounce: tuning.springBounce)
         spring.keyPath = "position.x"
         spring.isAdditive = true
         spring.fromValue = shift
         spring.toValue = 0
         spring.duration = spring.settlingDuration
-        text.layer?.add(spring, forKey: nil)
+        // A name of its own, or it would take the place of the one before.
+        add(spring, forKey: "glide \(UUID())")
     }
 }
 
@@ -98,6 +105,9 @@ final class BlockTextView: NSTextView {
     /// Runs while the page is kept scrolled to the caret, up to a time.
     private var followLink: CADisplayLink?
     private var following: CFTimeInterval = 0
+    private var caretObservation: NSKeyValueObservation?
+    /// True while the caret comes in from another block. It's wherever it was last here, not where it's coming from.
+    private var isArriving = false
 
     init(id: Block.ID, editor: PageEditor, isCode: Bool) {
         self.id = id
@@ -188,7 +198,9 @@ final class BlockTextView: NSTextView {
         if text != written { setText(text) }
         isAdopting = true
         defer { isAdopting = false }
-        if !isFirstResponder { window?.makeFirstResponder(self) }
+        isArriving = !isFirstResponder
+        defer { isArriving = false }
+        if isArriving { window?.makeFirstResponder(self) }
         if selectedRange() != NSRange(selection) { setSelectedRange(NSRange(selection)) }
         if let look, typing != nil || text.isEmpty { typingAttributes = look.attributes(editor.page.typingStyles) }
         keepCaretInSight()
@@ -223,6 +235,28 @@ final class BlockTextView: NSTextView {
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         if !isAdopting, inserted == nil, isFirstResponder { editor.select(selection, in: self) }
+    }
+
+    // MARK: Caret
+
+    /// The system's own caret is a view, which it moves along with the text.
+    override func didAddSubview(_ view: NSView) {
+        super.didAddSubview(view)
+        guard let caret = view as? NSTextInsertionIndicator else { return }
+        caretObservation = caret.observe(\.frame, options: [.old, .new]) { [weak self] caret, change in
+            guard let old = change.oldValue, let new = change.newValue else { return }
+            MainActor.assumeIsolated { self?.glide(caret, from: old, to: new) }
+        }
+    }
+
+    /// Slides the caret along its line. On another line, or where the pointer has put it, it's there at once.
+    private func glide(_ caret: NSView, from old: CGRect, to new: CGRect) {
+        let isOnSameLine = old.height > 0 && abs(old.midY - new.midY) < 1
+        guard isOnSameLine, old.minX != new.minX, !isArriving, isFirstResponder else { return }
+        switch NSApp.currentEvent?.type {
+        case .leftMouseDown, .leftMouseDragged, .leftMouseUp: return
+        default: caret.layer?.glide(from: old.minX - new.minX, duration: Tuning.shared.values.caretGlide)
+        }
     }
 
     // MARK: Typing

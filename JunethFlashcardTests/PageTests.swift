@@ -230,6 +230,15 @@ struct PageTests {
         #expect(places.map(\.above) == [0, 10, 10, 20, 8, 4])
     }
 
+    @Test func savedTuningOutlivesANewValue() throws {
+        var tuning = PageTuning()
+        tuning.title.size = 30
+        tuning.springDuration = 0.3
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(tuning)) as? [String: Any])
+        json["caretGlide"] = nil
+        #expect(PageTuning(saved: try JSONSerialization.data(withJSONObject: json)) == tuning)
+    }
+
     @Test func neighboursWithTheSameDecorationShareIt() {
         let blocks = [Block(.body, "a", decoration: .block), Block(.body, "b", decoration: .block), Block(.body, "c"), Block(.body, "d", decoration: .focus)]
         let metrics = PageMetrics(blocks, PageTuning())

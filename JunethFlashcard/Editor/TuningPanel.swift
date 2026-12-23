@@ -76,6 +76,7 @@ struct TuningPanel: View {
             section("Movement")
             slider("Spring", value(\.springDuration), 0.05...0.8, step: 0.01, decimals: 2)
             slider("Bounce", value(\.springBounce), 0...0.5, step: 0.05, decimals: 2)
+            slider("Caret", value(\.caretGlide), 0...0.4, step: 0.01, decimals: 2)
             slider("Menu in", value(\.menuFadeIn), 0...0.4, step: 0.01, decimals: 2)
             slider("Menu out", value(\.menuFadeOut), 0...0.4, step: 0.01, decimals: 2)
             slider("Menu scale", value(\.menuScale), 0.8...1, step: 0.01, decimals: 2)
