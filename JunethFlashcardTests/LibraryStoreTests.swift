@@ -17,9 +17,13 @@ struct LibraryStoreTests {
         return LibraryStore(fileURL: fileURL, now: { clock.now })
     }
 
+    private func titles(in store: LibraryStore, folder: Folder.ID? = nil) -> [String] {
+        store.items(in: folder).map(\.title)
+    }
+
     @Test func startsWithTheSampleDecks() {
         let store = makeStore()
-        #expect(store.looseDecks.map(\.title) == ["Data Structures", "Algorithms", "Networking", "Databases"])
+        #expect(titles(in: store) == ["Data Structures", "Algorithms", "Networking", "Databases", "Computer Science 1st Semester"])
         #expect(store.folders.count == 1)
         #expect(store.dueCards.count == 4)
         #expect(!store.isReviewFinished)
@@ -93,10 +97,10 @@ struct LibraryStoreTests {
     @Test func aDeckMadeInAFolderStaysInIt() {
         let store = makeStore()
         let folder = store.createFolder()
-        let loose = store.looseDecks
+        let home = store.items(in: nil)
         let deck = store.createDeck(in: folder.id)
         #expect(store.decks(in: folder) == [deck])
-        #expect(store.looseDecks == loose)
+        #expect(store.items(in: nil) == home)
     }
 
     @Test func onlyEmptyDecksAndFoldersAreDiscarded() {
@@ -229,5 +233,58 @@ struct LibraryStoreTests {
         store.deleteCard(id)
         #expect(store.deck(deck.id)?.cards == deck.cards)
         #expect(store.addBlankCard(toDeck: UUID()) == nil)
+    }
+
+    @Test func decksAndFoldersKeepTheOrderTheyArePutIn() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "library.json")
+        let store = makeStore(fileURL: url)
+        let ids = store.items(in: nil).map(\.id)
+        store.arrange([ids[4], ids[2], ids[0], ids[1], ids[3]])
+        let expected = ["Computer Science 1st Semester", "Networking", "Data Structures", "Algorithms", "Databases"]
+        #expect(titles(in: store) == expected)
+        #expect(titles(in: makeStore(fileURL: url)) == expected)
+    }
+
+    @Test func newDecksGoAfterTheOthersAndBeforeFoldersBelowThem() {
+        let store = makeStore()
+        let deck = store.createDeck()
+        let folder = store.createFolder()
+        #expect(store.items(in: nil).map(\.id).suffix(3) == [deck.id, store.folders[0].id, folder.id])
+    }
+
+    @Test func aDeckMovesIntoAFolderAndBackOut() {
+        let store = makeStore()
+        let semester = store.folders[0]
+        let deck = store.decks[0]
+        store.moveDeck(deck.id, to: semester.id)
+        #expect(titles(in: store, folder: semester.id) == ["Logic", "Data Structures"])
+        #expect(!titles(in: store).contains("Data Structures"))
+        #expect(store.deck(deck.id)?.cards == deck.cards)
+        store.moveDeck(deck.id, to: nil)
+        #expect(titles(in: store).last == "Data Structures")
+        #expect(titles(in: store, folder: semester.id) == ["Logic"])
+    }
+
+    @Test func deletingAFolderDeletesItsDecksOnly() {
+        let store = makeStore()
+        store.delete(store.folders[0].id)
+        #expect(titles(in: store) == ["Data Structures", "Algorithms", "Networking", "Databases"])
+        #expect(store.decks.count == 4)
+        store.delete(store.decks[1].id)
+        #expect(titles(in: store) == ["Data Structures", "Networking", "Databases"])
+        #expect(Set(store.library.order) == Set(store.decks.map(\.id)))
+    }
+
+    /// Libraries saved before tiles could be moved have no order.
+    @Test func readsALibrarySavedWithoutAnOrder() throws {
+        let library = makeStore().library
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(library)) as? [String: Any])
+        json["order"] = nil
+        var read = try JSONDecoder().decode(Library.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(read.order.isEmpty)
+        read.tidyOrder()
+        #expect(read == library)
     }
 }

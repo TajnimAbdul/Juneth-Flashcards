@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// A deck or folder that was just made, and the name being typed for it.
+/// The name being typed for a deck or folder.
 struct Naming: Equatable {
     let id: UUID
     var name: String
+    /// True for one that was just made, which Escape takes away again.
+    var isNew = false
 }
 
 /// Takes the place of a tile's title while it's being named, as in the Finder: the name starts out selected,
-/// so typing replaces it. Return or a click elsewhere keeps the name, and Escape takes the tile away.
+/// so typing replaces it. Return or a click elsewhere keeps the name, and Escape doesn't.
 struct NameField: View {
     @Binding var name: String
     let style: TextStyle

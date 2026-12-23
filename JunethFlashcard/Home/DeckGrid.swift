@@ -1,34 +1,124 @@
 import SwiftUI
 
+/// Decks and folders side by side. They can be dragged into another order, and a deck can be dropped in a folder.
 struct DeckGrid: View {
-    let decks: [Deck]
-    let folders: [Folder]
+    /// The open folder, or `nil` on the home screen.
+    let folder: Folder.ID?
     @Binding var naming: Naming?
-    let openDeck: (Deck) -> Void
-    let openFolder: (Folder) -> Void
+    let open: (LibraryItem) -> Void
     let finishNaming: () -> Void
     let cancelNaming: () -> Void
+    /// Scrolls the page around the grid.
+    let scroll: (CGFloat) -> Void
+
+    @Environment(LibraryStore.self) private var store
+    @State private var grid = TileGrid(width: 0)
+    @State private var drag: TileDrag?
+    /// The part of the grid that's in view, while a tile is dragged.
+    @State private var visible: CGRect?
+    @State private var deleting: LibraryItem?
+    @GestureState private var isHeld = false
 
     var body: some View {
+        let items = arranged
         // Not lazy: hovered tiles lift out of their cell and must draw over their neighbours.
-        TileLayout(columns: 3, spacing: Spacing.lg) {
-            ForEach(decks) { deck in
-                DeckTile(deck: deck, nameField: nameField(for: deck.id, .deckTitle.face(deck.style.typeface))) { openDeck(deck) }
-                    .id(deck.id)
-                    .transition(Self.arrival)
+        TileLayout {
+            ForEach(items) { item in
+                tile(
+                    item,
+                    nameField: nameField(for: item),
+                    // The one being dragged too, though it's hidden, so it carries on from its copy when that lands.
+                    isLifted: drag?.item.id == item.id || drag?.folder == item.id,
+                    isTarget: drag?.folder == item.id
+                )
+                    .contextMenu { if naming?.id != item.id { menu(for: item) } }
+                    .opacity(drag?.item.id == item.id ? 0 : 1)
+                    .id(item.id)
+                    .transition(.asymmetric(
+                        insertion: .opacity.combined(with: .scale(scale: 0.94)),
+                        // One that was dropped in a folder has already left.
+                        removal: drag?.item.id == item.id ? .identity : .opacity.combined(with: .scale(scale: 0.94))
+                    ))
             }
-            ForEach(folders) { folder in
-                FolderTile(folder: folder, nameField: nameField(for: folder.id, .deckTitle)) { openFolder(folder) }
-                    .id(folder.id)
-                    .transition(Self.arrival)
+        }
+        // Otherwise a lone tile is described as filling the whole grid.
+        .accessibilityElement(children: .contain)
+        .contentShape(.rect)
+        .highPriorityGesture(move, isEnabled: naming == nil)
+        .anchorPreference(key: DraggedTile.Key.self, value: .bounds) { bounds in
+            drag.map { DraggedTile(drag: $0, grid: bounds) }
+        }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { grid.width = $0 }
+        .onGeometryChange(for: CGRect?.self) { isHeld ? $0.bounds(of: .scrollView) : nil } action: { old, new in
+            visible = new
+            // The page has scrolled under a pointer that may be holding still.
+            if let old, let new, old.minY != new.minY { carry(by: new.minY - old.minY) }
+        }
+        .onChange(of: isHeld) { if !isHeld { drop() } }
+        .task(id: scrollSpeed != 0) {
+            while scrollSpeed != 0, !Task.isCancelled {
+                scroll(scrollSpeed)
+                try? await Task.sleep(for: .milliseconds(16))
             }
+        }
+        .alert(
+            deleting.map(question) ?? "",
+            isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
+            presenting: deleting
+        ) { item in
+            Button("Delete", role: .destructive) { delete(item) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("You can't undo this.")
         }
     }
 
-    private static let arrival = AnyTransition.opacity.combined(with: .scale(scale: 0.94))
+    @ViewBuilder private func tile(_ item: LibraryItem, nameField: NameField?, isLifted: Bool, isTarget: Bool) -> some View {
+        switch item {
+        case .deck(let deck): DeckTile(deck: deck, nameField: nameField, isLifted: isLifted) { open(item) }
+        case .folder(let folder): FolderTile(folder: folder, nameField: nameField, isLifted: isLifted, isTarget: isTarget) { open(item) }
+        }
+    }
 
-    private func nameField(for id: UUID, _ style: TextStyle) -> NameField? {
-        guard naming?.id == id else { return nil }
+    // MARK: Menu
+
+    @ViewBuilder private func menu(for item: LibraryItem) -> some View {
+        Button("Rename", systemImage: "pencil") {
+            finishNaming()
+            naming = Naming(id: item.id, name: item.title)
+        }
+        if folder != nil {
+            Button("Move out of folder", systemImage: "folder.badge.minus") {
+                withAnimation(Motion.queue) { store.moveDeck(item.id, to: nil) }
+            }
+        }
+        Divider()
+        Button(isEmpty(item) ? "Delete" : "Delete…", systemImage: "trash", role: .destructive) {
+            if isEmpty(item) { delete(item) } else { deleting = item }
+        }
+    }
+
+    private func isEmpty(_ item: LibraryItem) -> Bool {
+        switch item {
+        case .deck(let deck): deck.cards.isEmpty
+        case .folder(let folder): store.decks(in: folder).isEmpty
+        }
+    }
+
+    private func question(about item: LibraryItem) -> String {
+        switch item {
+        case .deck(let deck): "Delete “\(deck.title)” and its \(counted(deck.cards.count, "card"))?"
+        case .folder(let folder): "Delete “\(folder.title)” and the \(counted(store.decks(in: folder).count, "deck")) in it?"
+        }
+    }
+
+    private func delete(_ item: LibraryItem) {
+        withAnimation(Motion.queue) { store.delete(item.id) }
+    }
+
+    private func nameField(for item: LibraryItem) -> NameField? {
+        guard naming?.id == item.id else { return nil }
+        let style = if case .deck(let deck) = item { TextStyle.deckTitle.face(deck.style.typeface) } else { TextStyle.deckTitle }
         return NameField(
             name: Binding { naming?.name ?? "" } set: { naming?.name = $0 },
             style: style,
@@ -36,44 +126,155 @@ struct DeckGrid: View {
             cancel: cancelNaming
         )
     }
-}
 
-/// Equal columns, filled a row at a time. Tiles keep their identity as they move from one row to another,
-/// so they slide over when one is added.
-private struct TileLayout: Layout {
-    let columns: Int
-    let spacing: CGFloat
+    // MARK: Dragging
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.replacingUnspecifiedDimensions().width
-        let heights = rowHeights(subviews, tile: tileWidth(in: width))
-        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
+    /// In the order they'd have if the tile being dragged were dropped now.
+    private var arranged: [LibraryItem] {
+        let items = store.items(in: folder)
+        guard let drag, !drag.isLanding else { return items }
+        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        return drag.order.compactMap { byID[$0] }
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let width = tileWidth(in: bounds.width)
-        let heights = rowHeights(subviews, tile: width)
-        var y = bounds.minY
-        for (row, height) in heights.enumerated() {
-            for column in 0..<columns where row * columns + column < subviews.count {
-                subviews[row * columns + column].place(
-                    at: CGPoint(x: bounds.minX + CGFloat(column) * (width + spacing), y: y),
-                    proposal: ProposedViewSize(width: width, height: height)
-                )
+    private var move: some Gesture {
+        DragGesture(minimumDistance: 6)
+            .updating($isHeld) { _, isHeld, _ in isHeld = true }
+            .onChanged { value in
+                if drag == nil || drag?.isLanding == true { pickUp(at: value.startLocation) }
+                hold(at: value.location)
             }
-            y += height + spacing
+    }
+
+    private func pickUp(at point: CGPoint) {
+        let items = store.items(in: folder)
+        guard let index = items.indices.first(where: { grid.frame(at: $0).contains(point) }) else { return drag = nil }
+        let corner = grid.frame(at: index).origin
+        drag = TileDrag(
+            item: items[index],
+            grip: CGSize(width: point.x - corner.x, height: point.y - corner.y),
+            pointer: point,
+            corner: corner,
+            order: items.map(\.id)
+        )
+        withAnimation(Motion.hover) { drag?.scale = 1.03 }
+    }
+
+    private func hold(at point: CGPoint) {
+        guard var drag, !drag.isLanding else { return }
+        drag.pointer = point
+        drag.corner = CGPoint(x: point.x - drag.grip.width, y: point.y - drag.grip.height)
+        self.drag = drag
+
+        let folders = drag.item.isFolder ? [] : store.folders.map(\.id)
+        let next = grid.move(drag.item.id, to: point, in: drag.order, folders: Set(folders))
+        var target: Folder.ID?
+        var order = drag.order
+        switch next {
+        case .into(let folder): target = folder
+        case .arrange(let arranged): order = arranged
+        case nil: break
+        }
+        guard target != drag.folder || order != drag.order else { return }
+        withAnimation(Motion.queue) {
+            self.drag?.folder = target
+            self.drag?.order = order
+            // Small enough to see the folder it's going in.
+            self.drag?.scale = target == nil ? 1.03 : 0.5
         }
     }
 
-    private func tileWidth(in width: CGFloat) -> CGFloat {
-        max(0, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    private func carry(by distance: CGFloat) {
+        guard let drag, !drag.isLanding else { return }
+        hold(at: CGPoint(x: drag.pointer.x, y: drag.pointer.y + distance))
     }
 
-    private func rowHeights(_ subviews: Subviews, tile width: CGFloat) -> [CGFloat] {
-        stride(from: 0, to: subviews.count, by: columns).map { start in
-            subviews[start..<min(start + columns, subviews.count)]
-                .map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
-                .max() ?? 0
+    /// Settles the tile in its new place, or sinks it into the folder under it.
+    private func drop() {
+        guard let drag, !drag.isLanding else { return }
+        let target = drag.folder.flatMap { drag.order.firstIndex(of: $0) }
+        let place = grid.frame(at: target ?? drag.order.firstIndex(of: drag.item.id) ?? 0)
+        withAnimation(Motion.queue, completionCriteria: .logicallyComplete) {
+            if let folder = drag.folder { store.moveDeck(drag.item.id, to: folder) } else { store.arrange(drag.order) }
+            self.drag?.isLanding = true
+            // One going in a folder shrinks into the middle of it.
+            self.drag?.corner = target == nil
+                ? place.origin
+                : CGPoint(x: place.midX - drag.grip.width, y: place.midY - drag.grip.height)
+            self.drag?.scale = target == nil ? 1 : 0.2
+            self.drag?.opacity = target == nil ? 1 : 0
+            self.drag?.folder = nil
+        } completion: {
+            if self.drag?.id == drag.id { self.drag = nil }
+        }
+    }
+
+    /// How far to scroll the page each frame, when a tile is held near the top or bottom of it.
+    private var scrollSpeed: CGFloat {
+        guard isHeld, let drag, !drag.isLanding, let visible else { return 0 }
+        let reach: CGFloat = 70
+        let above = visible.minY + TitleBar.height + reach - drag.pointer.y
+        let below = drag.pointer.y - (visible.maxY - reach)
+        if below > 0 { return min(1, below / reach) * 14 }
+        if above > 0 { return -min(1, above / reach) * 14 }
+        return 0
+    }
+}
+
+/// A tile that's been picked up. A copy of it follows the pointer, while its own place in the grid is left empty.
+struct TileDrag {
+    let id = UUID()
+    let item: LibraryItem
+    /// From the tile's corner to the pointer.
+    let grip: CGSize
+    /// Where the pointer and the copy's corner are in the grid.
+    var pointer: CGPoint
+    var corner: CGPoint
+    var order: [UUID]
+    /// The folder it would go in if it were dropped now.
+    var folder: Folder.ID?
+    var isLanding = false
+    var scale = 1.0
+    var opacity = 1.0
+}
+
+/// The copy under the pointer, handed up by the grid so that the window can draw it over everything else.
+struct DraggedTile {
+    let drag: TileDrag
+    let grid: Anchor<CGRect>
+
+    struct Key: PreferenceKey {
+        static var defaultValue: DraggedTile? { nil }
+        static func reduce(value: inout DraggedTile?, nextValue: () -> DraggedTile?) { value = value ?? nextValue() }
+    }
+}
+
+extension View {
+    /// Draws the tile being dragged in any `DeckGrid` inside, on top.
+    func draggedTileOnTop() -> some View {
+        overlayPreferenceValue(DraggedTile.Key.self) { tile in
+            GeometryReader { window in
+                if let tile {
+                    let grid = window[tile.grid]
+                    let drag = tile.drag
+                    let size = TileGrid(width: grid.width).frame(at: 0).size
+                    Group {
+                        switch drag.item {
+                        case .deck(let deck): DeckTile(deck: deck, nameField: nil, isLifted: true) {}
+                        case .folder(let folder): FolderTile(folder: folder, nameField: nil, isLifted: true) {}
+                        }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    // Shrinks towards the pointer, so it stays in hand.
+                    .scaleEffect(drag.scale, anchor: UnitPoint(x: drag.grip.width / size.width, y: drag.grip.height / size.height))
+                    .opacity(drag.opacity)
+                    .offset(x: grid.minX + drag.corner.x, y: grid.minY + drag.corner.y)
+                    .id(drag.id)
+                    .transition(.identity)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 }
@@ -98,12 +299,14 @@ struct DeckTile: View {
     let deck: Deck
     /// Shown in place of the title while the deck is being named.
     let nameField: NameField?
+    /// Shows the tile as it is under the pointer.
+    var isLifted = false
     let open: () -> Void
 
     @State private var isPointerOver = false
     @Environment(\.colorScheme) private var colorScheme
 
-    private var isHovered: Bool { isPointerOver && nameField == nil }
+    private var isHovered: Bool { (isPointerOver || isLifted) && nameField == nil }
 
     var body: some View {
         let palette = CardPalette(deck.style, colorScheme)
@@ -130,7 +333,7 @@ struct DeckTile: View {
         .animation(Motion.hover, value: isHovered)
         .onHover { isPointerOver = $0 }
         .zIndex(isHovered ? 1 : 0)
-        .accessibilityLabel(nameField != nil ? "New deck" : "\(deck.title), \(counted(deck.cards.count, "card")), \(deck.progress.percentText) revealed")
+        .accessibilityLabel(nameField != nil ? "Name this deck" : "\(deck.title), \(counted(deck.cards.count, "card")), \(deck.progress.percentText) revealed")
     }
 
     private func titleCard(_ palette: CardPalette) -> some View {
@@ -173,12 +376,16 @@ struct FolderTile: View {
     let folder: Folder
     /// Shown in place of the title while the folder is being named.
     let nameField: NameField?
+    /// Shows the tile as it is under the pointer.
+    var isLifted = false
+    /// Marks the folder that a deck being dragged would go in.
+    var isTarget = false
     let open: () -> Void
 
     @Environment(LibraryStore.self) private var store
     @State private var isPointerOver = false
 
-    private var isHovered: Bool { isPointerOver && nameField == nil }
+    private var isHovered: Bool { (isPointerOver || isLifted) && nameField == nil }
 
     var body: some View {
         TileButton(isEnabled: nameField == nil, open: open) {
@@ -196,12 +403,17 @@ struct FolderTile: View {
                 .background { backCard(.surfaceMid, scale: isHovered ? 0.965 : 0.96, offset: isHovered ? -5 : 6) }
                 .padding(Spacing.lg)
                 .glassEffect(.regular, in: .rect(cornerRadius: Radius.card))
+                .overlay {
+                    if isTarget {
+                        RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.accentColor, lineWidth: 2)
+                    }
+                }
                 .contentShape(.rect(cornerRadius: Radius.card))
         }
         .animation(Motion.hover, value: isHovered)
         .onHover { isPointerOver = $0 }
         .zIndex(isHovered ? 1 : 0)
-        .accessibilityLabel(nameField != nil ? "New folder" : "\(folder.title), folder, \(deckCount)")
+        .accessibilityLabel(nameField != nil ? "Name this folder" : "\(folder.title), folder, \(deckCount)")
     }
 
     private var deckCount: String { counted(store.decks(in: folder).count, "deck") }
@@ -245,7 +457,7 @@ private struct TileCard: ViewModifier {
         content
             .padding(Spacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 160)
+            .frame(height: TileGrid.tileHeight - 2 * Spacing.lg)
             // The border sits behind the content so the folder's ribbon can wrap over it.
             .background(RoundedRectangle(cornerRadius: Radius.tile).fill(fill).strokeBorder(border))
     }

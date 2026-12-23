@@ -8,8 +8,16 @@ struct HomeView: View {
 
     @Environment(LibraryStore.self) private var store
     @State private var openFolderID: Folder.ID?
-    /// The deck or folder that was just made, while its name is typed.
+    /// The deck or folder whose name is being typed.
     @State private var naming: Naming?
+    @State private var scroll = ScrollPosition()
+    /// Read when a tile is dragged to the edge of the page. Not observed, so the page isn't redrawn as it scrolls.
+    @State private var scrollRange = ScrollRange()
+
+    private final class ScrollRange {
+        var offset: CGFloat = 0
+        var limit: CGFloat = 0
+    }
     @State private var carouselPosition = 0.0
 
     private static let contentWidth: CGFloat = 1152
@@ -45,6 +53,7 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(Spacing.lg)
         }
+        .draggedTileOnTop()
         .ignoresSafeArea()
         .focusedSceneValue(\.homeActions, actions)
         .onDisappear(perform: finishNaming)
@@ -59,7 +68,7 @@ struct HomeView: View {
 
     /// Everything that scrolls under the top bar.
     private var page: some View {
-        ScrollViewReader { scroll in
+        ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
                     if let openFolder {
@@ -72,11 +81,17 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollIndicators(.automatic)
+            .scrollPosition($scroll)
+            .onScrollGeometryChange(for: [CGFloat].self) {
+                [$0.contentOffset.y + $0.contentInsets.top, $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom - $0.containerSize.height]
+            } action: { _, range in
+                (scrollRange.offset, scrollRange.limit) = (range[0], range[1])
+            }
             .id(openFolderID)
-            // The decks may be out of sight below today's review.
+            // A new one may be out of sight below today's review.
             .onChange(of: naming?.id) { _, id in
-                guard let id else { return }
-                withAnimation(Motion.settle(0.5)) { scroll.scrollTo(id, anchor: .center) }
+                guard let id, naming?.isNew == true else { return }
+                withAnimation(Motion.settle(0.5)) { reader.scrollTo(id, anchor: .center) }
             }
         }
     }
@@ -86,7 +101,7 @@ struct HomeView: View {
         finishNaming()
         withAnimation(Motion.queue) {
             let deck = store.createDeck(in: openFolderID)
-            naming = Naming(id: deck.id, name: deck.title)
+            naming = Naming(id: deck.id, name: deck.title, isNew: true)
         }
     }
 
@@ -94,7 +109,7 @@ struct HomeView: View {
         finishNaming()
         withAnimation(Motion.queue) {
             let folder = store.createFolder()
-            naming = Naming(id: folder.id, name: folder.title)
+            naming = Naming(id: folder.id, name: folder.title, isNew: true)
         }
     }
 
@@ -108,7 +123,7 @@ struct HomeView: View {
         guard let naming else { return }
         withAnimation(Motion.queue) {
             self.naming = nil
-            store.discardIfEmpty(naming.id)
+            if naming.isNew { store.discardIfEmpty(naming.id) }
         }
     }
 
@@ -149,7 +164,7 @@ struct HomeView: View {
                 .tracking(0.75)
                 .foregroundStyle(Color.ink)
                 .accessibilityAddTraits(.isHeader)
-            grid(decks: store.looseDecks, folders: store.folders)
+            grid(in: nil)
         }
         .padding(.horizontal, Spacing.xl)
         .padding(.top, Spacing.lg)
@@ -159,29 +174,38 @@ struct HomeView: View {
     }
 
     @ViewBuilder private func contents(of folder: Folder) -> some View {
-        let decks = store.decks(in: folder)
-        if decks.isEmpty {
+        if store.decks(in: folder).isEmpty {
             VStack(spacing: Spacing.xs) {
                 Text("This folder is empty").textStyle(.titleLarge).foregroundStyle(Color.ink)
-                Text("Use the + button to create a deck in it.").textStyle(.body).foregroundStyle(Color.inkMuted)
+                Text("Use the + button to create a deck in it, or go back and drag one in.")
+                    .textStyle(.body)
+                    .foregroundStyle(Color.inkMuted)
             }
             .padding(.top, 160)
         } else {
-            grid(decks: decks, folders: []).padding(Spacing.xl)
+            grid(in: folder.id).padding(Spacing.xl)
         }
     }
 
-    private func grid(decks: [Deck], folders: [Folder]) -> some View {
+    private func grid(in folder: Folder.ID?) -> some View {
         DeckGrid(
-            decks: decks,
-            folders: folders,
+            folder: folder,
             naming: $naming,
-            openDeck: study,
-            openFolder: { openFolderID = $0.id },
+            open: open,
             finishNaming: finishNaming,
-            cancelNaming: cancelNaming
+            cancelNaming: cancelNaming,
+            scroll: { distance in
+                scroll.scrollTo(y: min(scrollRange.limit, max(0, scrollRange.offset + distance)))
+            }
         )
         .frame(maxWidth: Self.contentWidth)
+    }
+
+    private func open(_ item: LibraryItem) {
+        switch item {
+        case .deck(let deck): study(deck)
+        case .folder(let folder): openFolderID = folder.id
+        }
     }
 }
 

@@ -96,4 +96,46 @@ nonisolated struct Library: Codable, Hashable, Sendable {
     var decks: [Deck]
     var folders: [Folder]
     var log = StudyLog()
+    /// Every deck and folder, in the order they're shown on the home screen and inside folders.
+    var order: [UUID] = []
+
+    /// Leaves out anything that's gone, and puts what's missing at the end.
+    mutating func tidyOrder() {
+        let ids = decks.map(\.id) + folders.map(\.id)
+        let known = Set(ids), listed = Set(order)
+        order = order.filter(known.contains) + ids.filter { !listed.contains($0) }
+    }
+}
+
+nonisolated extension Library {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        decks = try container.decode([Deck].self, forKey: .decks)
+        folders = try container.decode([Folder].self, forKey: .folders)
+        log = try container.decode(StudyLog.self, forKey: .log)
+        // Libraries saved before tiles could be moved have none.
+        order = try container.decodeIfPresent([UUID].self, forKey: .order) ?? []
+    }
+}
+
+/// A tile on the home screen.
+nonisolated enum LibraryItem: Identifiable, Hashable, Sendable {
+    case deck(Deck)
+    case folder(Folder)
+
+    var id: UUID {
+        switch self {
+        case .deck(let deck): deck.id
+        case .folder(let folder): folder.id
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .deck(let deck): deck.title
+        case .folder(let folder): folder.title
+        }
+    }
+
+    var isFolder: Bool { if case .folder = self { true } else { false } }
 }

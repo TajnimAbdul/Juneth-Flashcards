@@ -23,6 +23,7 @@ final class LibraryStore {
         )
         // A new card is deleted if it's left blank, unless the app didn't get to quit properly.
         for deck in library.decks.indices { library.decks[deck].cards.removeAll(where: \.isBlank) }
+        library.tidyOrder()
     }
 
     static var defaultFileURL: URL {
@@ -33,9 +34,16 @@ final class LibraryStore {
 
     var decks: [Deck] { library.decks }
     var folders: [Folder] { library.folders }
-    var looseDecks: [Deck] { decks.filter { $0.folderID == nil } }
 
     func decks(in folder: Folder) -> [Deck] { decks.filter { $0.folderID == folder.id } }
+
+    /// What an open folder shows, or the home screen for `nil`, in the learner's order.
+    func items(in folder: Folder.ID?) -> [LibraryItem] {
+        let items = decks.filter { $0.folderID == folder }.map(LibraryItem.deck)
+            + (folder == nil ? folders.map(LibraryItem.folder) : [])
+        let places = Dictionary(uniqueKeysWithValues: library.order.enumerated().map { ($1, $0) })
+        return items.sorted { places[$0.id, default: .max] < places[$1.id, default: .max] }
+    }
 
     func card(_ id: Card.ID) -> Card? { deck(containing: id)?.cards.first { $0.id == id } }
 
@@ -137,14 +145,14 @@ final class LibraryStore {
         save()
     }
 
-    /// Pass `nil` to go back to the painting the deck started with.
+    /// Pass `nil` to go back to a painting that comes with the app.
     func setPainting(_ painting: Painting?, forDeck id: Deck.ID) {
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
         library.decks[index].painting = painting ?? .standard(forDeckAt: index)
         save()
     }
 
-    /// Adds an empty deck, to be named on its tile. `nil` leaves it outside any folder.
+    /// Adds an empty deck after the others, to be named on its tile. `nil` leaves it outside any folder.
     func createDeck(in folder: Folder.ID? = nil) -> Deck {
         let deck = Deck(
             title: Self.unusedTitle("untitled deck", among: decks.map(\.title)),
@@ -152,7 +160,9 @@ final class LibraryStore {
             folderID: folder,
             cards: []
         )
+        let last = items(in: folder).last { !$0.isFolder }?.id
         library.decks.append(deck)
+        library.order.insert(deck.id, at: library.order.firstIndex { $0 == last }.map { $0 + 1 } ?? firstPlace(in: folder))
         save()
         return deck
     }
@@ -161,8 +171,14 @@ final class LibraryStore {
     func createFolder() -> Folder {
         let folder = Folder(title: Self.unusedTitle("untitled folder", among: folders.map(\.title)))
         library.folders.append(folder)
+        library.order.append(folder.id)
         save()
         return folder
+    }
+
+    private func firstPlace(in folder: Folder.ID?) -> Int {
+        let first = items(in: folder).first?.id
+        return library.order.firstIndex { $0 == first } ?? library.order.endIndex
     }
 
     /// Names a deck or folder. A blank name leaves it as it is.
@@ -174,12 +190,36 @@ final class LibraryStore {
         save()
     }
 
+    /// Puts decks and folders that are shown together in a new order.
+    func arrange(_ ids: [UUID]) {
+        let moved = Set(ids)
+        let places = library.order.indices.filter { moved.contains(library.order[$0]) }
+        guard places.count == ids.count else { return }
+        for (place, id) in zip(places, ids) { library.order[place] = id }
+        save()
+    }
+
+    /// Moves a deck to the end of a folder, or of the home screen for `nil`.
+    func moveDeck(_ id: Deck.ID, to folder: Folder.ID?) {
+        guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
+        library.decks[index].folderID = folder
+        library.order.removeAll { $0 == id }
+        library.order.append(id)
+        save()
+    }
+
+    /// Deletes a deck, or a folder along with every deck in it.
+    func delete(_ id: UUID) {
+        library.decks.removeAll { $0.id == id || $0.folderID == id }
+        library.folders.removeAll { $0.id == id }
+        library.tidyOrder()
+        save()
+    }
+
     /// Takes away a deck or folder that was made by mistake. One with anything in it stays.
     func discardIfEmpty(_ id: UUID) {
         guard deck(id)?.cards.isEmpty ?? true, !decks.contains(where: { $0.folderID == id }) else { return }
-        library.decks.removeAll { $0.id == id }
-        library.folders.removeAll { $0.id == id }
-        save()
+        delete(id)
     }
 
     /// Numbers a name that's taken, as the Finder does: "untitled deck 2".
