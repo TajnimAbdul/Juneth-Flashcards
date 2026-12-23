@@ -21,6 +21,8 @@ final class LibraryStore {
             today: today,
             tomorrow: calendar.date(byAdding: .day, value: 1, to: today) ?? today
         )
+        // A new card is deleted if it's left blank, unless the app didn't get to quit properly.
+        for deck in library.decks.indices { library.decks[deck].cards.removeAll(where: \.isBlank) }
     }
 
     static var defaultFileURL: URL {
@@ -36,6 +38,8 @@ final class LibraryStore {
     func decks(in folder: Folder) -> [Deck] { decks.filter { $0.folderID == folder.id } }
 
     func card(_ id: Card.ID) -> Card? { deck(containing: id)?.cards.first { $0.id == id } }
+
+    func deck(_ id: Deck.ID) -> Deck? { decks.first { $0.id == id } }
 
     func deck(containing id: Card.ID) -> Deck? { decks.first { $0.cards.contains { $0.id == id } } }
 
@@ -153,6 +157,20 @@ final class LibraryStore {
     func addCards(_ drafts: [CardDraft], toDeckTitled title: String) {
         guard let index = deckIndex(titled: title) else { return createDeck(titled: title, drafts: drafts) }
         library.decks[index].cards += cards(from: drafts)
+        save()
+    }
+
+    /// Adds a card with nothing on it yet, to be written on the study screen. `nil` if the deck is gone.
+    func addBlankCard(toDeck id: Deck.ID) -> Card.ID? {
+        guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return nil }
+        let card = Card(question: "", answer: "", dueOn: today)
+        library.decks[index].cards.append(card)
+        save()
+        return card.id
+    }
+
+    func deleteCard(_ id: Card.ID) {
+        for deck in library.decks.indices { library.decks[deck].cards.removeAll { $0.id == id } }
         save()
     }
 

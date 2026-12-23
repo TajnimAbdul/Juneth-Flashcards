@@ -60,4 +60,24 @@ struct StudySessionTests {
         #expect(session.queue == ids)
         #expect(session.activeID == ids[0])
     }
+
+    @Test func addedCardJoinsTheEndOfTheQueueAndComesUp() {
+        let session = StudySession(cards: ids)
+        session.isFlipped = true
+        let new = UUID()
+        session.add(new)
+        #expect(session.queue == ids + [new])
+        #expect(session.activeID == new)
+        #expect(!session.isFlipped)
+        session.restart()
+        #expect(session.queue == ids + [new])
+    }
+
+    @Test func removedCardStaysAwayAfterARestart() {
+        let session = StudySession(cards: ids)
+        session.remove(ids[1])
+        #expect(session.queue == [ids[0], ids[2]])
+        session.restart()
+        #expect(session.queue == [ids[0], ids[2]])
+    }
 }

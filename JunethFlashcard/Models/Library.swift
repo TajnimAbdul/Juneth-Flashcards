@@ -24,7 +24,10 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     var dueOn: Date
     var reviewedOn: Date?
 
-    var title: String { name ?? question }
+    var title: String { name ?? (question.isEmpty ? "New card" : question) }
+
+    /// True until something is written on either side.
+    var isBlank: Bool { [name, question, code, hint, answer, detail, note].allSatisfy { $0?.isEmpty ?? true } }
 
     /// Takes the text of an edited copy. A card always keeps a question, and loses any extra left blank.
     mutating func takeText(from draft: Card) {

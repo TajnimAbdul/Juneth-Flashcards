@@ -29,6 +29,6 @@ struct RootView: View {
 
     private func study(_ deck: Deck) {
         guard !deck.cards.isEmpty else { return }
-        session = StudySession(cards: deck.cards.map(\.id))
+        session = StudySession(cards: deck.cards.map(\.id), deckID: deck.id)
     }
 }

@@ -21,6 +21,8 @@ struct StudyView: View {
     @State private var isChoosingPainting = false
     /// The copy of the card being typed into. `nil` when not editing.
     @State private var draft: Card?
+    /// The last card added from the queue, which is still being written.
+    @State private var newCardID: Card.ID?
     /// The edit button, in global coordinates.
     @State private var editButton = CGRect.zero
     @State private var isFocused = false
@@ -73,8 +75,10 @@ struct StudyView: View {
 
     var body: some View {
         GeometryReader { window in
-            if let id = session.activeID ?? stagedID, let card = store.card(id), let deck = store.deck(containing: id) {
-                workspace(card, deck, in: window.size)
+            if let id = session.activeID ?? stagedID,
+               let deck = store.deck(containing: id) ?? session.deckID.flatMap({ store.deck($0) }) {
+                // A card left blank is deleted on the way out, but stays in view until the screen has gone.
+                workspace(store.card(id) ?? Card(id: id, question: "", answer: "", dueOn: .now), deck, in: window.size)
             }
         }
         .ignoresSafeArea()
@@ -84,16 +88,20 @@ struct StudyView: View {
         }
         .focusedSceneValue(\.studyActions, isChoosingPainting ? nil : actions)
         .onDisappear {
-            finishEditing()
+            putAway()
             logStudyTime()
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
-            finishEditing()
+            putAway()
         }
         .background { shortcuts }
         .onChange(of: session.activeID) { _, id in
-            finishEditing()
-            if let id { stagedID = id }
+            // A card that was just added is already being edited.
+            if draft?.id != id { finishEditing() }
+            guard let id, id != stagedID else { return }
+            let last = stagedID
+            stagedID = id
+            deleteIfBlank(last)
         }
         .onChange(of: activeProgress) { _, value in
             withAnimation(Motion.dissolve) { progress = value }
@@ -268,7 +276,13 @@ struct StudyView: View {
                         removal: .opacity.animation(Motion.state)
                     ))
             } else {
-                StudyQueuePanel(session: session, palette: palette, exit: exit)
+                StudyQueuePanel(
+                    session: session,
+                    palette: palette,
+                    exit: leave,
+                    // A review draws on every deck, so there is no one deck to add to.
+                    addCard: session.deckID == nil ? nil : { addCard() }
+                )
                     .frame(width: Self.panelWidth)
                     .transition(.offset(x: -Self.panelWidth))
                 if isInspectorShown {
@@ -323,7 +337,7 @@ struct StudyView: View {
     /// The buttons in the stage's top corners.
     private func stageControls(_ palette: StudyPalette) -> some View {
         HStack {
-            Button(action: exit) {
+            Button(action: leave) {
                 Image(systemName: "chevron.left")
                     .font(.system(size: 13, weight: .semibold))
                     .glassCircle(TitleBar.controlHeight, tint: palette.control, hoverLight: palette.hoverLight)
@@ -477,6 +491,48 @@ struct StudyView: View {
         store.saveText(of: draft)
     }
 
+    /// Adds a blank card to the deck and opens it to be written. Returns `nil` if the card showing is still
+    /// blank, which is opened instead.
+    private func addCard() -> Card.ID? {
+        guard let deckID = session.deckID else { return nil }
+        finishEditing()
+        if let id = session.activeID, let card = store.card(id), card.isBlank {
+            session.isFlipped = false
+            draft = card
+            return nil
+        }
+        guard let id = store.addBlankCard(toDeck: deckID) else { return nil }
+        withAnimation(Motion.flip(reduced: reduceMotion)) { session.add(id) }
+        newCardID = id
+        draft = store.card(id)
+        return id
+    }
+
+    /// Goes on editing a new card when it's turned to a side with nothing on it.
+    private func continueNewCard() {
+        guard let id = newCardID, id == session.activeID, draft == nil, let card = store.card(id),
+              (session.isFlipped ? card.answer : card.question).isEmpty else { return }
+        draft = card
+    }
+
+    /// A new card that was never written on isn't kept.
+    private func deleteIfBlank(_ id: Card.ID?) {
+        guard let id, let card = store.card(id), card.isBlank else { return }
+        withAnimation(Motion.queue) { session.remove(id) }
+        store.deleteCard(id)
+    }
+
+    private func putAway() {
+        finishEditing()
+        deleteIfBlank(stagedID)
+    }
+
+    /// Saves before the home screen shows, as it has the deck on it.
+    private func leave() {
+        putAway()
+        exit()
+    }
+
     private func setFocused(_ isFocused: Bool) {
         if isFocused { wantsInspector = false }
         rearrange {
@@ -512,7 +568,11 @@ struct StudyView: View {
 
     private func setFlipped(_ isFlipped: Bool) {
         finishEditing()
-        withAnimation(Motion.flip(reduced: reduceMotion)) { session.isFlipped = isFlipped }
+        withAnimation(Motion.flip(reduced: reduceMotion), completionCriteria: .logicallyComplete) {
+            session.isFlipped = isFlipped
+        } completion: {
+            continueNewCard()
+        }
     }
 
     private func rate(_ rating: Rating) {

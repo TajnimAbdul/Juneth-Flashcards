@@ -24,7 +24,9 @@ enum Rating: Int, CaseIterable, Identifiable {
 final class StudySession: Identifiable {
     enum Outcome { case requeued, reviewed }
 
-    private let allCards: [Card.ID]
+    /// The deck being studied. `nil` for a review, which draws on every deck.
+    let deckID: Deck.ID?
+    private var allCards: [Card.ID]
     private(set) var queue: [Card.ID]
     private(set) var reviewed: [Card.ID] = []
     private(set) var activeID: Card.ID?
@@ -35,7 +37,8 @@ final class StudySession: Identifiable {
     private var hardCounts: [Card.ID: Int] = [:]
 
     /// Starts at `first` when given, keeping the rest in order behind it.
-    init(cards: [Card.ID], startingAt first: Card.ID? = nil) {
+    init(cards: [Card.ID], startingAt first: Card.ID? = nil, deckID: Deck.ID? = nil) {
+        self.deckID = deckID
         allCards = cards
         if let first, let index = cards.firstIndex(of: first) {
             queue = Array(cards[index...] + cards[..<index])
@@ -50,6 +53,21 @@ final class StudySession: Identifiable {
     func select(_ id: Card.ID) {
         activeID = id
         isFlipped = false
+    }
+
+    /// Puts a card at the end of the queue and brings it up.
+    func add(_ id: Card.ID) {
+        allCards.append(id)
+        queue.append(id)
+        select(id)
+    }
+
+    /// Takes a card out of the lists. If it's the one on the stage, it stays there until another comes up.
+    func remove(_ id: Card.ID) {
+        allCards.removeAll { $0 == id }
+        queue.removeAll { $0 == id }
+        reviewed.removeAll { $0 == id }
+        hardCounts[id] = nil
     }
 
     /// Again sends the card to the back of the queue. Hard does too, unless it is the

@@ -87,6 +87,16 @@ struct LibraryStoreTests {
         #expect(makeStore(fileURL: url).library == store.library)
     }
 
+    @Test func blankCardLeftByACrashIsGoneNextTime() {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "library.json")
+        let store = makeStore(fileURL: url)
+        let deck = store.decks[0]
+        #expect(store.addBlankCard(toDeck: deck.id) != nil)
+        #expect(makeStore(fileURL: url).deck(deck.id)?.cards == deck.cards)
+    }
+
     @Test func savingTextKeepsTheRestOfTheCard() throws {
         let store = makeStore()
         let card = store.decks[0].cards[0]
@@ -169,5 +179,24 @@ struct LibraryStoreTests {
         #expect(makeStore(fileURL: url).decks.count == 5)
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         #expect(files.contains { $0.contains("unreadable") })
+    }
+
+    @Test func blankCardIsAddedToItsDeckAndCanBeWrittenOrDeleted() throws {
+        let store = makeStore()
+        let deck = store.decks[1]
+        let id = try #require(store.addBlankCard(toDeck: deck.id))
+        #expect(store.deck(deck.id)?.cards.last?.id == id)
+        #expect(store.dueCards.contains { $0.id == id })
+        var draft = try #require(store.card(id))
+        #expect(draft.isBlank)
+        #expect(draft.title == "New card")
+
+        draft.answer = "Only an answer"
+        store.saveText(of: draft)
+        #expect(store.card(id)?.isBlank == false)
+
+        store.deleteCard(id)
+        #expect(store.deck(deck.id)?.cards == deck.cards)
+        #expect(store.addBlankCard(toDeck: UUID()) == nil)
     }
 }

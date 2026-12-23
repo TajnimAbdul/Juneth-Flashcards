@@ -58,6 +58,7 @@ enum Motion {
     static let dissolve = Animation.timingCurve(0.215, 0.61, 0.355, 1, duration: 0.65)
 
     static func flip(reduced: Bool) -> Animation { settle(reduced ? 0.18 : 0.62) }
+    static func rise(reduced: Bool) -> Animation { reduced ? settle(0.18) : .spring(duration: 0.7, bounce: 0.18) }
     static func reveal(reduced: Bool) -> Animation { settle(reduced ? 0.18 : 0.68) }
     static func throwDuration(reduced: Bool) -> Double { reduced ? 0.18 : 0.75 }
 }
