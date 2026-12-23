@@ -118,6 +118,8 @@ struct FolderTile: View {
     var body: some View {
         Button(action: open) {
             frontCard
+                // Moves as one piece. Without this, the ribbon's text runs ahead of the ribbon mid-hover.
+                .geometryGroup()
                 .compositingGroup()
                 .shadow(
                     color: .ambientShadow.opacity(isHovered ? 0.20 : 0.10),
