@@ -43,6 +43,8 @@ struct Flashcard: View {
         }
         .contentTransition(.identity)
         .padding(Spacing.card)
+        // A taller card's text keeps its height while it fades, so it would hang out of a card that's shrinking.
+        .clipShape(.rect(cornerRadius: Radius.card))
         .background(palette.background, in: .rect(cornerRadius: Radius.card))
         .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(palette.border))
         .floatingShadow(dark: colorScheme == .dark)
