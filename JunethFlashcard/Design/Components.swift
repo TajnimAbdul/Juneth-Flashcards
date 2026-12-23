@@ -91,6 +91,39 @@ private struct HoverLight<S: Shape>: ViewModifier {
     }
 }
 
+/// A button's label that opens up under the pointer to show its keyboard shortcut, if it has one.
+struct ShortcutLabel<Content: View>: View {
+    let shortcut: String?
+    let color: Color
+    /// Includes the space around it, as the shortcut goes inside the trailing part.
+    @ViewBuilder let content: Content
+
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            content
+            if isHovered, let shortcut {
+                Text(shortcut)
+                    .textStyle(.mono.face(.system))
+                    .foregroundStyle(color)
+                    .fixedSize()
+                    .padding(.leading, -Spacing.sm)
+                    .padding(.trailing, Spacing.md)
+                    .accessibilityHidden(true)
+                    // Comes in once there's room, and leaves before the room does.
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.08)),
+                        removal: .opacity.animation(Motion.state)
+                    ))
+            }
+        }
+        .contentShape(.rect)
+        // Animates whatever is around the label too, which has to move over.
+        .onHover { hovering in withAnimation(Motion.hover) { isHovered = hovering } }
+    }
+}
+
 /// The app's name in a top bar, as the label of a button that leads home.
 struct AppTitle: View {
     var hoverLight = Color.hoverLight

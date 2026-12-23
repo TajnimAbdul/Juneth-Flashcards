@@ -123,6 +123,14 @@ final class LibraryStore {
 
     // MARK: Editing
 
+    /// Saves the text of an edited copy of a card. Everything else about the card stays as it is.
+    func saveText(of draft: Card) {
+        updateCards { card in
+            if card.id == draft.id { card.takeText(from: draft) }
+        }
+        save()
+    }
+
     func setStyle(_ style: CardStyle, forDeck id: Deck.ID) {
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
         library.decks[index].style = style

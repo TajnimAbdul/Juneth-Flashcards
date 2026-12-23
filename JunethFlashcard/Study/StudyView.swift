@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The study workspace: queue on the left, card on the stage, inspector on request.
@@ -18,6 +19,10 @@ struct StudyView: View {
     /// The inspector's button, in global coordinates.
     @State private var inspectorButton = CGRect.zero
     @State private var isChoosingPainting = false
+    /// The copy of the card being typed into. `nil` when not editing.
+    @State private var draft: Card?
+    /// The edit button, in global coordinates.
+    @State private var editButton = CGRect.zero
     @State private var isFocused = false
     @State private var isPointerNearTop = false
     /// True while the panels slide in or out.
@@ -77,8 +82,17 @@ struct StudyView: View {
             clock = .now
             progress = activeProgress
         }
-        .onDisappear(perform: logStudyTime)
+        .focusedSceneValue(\.studyActions, isChoosingPainting ? nil : actions)
+        .onDisappear {
+            finishEditing()
+            logStudyTime()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
+            finishEditing()
+        }
+        .background { shortcuts }
         .onChange(of: session.activeID) { _, id in
+            finishEditing()
             if let id { stagedID = id }
         }
         .onChange(of: activeProgress) { _, value in
@@ -88,6 +102,32 @@ struct StudyView: View {
 
     private var activeProgress: Double {
         (session.activeID ?? stagedID).flatMap(store.card)?.mastery.progress ?? 0
+    }
+
+    private var actions: StudyActions {
+        StudyActions(isFocused: isFocused, toggleFocus: { setFocused(!isFocused) })
+    }
+
+    /// Kept apart from the buttons they're shown on, which focus mode takes away. They can't be left to the menu
+    /// bar either, as its items stay as they were on the home screen until a menu is opened.
+    private var shortcuts: some View {
+        Group {
+            Button("Edit card", action: toggleEditing)
+                .keyboardShortcut("e")
+                .disabled(session.isComplete)
+            Button("Finish editing", action: finishEditing)
+                .keyboardShortcut(draft == nil ? nil : .cancelAction)
+            Button("Focus mode") { setFocused(!isFocused) }
+                .keyboardShortcut(".")
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
+
+    /// The copy being edited, for the card it belongs to. A card arriving in its place starts out plain.
+    private func edits(to card: Card) -> Binding<Card>? {
+        guard draft?.id == card.id else { return nil }
+        return Binding { draft ?? card } set: { if draft != nil { draft = $0 } }
     }
 
     /// Drawn back to front: the painting, the cards, the frosted glass, then the controls.
@@ -143,12 +183,20 @@ struct StudyView: View {
                     card: card,
                     deck: deck,
                     isFlipped: session.isFlipped,
+                    draft: edits(to: card),
+                    finishEditing: finishEditing,
                     showQuestion: { setFlipped(false) }
                 )
+                .background {
+                    if draft != nil {
+                        Color.clear.onClickOutside(ignoring: isFocused ? [] : [editButton], perform: finishEditing)
+                    }
+                }
                 .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
                 .offset(drag)
-                .gesture(moveCard(in: stage.size))
-                .pointerStyle(isDragging ? .grabActive : .grabIdle)
+                // While editing, a drag selects text.
+                .gesture(moveCard(in: stage.size), isEnabled: draft == nil)
+                .pointerStyle(draft != nil ? nil : isDragging ? .grabActive : .grabIdle)
                 .revealOnAppear(session.turn > 0)
                 .id(session.turn)
                 .transition(.identity)
@@ -291,17 +339,24 @@ struct StudyView: View {
         .foregroundStyle(palette.text)
     }
 
-    /// Focus mode and the inspector, side by side in one capsule.
+    /// Focus mode, editing and the inspector, side by side in one capsule.
     private func viewControls(_ palette: StudyPalette) -> some View {
         HStack(spacing: 0) {
-            Button {
-                wantsInspector = false
-                rearrange { isFocused = true; isInspectorShown = false }
-            } label: {
-                viewControlIcon("viewfinder", palette)
+            Button { setFocused(true) } label: {
+                viewControlIcon("viewfinder", shortcut: "⌘.", palette)
             }
             .help("Enter focus mode")
             .accessibilityLabel("Enter focus mode")
+
+            Button(action: toggleEditing) {
+                viewControlIcon("pencil", shortcut: draft == nil ? "⌘E" : "esc", palette, isSelected: draft != nil)
+            }
+            .disabled(session.isComplete)
+            .opacity(session.isComplete ? 0.4 : 1)
+            .accessibilityAddTraits(draft != nil ? .isSelected : [])
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editButton = $0 }
+            .help(draft != nil ? "Finish editing" : "Edit card")
+            .accessibilityLabel(draft != nil ? "Finish editing" : "Edit card")
 
             Button { showInspector(!isInspectorShown) } label: {
                 viewControlIcon("slider.horizontal.3", palette, isSelected: isInspectorShown)
@@ -314,28 +369,38 @@ struct StudyView: View {
         .glassEffect(.regular.tint(palette.control).interactive(), in: .capsule)
     }
 
-    private func viewControlIcon(_ symbol: String, _ palette: StudyPalette, isSelected: Bool = false) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 14, weight: .medium))
-            .frame(width: 46, height: TitleBar.controlHeight)
-            .lightsUp(in: .capsule, palette.hoverLight, inset: 3)
-            .background {
-                if isSelected { Capsule().fill(palette.controlSelected).padding(3) }
-            }
-            .contentShape(.rect)
+    private func viewControlIcon(
+        _ symbol: String,
+        shortcut: String? = nil,
+        _ palette: StudyPalette,
+        isSelected: Bool = false
+    ) -> some View {
+        ShortcutLabel(shortcut: shortcut, color: palette.muted) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 46, height: TitleBar.controlHeight)
+        }
+        .lightsUp(in: .capsule, palette.hoverLight, inset: 3)
+        .background {
+            if isSelected { Capsule().fill(palette.controlSelected).padding(3) }
+        }
+        .contentShape(.rect)
     }
 
     private func exitFocusButton(_ palette: StudyPalette) -> some View {
-        Button { rearrange { isFocused = false } } label: {
-            Label("Exit focus", systemImage: "arrow.down.right.and.arrow.up.left")
-                .textStyle(.labelSmall)
-                .foregroundStyle(palette.text)
-                .padding(.horizontal, Spacing.md)
-                .frame(height: 30)
-                .glassCapsule(tint: palette.control, hoverLight: palette.hoverLight)
+        Button { setFocused(false) } label: {
+            ShortcutLabel(shortcut: "⌘.", color: palette.muted) {
+                Label("Exit focus", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .textStyle(.labelSmall)
+                    .foregroundStyle(palette.text)
+                    .padding(.horizontal, Spacing.md)
+                    .frame(height: 30)
+            }
+            .glassCapsule(tint: palette.control, hoverLight: palette.hoverLight)
         }
         .buttonStyle(.plain)
-        .keyboardShortcut(.cancelAction)
+        // While editing, Escape ends that first.
+        .keyboardShortcut(draft == nil ? .cancelAction : nil)
     }
 
     private func credit(_ artwork: Artwork, _ palette: StudyPalette) -> some View {
@@ -374,6 +439,7 @@ struct StudyView: View {
             // Space turns the card over in either direction.
             Button("Flip card") { setFlipped(!session.isFlipped) }
                 .keyboardShortcut(.space, modifiers: [])
+                .disabled(draft != nil)
                 .opacity(0)
                 .accessibilityHidden(true)
         }
@@ -399,6 +465,25 @@ struct StudyView: View {
     }
 
     // MARK: Actions
+
+    private func toggleEditing() {
+        if draft != nil { return finishEditing() }
+        draft = session.activeID.flatMap(store.card)
+    }
+
+    private func finishEditing() {
+        guard let draft else { return }
+        self.draft = nil
+        store.saveText(of: draft)
+    }
+
+    private func setFocused(_ isFocused: Bool) {
+        if isFocused { wantsInspector = false }
+        rearrange {
+            self.isFocused = isFocused
+            if isFocused { isInspectorShown = false }
+        }
+    }
 
     /// Slides the panels to a new layout. Ignored until the last slide has finished: reversing one midway
     /// adds a second set of panels while the first is still leaving.
@@ -426,10 +511,12 @@ struct StudyView: View {
     }
 
     private func setFlipped(_ isFlipped: Bool) {
+        finishEditing()
         withAnimation(Motion.flip(reduced: reduceMotion)) { session.isFlipped = isFlipped }
     }
 
     private func rate(_ rating: Rating) {
+        finishEditing()
         guard let id = session.activeID, let card = store.card(id), let deck = store.deck(containing: id) else { return }
         let offset = drag
         let outcome = withAnimation(Motion.queue) { session.rate(rating) }

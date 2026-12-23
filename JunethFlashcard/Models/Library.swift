@@ -25,6 +25,21 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     var reviewedOn: Date?
 
     var title: String { name ?? question }
+
+    /// Takes the text of an edited copy. A card always keeps a question, and loses any extra left blank.
+    mutating func takeText(from draft: Card) {
+        func tidy(_ text: String?) -> String? {
+            let tidied = text?.trimmingCharacters(in: .whitespacesAndNewlines)
+            return tidied?.isEmpty == false ? tidied : nil
+        }
+        question = tidy(draft.question) ?? question
+        // The first line of code may be indented.
+        code = tidy(draft.code) == nil ? nil : draft.code?.trimmingCharacters(in: .newlines)
+        hint = tidy(draft.hint)
+        answer = tidy(draft.answer) ?? ""
+        detail = tidy(draft.detail)
+        note = tidy(draft.note)
+    }
 }
 
 nonisolated struct Deck: Codable, Identifiable, Hashable, Sendable {

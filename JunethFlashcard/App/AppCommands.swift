@@ -6,15 +6,23 @@ struct HomeActions {
     let createDeck: () -> Void
 }
 
-extension FocusedValues {
-    @Entry var homeActions: HomeActions?
+/// What the study screen lets the menu bar do. Missing on the home screen.
+struct StudyActions {
+    let isFocused: Bool
+    let toggleFocus: () -> Void
 }
 
-/// Menu bar versions of the home screen's + and settings menus.
+extension FocusedValues {
+    @Entry var homeActions: HomeActions?
+    @Entry var studyActions: StudyActions?
+}
+
+/// Menu bar versions of the home screen's + and settings menus, and of the study screen's focus button.
 struct AppCommands: Commands {
     let store: LibraryStore
 
     @FocusedValue(\.homeActions) private var home
+    @FocusedValue(\.studyActions) private var study
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
 
     var body: some Commands {
@@ -33,6 +41,9 @@ struct AppCommands: Commands {
             }
         }
         CommandGroup(before: .toolbar) {
+            Button(study?.isFocused == true ? "Exit Focus Mode" : "Enter Focus Mode") { study?.toggleFocus() }
+                .keyboardShortcut(".")
+                .disabled(study == nil)
             Picker("Appearance", selection: $appearance) {
                 Text("System").tag(Appearance.system)
                 Text("Light").tag(Appearance.light)

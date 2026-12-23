@@ -87,6 +87,37 @@ struct LibraryStoreTests {
         #expect(makeStore(fileURL: url).library == store.library)
     }
 
+    @Test func savingTextKeepsTheRestOfTheCard() throws {
+        let store = makeStore()
+        let card = store.decks[0].cards[0]
+        let others = store.decks[1].cards
+        var draft = card
+        draft.question = "  What is a hash table?\n"
+        draft.code = "\n    return 1\n"
+        draft.hint = " \n"
+        draft.answer = ""
+        store.recordReview(of: card.id, masteryChange: 1, isDoneForToday: true)
+        store.saveText(of: draft)
+
+        let saved = try #require(store.card(card.id))
+        #expect(saved.question == "What is a hash table?")
+        #expect(saved.code == "    return 1")
+        #expect(saved.hint == nil)
+        #expect(saved.answer.isEmpty)
+        #expect(saved.note == card.note)
+        #expect(saved.mastery.day == 3)
+        #expect(store.decks[1].cards == others)
+    }
+
+    @Test func aCardKeepsItsQuestionWhenLeftBlank() {
+        let store = makeStore()
+        let card = store.decks[0].cards[0]
+        var draft = card
+        draft.question = " \n "
+        store.saveText(of: draft)
+        #expect(store.card(card.id) == card)
+    }
+
     @Test func stylingADeckLeavesTheOthersAlone() {
         let store = makeStore()
         store.setStyle(CardStyle(typeface: .mono), forDeck: store.decks[0].id)

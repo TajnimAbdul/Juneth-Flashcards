@@ -70,6 +70,12 @@ struct TextStyle: Hashable {
     }
 
     var nsFont: NSFont { FontLibrary.font(for: self) }
+
+    /// What the line height adds to the font's own.
+    var extraLeading: CGFloat {
+        let font = nsFont
+        return max(0, lineHeight - (font.ascender - font.descender + font.leading))
+    }
 }
 
 /// Finds fonts for text styles. Any font file in the app bundle is registered at launch,
@@ -108,11 +114,9 @@ enum FontLibrary {
 extension View {
     /// Applies a type token, spreading its extra line height evenly above and below each line.
     func textStyle(_ style: TextStyle) -> some View {
-        let font = style.nsFont
-        let natural = font.ascender - font.descender + font.leading
-        let extra = max(0, style.lineHeight - natural)
+        let extra = style.extraLeading
         return self
-            .font(Font(font))
+            .font(Font(style.nsFont))
             .tracking(style.tracking)
             .lineSpacing(extra)
             .padding(.vertical, extra / 2)
