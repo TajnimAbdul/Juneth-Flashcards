@@ -5,14 +5,23 @@ struct InspectorPanel: View {
     let card: Card
     let deck: Deck
     let palette: StudyPalette
-    /// True while the panel fades out.
-    let isFading: Bool
+    /// How far down from the panel's top the colour picker can reach.
+    let pickerRoom: CGFloat
+    /// The button that shows and hides the panel, in global coordinates.
+    let toggle: CGRect
     let choosePainting: () -> Void
+    let close: () -> Void
 
     @Environment(LibraryStore.self) private var store
 
+    /// The colour being picked.
+    @State private var picking: StyleColor?
+    // All in global coordinates.
+    @State private var frame = CGRect.zero
+    @State private var swatches: [StyleColor: CGRect] = [:]
+    @State private var picker = CGRect.zero
+
     static let width: CGFloat = 280
-    fileprivate static let hexWidth: CGFloat = 80
     private static let swatchSize = CGSize(width: 44, height: 28)
 
     var body: some View {
@@ -28,6 +37,38 @@ struct InspectorPanel: View {
         .gesture(DragGesture(minimumDistance: 0))
         .glassEffect(.regular.tint(palette.sheet), in: shape)
         .environment(\.colorScheme, palette.sheetScheme)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .overlay(alignment: .topLeading) { colorPicker }
+        .onClickOutside(ignoring: picking == nil ? [toggle] : [toggle, picker], perform: close)
+    }
+
+    /// Floats beside the swatch it belongs to, over the edge of the panel.
+    @ViewBuilder
+    private var colorPicker: some View {
+        if let picking, let swatch = swatches[picking] {
+            ColorPickerPanel(target: picking, card: card.id, choice: choice(picking), palette: palette) { pick(nil) }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { picker = $0 }
+                // The swatches open, switch and close it themselves.
+                .onClickOutside(ignoring: Array(swatches.values)) { pick(nil) }
+                .alignmentGuide(.leading) { $0.width + Spacing.sm - (swatch.minX - frame.minX) }
+                .alignmentGuide(.top) { -max(0, min(swatch.minY - frame.minY, pickerRoom - $0.height)) }
+                // The guides only count inside a frame as large as the panel. The overlay alone would ignore them.
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .id(picking)
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
+        }
+    }
+
+    private func pick(_ color: StyleColor?) {
+        withAnimation(Motion.state) { picking = color }
+    }
+
+    private func choice(_ color: StyleColor) -> Binding<RGB?> {
+        Binding { deck.style[keyPath: color.keyPath] } set: { newValue in
+            var style = deck.style
+            style[keyPath: color.keyPath] = newValue
+            store.setStyle(style, forDeck: deck.id)
+        }
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.card) }
@@ -109,7 +150,7 @@ struct InspectorPanel: View {
                         }
                         .padding(.leading, Spacing.md)
                         // Starts level with the hex fields below.
-                        .frame(width: Self.hexWidth + Spacing.xs + Self.swatchSize.width)
+                        .frame(width: HexField.width + Spacing.xs + Self.swatchSize.width)
                         .lightsUp(in: .capsule, palette.hoverLight)
                         .background(palette.fontButton(isActive: false), in: .capsule)
                     }
@@ -118,30 +159,31 @@ struct InspectorPanel: View {
                     .accessibilityLabel("Choose backdrop")
                 }
             }
-            colorRow("Flashcard", palette.card.card, \.card)
-            colorRow("Font", palette.card.font, \.font)
-            colorRow("Blank canvas", palette.card.canvas, \.canvas)
+            ForEach(StyleColor.allCases) { colorRow($0) }
         }
     }
 
-    private func colorRow(_ label: String, _ value: RGB, _ keyPath: WritableKeyPath<CardStyle, RGB?>) -> some View {
+    private func colorRow(_ target: StyleColor) -> some View {
+        let value = target.value(in: palette.card)
         let binding = Binding { value } set: { newValue in
-            // Colour wells echo the value they're given. Only a real change becomes a custom colour.
-            guard newValue.hex != value.hex else { return }
-            var style = deck.style
-            style[keyPath: keyPath] = newValue
-            store.setStyle(style, forDeck: deck.id)
+            // Fields echo the value they're given. Only a real change becomes a custom colour.
+            if newValue.hex != value.hex { choice(target).wrappedValue = newValue }
         }
-        return row(label) {
+        return row(target.label) {
             HStack(spacing: Spacing.xs) {
-                HexField(label: label, card: card.id, color: binding, palette: palette)
-                ColorSwatch(color: binding)
-                    // Half transparent, a colour well shows the black and white it draws behind its colour.
-                    .opacity(isFading ? 0 : 1)
-                    .transaction(value: isFading) { $0.animation = nil }
-                    .background(value.color(), in: .capsule)
-                    .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
-                    .accessibilityLabel("\(label) color")
+                HexField(label: target.label, card: card.id, color: binding, palette: palette)
+                Button { pick(picking == target ? nil : target) } label: {
+                    Color.clear
+                        .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
+                        .lightsUp(in: .capsule, palette.hoverLight)
+                        .background(value.color(), in: .capsule)
+                        .overlay(Capsule().strokeBorder(palette.text.opacity(picking == target ? 0.45 : 0.15)))
+                }
+                .buttonStyle(.plain)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { swatches[target] = $0 }
+                .help("Choose a color")
+                .accessibilityLabel("\(target.label) color")
+                .accessibilityValue(value.hex)
             }
         }
     }
@@ -189,85 +231,6 @@ struct InspectorPanel: View {
             Text(label).textStyle(.body).foregroundStyle(palette.text)
             Spacer()
             control()
-        }
-    }
-}
-
-/// A hex value that applies as soon as it's valid, and snaps back if left invalid.
-private struct HexField: View {
-    let label: String
-    let card: Card.ID
-    @Binding var color: RGB
-    let palette: StudyPalette
-
-    @State private var text = ""
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        TextField("\(label) hex value", text: $text)
-            .textFieldStyle(.plain)
-            .labelsHidden()
-            .font(Font(TextStyle(face: .mono, size: 11, weight: .medium, lineHeight: 14).nsFont))
-            .foregroundStyle(palette.text)
-            .multilineTextAlignment(.center)
-            .focused($isFocused)
-            .frame(width: InspectorPanel.hexWidth, height: 32)
-            .background(palette.field, in: .rect(cornerRadius: Radius.field))
-            .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(isFocused ? palette.text : palette.fieldBorder))
-            .onAppear { text = color.hex }
-            // Half-typed text doesn't carry over to a new card.
-            .onChange(of: card) { text = color.hex; isFocused = false }
-            .onChange(of: text) { _, value in
-                // Three digits could be the start of six, so wait for return.
-                if isFocused, value.filter(\.isHexDigit).count == 6, let parsed = RGB(hex: value) { color = parsed }
-            }
-            .onChange(of: color) { _, value in
-                if !isFocused { text = value.hex }
-            }
-            .onChange(of: isFocused) { _, focused in
-                if !focused { commit() }
-            }
-            .onSubmit(commit)
-            // Closing the panel counts as leaving the field.
-            .onDisappear(perform: commit)
-    }
-
-    private func commit() {
-        if let parsed = RGB(hex: text) { color = parsed }
-        text = (RGB(hex: text) ?? color).hex
-    }
-}
-
-/// The system colour well, drawn as a plain swatch.
-private struct ColorSwatch: NSViewRepresentable {
-    @Binding var color: RGB
-
-    func makeNSView(context: Context) -> NSColorWell {
-        let well = NSColorWell(style: .minimal)
-        well.supportsAlpha = false
-        well.target = context.coordinator
-        well.action = #selector(Coordinator.colorChanged)
-        return well
-    }
-
-    func updateNSView(_ well: NSColorWell, context: Context) {
-        context.coordinator.color = $color
-        if RGB(well.color)?.hex != color.hex { well.color = color.nsColor }
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSColorWell, context: Context) -> CGSize? {
-        CGSize(width: proposal.width ?? 44, height: proposal.height ?? 28)
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(color: $color) }
-
-    final class Coordinator: NSObject {
-        var color: Binding<RGB>
-
-        init(color: Binding<RGB>) { self.color = color }
-
-        @objc func colorChanged(_ well: NSColorWell) {
-            if let value = RGB(well.color) { color.wrappedValue = value }
         }
     }
 }

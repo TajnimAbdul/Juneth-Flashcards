@@ -13,7 +13,7 @@ struct CardPalette {
         isDark = scheme == .dark
         let defaults = Self.defaults(scheme)
         card = style.card ?? defaults.card
-        font = style.font ?? defaults.font
+        font = style.font ?? Self.readableFont(on: card)
         canvas = style.canvas ?? defaults.canvas
         isCustom = card != defaults.card
         hasCustomFont = font != defaults.font
@@ -23,6 +23,12 @@ struct CardPalette {
 
     static func defaults(_ scheme: ColorScheme) -> (card: RGB, font: RGB, canvas: RGB) {
         scheme == .dark ? (RGB(0x1C1C1E), RGB(0xF2F2F7), RGB(0x141416)) : (RGB(0xFFFFFF), RGB(0x191B23), RGB(0xFAF8FF))
+    }
+
+    /// The light or dark default font, whichever stands out more. A pastel card in dark mode gets dark text.
+    private static func readableFont(on card: RGB) -> RGB {
+        let light = defaults(.dark).font, dark = defaults(.light).font
+        return light.luminance - card.luminance > card.luminance - dark.luminance ? light : dark
     }
 
     var background: Color { card.color() }

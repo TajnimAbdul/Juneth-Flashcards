@@ -3,6 +3,7 @@ import Foundation
 /// A deck's colour and font choices, shared by all its cards. A `nil` colour follows the app's light or dark default.
 nonisolated struct CardStyle: Codable, Hashable, Sendable {
     var card: RGB?
+    /// `nil` is the light or dark default that reads better on the card.
     var font: RGB?
     var canvas: RGB?
     /// `nil` is the default look: serif on the study card, and the design's mix of fonts on the home screen.

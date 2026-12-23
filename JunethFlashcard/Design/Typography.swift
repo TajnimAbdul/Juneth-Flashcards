@@ -58,6 +58,7 @@ struct TextStyle: Hashable {
     static let code = TextStyle(face: .mono, size: 13, weight: .medium, lineHeight: 20)
     static let monoLarge = TextStyle(face: .mono, size: 14, weight: .medium, lineHeight: 19)
     static let mono = TextStyle(face: .mono, size: 12, weight: .medium, lineHeight: 17)
+    static let monoField = TextStyle(face: .mono, size: 11, weight: .medium, lineHeight: 14)
     static let monoTiny = TextStyle(face: .mono, size: 10, weight: .medium, lineHeight: 12)
 
     /// The same style in another typeface. `nil` keeps the style's own.

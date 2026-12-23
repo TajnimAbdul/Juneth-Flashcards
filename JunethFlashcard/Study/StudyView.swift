@@ -51,6 +51,10 @@ struct StudyView: View {
     private static let cardWidth: CGFloat = 576
     /// The gap between the edges of the stage and what floats in its top corners: the buttons and the inspector.
     private static let stageInset: CGFloat = 12
+    /// The gap between the tops of the stage's buttons and the inspector below them.
+    private static let inspectorDrop = TitleBar.controlHeight + Spacing.sm
+    /// Room at the bottom of the stage for the dock, which the colour picker stays above.
+    private static let dockHeight: CGFloat = 80
     /// Far enough up to take the buttons off the top of the window.
     private static let stageControlsRise: CGFloat = 72
     /// Room above and below the card for the dock.
@@ -220,11 +224,18 @@ struct StudyView: View {
                     .frame(width: Self.panelWidth)
                     .transition(.offset(x: -Self.panelWidth))
                 if isInspectorShown {
-                    InspectorPanel(card: card, deck: deck, palette: palette, isFading: isInspectorFading) { isChoosingPainting = true }
+                    InspectorPanel(
+                        card: card,
+                        deck: deck,
+                        palette: palette,
+                        pickerRoom: stage.height - Self.stageInset - Self.inspectorDrop - Self.dockHeight,
+                        toggle: inspectorButton,
+                        choosePainting: { isChoosingPainting = true },
+                        close: { showInspector(false) }
+                    )
                         .updatesAtOnce(with: card.id)
-                        .onClickOutside(ignoring: inspectorButton) { showInspector(false) }
                         .padding(Self.stageInset)
-                        .padding(.top, TitleBar.controlHeight + Spacing.sm)
+                        .padding(.top, Self.inspectorDrop)
                         .frame(width: stage.width, height: stage.height, alignment: .topTrailing)
                         .offset(x: stage.minX, y: stage.minY)
                         .transition(.opacity)

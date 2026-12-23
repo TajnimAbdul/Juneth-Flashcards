@@ -3,16 +3,16 @@ import SwiftUI
 
 extension View {
     /// Calls `action` when the mouse is pressed anywhere else in this view's window. The click still reaches
-    /// whatever is under it. Other windows, such as the colour picker, don't count.
+    /// whatever is under it. Other windows, such as menus, don't count.
     ///
-    /// - Parameter ignored: An area to leave out, in global coordinates.
-    func onClickOutside(ignoring ignored: CGRect, perform action: @escaping () -> Void) -> some View {
+    /// - Parameter ignored: Areas to leave out, in global coordinates.
+    func onClickOutside(ignoring ignored: [CGRect], perform action: @escaping () -> Void) -> some View {
         background(ClickOutside(ignored: ignored, action: action).accessibilityHidden(true))
     }
 }
 
 private struct ClickOutside: NSViewRepresentable {
-    let ignored: CGRect
+    let ignored: [CGRect]
     let action: () -> Void
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
@@ -25,7 +25,7 @@ private struct ClickOutside: NSViewRepresentable {
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stop() }
 
     final class MonitorView: NSView {
-        var ignored = CGRect.zero
+        var ignored: [CGRect] = []
         var action: () -> Void = {}
         private var monitor: Any?
 
@@ -49,7 +49,7 @@ private struct ClickOutside: NSViewRepresentable {
             let point = event.locationInWindow
             // SwiftUI's global space starts at the top left of the window, AppKit's at the bottom left.
             let global = CGPoint(x: point.x, y: content.frame.height - point.y)
-            guard !bounds.contains(convert(point, from: nil)), !ignored.contains(global) else { return }
+            guard !bounds.contains(convert(point, from: nil)), !ignored.contains(where: { $0.contains(global) }) else { return }
             action()
         }
     }
