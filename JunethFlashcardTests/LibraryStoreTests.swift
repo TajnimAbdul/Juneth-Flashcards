@@ -148,6 +148,24 @@ struct LibraryStoreTests {
         #expect(store.decks[1].cards == others)
     }
 
+    @Test func aCardMovedInTheQueueKeepsItsPlaceInTheDeck() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/library.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = makeStore(fileURL: url)
+        let deck = store.decks[0].id
+        for name in ["B", "C", "D"] {
+            let id = try #require(store.addBlankCard(toDeck: deck))
+            store.write([Block(.title, name)], on: .front, of: id)
+        }
+        let ids = try #require(store.deck(deck)).cards.map(\.id)
+        // The first was reviewed, and the second sent to the back.
+        store.moveCard(ids[3], asIn: [ids[3], ids[2], ids[1]])
+        #expect(store.deck(deck)?.cards.map(\.id) == [ids[0], ids[1], ids[3], ids[2]])
+        store.moveCard(ids[0], asIn: [ids[3], ids[0], ids[2]])
+        #expect(store.deck(deck)?.cards.map(\.id) == [ids[1], ids[3], ids[0], ids[2]])
+        #expect(makeStore(fileURL: url).deck(deck)?.cards.map(\.id) == [ids[1], ids[3], ids[0], ids[2]])
+    }
+
     @Test func aSeparatorAtTheEndIsKept() throws {
         let store = makeStore()
         let card = store.decks[0].cards[0]

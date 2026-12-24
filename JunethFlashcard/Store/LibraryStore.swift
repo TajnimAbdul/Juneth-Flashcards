@@ -242,6 +242,18 @@ final class LibraryStore {
         return card.id
     }
 
+    /// Moves a card within its deck, to where it was put in the study queue. The queue can be missing cards that
+    /// were reviewed, and rating changes its order, so only this card is moved.
+    func moveCard(_ id: Card.ID, asIn queue: [Card.ID]) {
+        guard let index = library.decks.firstIndex(where: { $0.cards.contains { $0.id == id } }) else { return }
+        let cards = library.decks[index].cards
+        let order = cards.map(\.id).moving(id, asIn: queue)
+        guard order != cards.map(\.id) else { return }
+        let byID = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        library.decks[index].cards = order.compactMap { byID[$0] }
+        save()
+    }
+
     func deleteCard(_ id: Card.ID) {
         for deck in library.decks.indices { library.decks[deck].cards.removeAll { $0.id == id } }
         save()

@@ -81,6 +81,40 @@ struct StudySessionTests {
         #expect(session.queue == [ids[0], ids[2]])
     }
 
+    @Test func arrangingTheQueueDecidesWhatComesNext() {
+        let session = StudySession(cards: ids)
+        session.arrange([ids[2], ids[0], ids[1]], moving: ids[2])
+        #expect(session.queue == [ids[2], ids[0], ids[1]])
+        #expect(session.activeID == ids[0])
+        session.rate(.good)
+        #expect(session.activeID == ids[2])
+        // An order for some other queue is ignored.
+        session.arrange(ids, moving: ids[0])
+        #expect(session.queue == [ids[2], ids[1]])
+        session.restart()
+        #expect(session.queue == [ids[2], ids[0], ids[1]])
+    }
+
+    @Test func aRestartUndoesWhatRatingDidToTheOrderButNotAMove() {
+        let session = StudySession(cards: ids)
+        session.rate(.again)
+        #expect(session.queue == [ids[1], ids[2], ids[0]])
+        session.arrange([ids[2], ids[1], ids[0]], moving: ids[2])
+        session.restart()
+        #expect(session.queue == [ids[0], ids[2], ids[1]])
+    }
+
+    @Test func aHeldCardGoesToTheNearestPlace() {
+        // Three rows of 78 with 8 between them.
+        let slots = QueueSlots(frame: CGRect(x: 20, y: 100, width: 248, height: 250), count: 3)
+        #expect(slots.frame(at: 1) == CGRect(x: 20, y: 186, width: 248, height: 78))
+        #expect(slots.move(ids[0], toTop: 140, in: ids) == ids)
+        #expect(slots.move(ids[0], toTop: 150, in: ids) == [ids[1], ids[0], ids[2]])
+        #expect(slots.move(ids[0], toTop: 900, in: ids) == [ids[1], ids[2], ids[0]])
+        #expect(slots.move(ids[2], toTop: -50, in: ids) == [ids[2], ids[0], ids[1]])
+        #expect(slots.move(UUID(), toTop: 150, in: ids) == ids)
+    }
+
     @Test func deletingTheCardOnTheStageBringsUpTheNextOne() {
         let session = StudySession(cards: ids)
         session.select(ids[1])

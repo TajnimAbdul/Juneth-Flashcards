@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The app's title over the cards still to study, then the cards already reviewed. When studying a deck,
 /// a clear glass card at the bottom adds to it, and turns into a red trash while a card is dragged, whether
-/// from the stage or from the queue.
+/// from the stage or from the queue. Cards in the queue can also be dragged into another order.
 struct StudyQueuePanel: View {
     let session: StudySession
     let palette: StudyPalette
@@ -43,6 +43,8 @@ struct StudyQueuePanel: View {
         var offset: CGFloat = 0
         /// Where the queue goes out of sight, in the panel's coordinates.
         var bottom: CGFloat = 0
+        /// The furthest the queue can be scrolled.
+        var limit: CGFloat = 0
     }
 
     private static let space = NamedCoordinateSpace.named("queue panel")
@@ -50,11 +52,15 @@ struct StudyQueuePanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.lg) {
-                list("Study queue", session.queue)
+                list("Study queue", arrangedQueue) { frame in
+                    rows.queue = frame
+                    // The queue has scrolled under a pointer that may be holding still.
+                    if let drag, drag.isInHand { hold(at: drag.pointer) }
+                }
 
                 if !session.reviewed.isEmpty {
                     Rectangle().fill(palette.divider).frame(height: 1)
-                    list("Reviewed", session.reviewed)
+                    list("Reviewed", session.reviewed) { _ in }
                 }
             }
             .padding(.horizontal, Spacing.panel)
@@ -66,7 +72,8 @@ struct StudyQueuePanel: View {
         .onScrollGeometryChange(for: Viewport.self) {
             Viewport(
                 offset: $0.contentOffset.y + $0.contentInsets.top,
-                bottom: $0.containerSize.height + $0.contentInsets.top
+                bottom: $0.containerSize.height + $0.contentInsets.top,
+                limit: max(0, $0.contentSize.height - $0.containerSize.height)
             )
         } action: { viewport = $1 }
         // Frame by frame, as SwiftUI's own scroll animation stops short in a queue that has just grown.
@@ -103,7 +110,14 @@ struct StudyQueuePanel: View {
             if let addCard { adding(addCard) }
         }
         .overlay { draggedRow }
-        .onChange(of: isHeld) { if !isHeld { putBack() } }
+        // Cut short. A drag that ended has already been dropped.
+        .onChange(of: isHeld) { if !isHeld { drop(isCancelled: true) } }
+        .task(id: scrollSpeed != 0) {
+            while scrollSpeed != 0, !Task.isCancelled {
+                scroll.scrollTo(y: min(viewport.limit, max(0, viewport.offset + scrollSpeed)))
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
         .coordinateSpace(Self.space)
     }
 
@@ -182,23 +196,45 @@ struct StudyQueuePanel: View {
         }
     }
 
+    /// In the order it would have if the card being dragged were dropped now.
+    private var arrangedQueue: [Card.ID] {
+        guard let drag, drag.isInHand else { return session.queue }
+        return drag.order
+    }
+
+    private var slots: QueueSlots { QueueSlots(frame: rows.queue, count: session.queue.count) }
+
+    private func isTrash(at point: CGPoint) -> Bool { addCard != nil && trashFrame.contains(point) }
+
     private func move(_ id: Card.ID) -> some Gesture {
         DragGesture(minimumDistance: 6, coordinateSpace: .global)
             .updating($isHeld) { _, isHeld, _ in isHeld = true }
             .onChanged { value in
                 if drag?.isInHand != true { pickUp(id, at: value.startLocation) }
-                guard let grip = drag?.grip, drag?.isInHand == true else { return }
-                drag?.corner = CGPoint(x: value.location.x - grip.width, y: value.location.y - grip.height)
-                let phase = trashFrame.contains(value.location) ? RowDrag.Phase.overTrash : .held
-                guard phase != drag?.phase else { return }
-                withAnimation(Motion.hover) {
-                    drag?.phase = phase
-                    drag?.scale = phase == .overTrash ? 0.5 : 1.03
-                }
+                hold(at: value.location)
             }
             .onEnded { value in
-                if trashFrame.contains(value.location) { bin() } else { putBack() }
+                hold(at: value.location)
+                if isTrash(at: value.location) { bin() } else { drop() }
             }
+    }
+
+    private func hold(at point: CGPoint) {
+        guard var drag, drag.isInHand else { return }
+        drag.pointer = point
+        drag.corner = CGPoint(x: point.x - drag.grip.width, y: point.y - drag.grip.height)
+        self.drag = drag
+
+        let phase = isTrash(at: point) ? RowDrag.Phase.overTrash : .held
+        // Away from the queue, the others go back to where they were.
+        let isInQueue = phase == .held && slots.isBeside(point)
+        let order = isInQueue ? slots.move(drag.card.id, toTop: drag.corner.y, in: session.queue) : session.queue
+        guard phase != drag.phase || order != drag.order else { return }
+        withAnimation(Motion.queue) {
+            self.drag?.phase = phase
+            self.drag?.order = order
+            self.drag?.scale = phase == .overTrash ? 0.5 : 1.03
+        }
     }
 
     private func pickUp(_ id: Card.ID, at point: CGPoint) {
@@ -208,7 +244,9 @@ struct StudyQueuePanel: View {
             deckTitle: store.deck(containing: id)?.title ?? "",
             size: frame.size,
             grip: CGSize(width: point.x - frame.minX, height: point.y - frame.minY),
-            corner: frame.origin
+            pointer: point,
+            corner: frame.origin,
+            order: session.queue
         )
         withAnimation(Motion.hover) { drag?.scale = 1.03 }
     }
@@ -227,13 +265,21 @@ struct StudyQueuePanel: View {
         delete(drag.card.id)
     }
 
-    private func putBack() {
+    /// Settles the card in its new place, or back where it was.
+    private func drop(isCancelled: Bool = false) {
         guard let drag, drag.isInHand else { return }
+        let order = isCancelled ? session.queue : drag.order
         withAnimation(Motion.queue) {
+            if order != session.queue {
+                session.arrange(order, moving: drag.card.id)
+                // A review draws on every deck, so its order is only for now.
+                if session.deckID != nil { store.moveCard(drag.card.id, asIn: order) }
+            }
             self.drag?.phase = .returning
             self.drag?.scale = 1
-            // The queue may have been scrolled in the meantime.
-            if let place = rows.frames[drag.card.id] { self.drag?.corner = place.origin }
+            // A reviewed card isn't in the queue. The list may have been scrolled in the meantime.
+            let place = order.firstIndex(of: drag.card.id).map(slots.frame) ?? rows.frames[drag.card.id]
+            if let place { self.drag?.corner = place.origin }
         } completion: {
             finish(drag)
         }
@@ -242,6 +288,18 @@ struct StudyQueuePanel: View {
     /// Another card may have been picked up since.
     private func finish(_ drag: RowDrag) {
         if self.drag?.id == drag.id { withAnimation(Motion.state) { self.drag = nil } }
+    }
+
+    /// How far to scroll the queue each frame, when a card is held near the top or bottom of it.
+    private var scrollSpeed: CGFloat {
+        guard isHeld, let drag, drag.phase == .held, slots.isBeside(drag.pointer),
+              session.queue.contains(drag.card.id) else { return 0 }
+        let reach: CGFloat = 40
+        let above = TitleBar.height + reach - drag.pointer.y
+        let below = drag.pointer.y - (viewport.bottom - reach)
+        if below > 0 { return min(1, below / reach) * 10 }
+        if above > 0 { return -min(1, above / reach) * 10 }
+        return 0
     }
 
     private func add(_ addCard: () -> Card.ID?) {
@@ -259,7 +317,14 @@ struct StudyQueuePanel: View {
         scrollPath = (viewport.offset, viewport.offset + (below > 0 ? below : min(0, above)))
     }
 
-    private func list(_ title: String, _ ids: [Card.ID]) -> some View {
+    /// A reviewed card can only go in the trash, and a lone card has nowhere to move to.
+    private func canDrag(_ id: Card.ID) -> Bool {
+        guard risingID == nil else { return false }
+        return addCard != nil || (session.queue.count > 1 && session.queue.contains(id))
+    }
+
+    /// - Parameter moved: Called with where the rows are, in global coordinates.
+    private func list(_ title: String, _ ids: [Card.ID], moved: @escaping (CGRect) -> Void) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack {
                 Text(title).accessibilityAddTraits(.isHeader)
@@ -269,24 +334,26 @@ struct StudyQueuePanel: View {
             .textStyle(.label)
             .foregroundStyle(palette.text.opacity(0.8))
 
-            ForEach(ids, id: \.self) { id in
-                QueueRow(id: id, isActive: id == session.activeID, palette: palette) {
-                    withAnimation(Motion.flip(reduced: false)) { session.select(id) }
+            VStack(spacing: QueueSlots.spacing) {
+                ForEach(ids, id: \.self) { id in
+                    QueueRow(id: id, isActive: id == session.activeID, palette: palette) {
+                        withAnimation(Motion.flip(reduced: false)) { session.select(id) }
+                    }
+                    .opacity(id == risingID || id == drag?.card.id ? 0 : 1)
+                    .highPriorityGesture(move(id), isEnabled: canDrag(id))
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows.frames[id] = $0 }
+                    .onGeometryChange(for: CGRect?.self) { id == risingID ? $0.frame(in: Self.space) : nil } action: {
+                        if let frame = $0 { landing = frame }
+                    }
+                    .transition(.asymmetric(
+                        insertion: id == risingID
+                            ? .identity
+                            : .opacity.combined(with: .offset(y: -8)).combined(with: .scale(scale: 0.97)),
+                        removal: .identity
+                    ))
                 }
-                .opacity(id == risingID || id == drag?.card.id ? 0 : 1)
-                // Only where there's a trash to drop it on.
-                .highPriorityGesture(move(id), isEnabled: addCard != nil && risingID == nil)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows.frames[id] = $0 }
-                .onGeometryChange(for: CGRect?.self) { id == risingID ? $0.frame(in: Self.space) : nil } action: {
-                    if let frame = $0 { landing = frame }
-                }
-                .transition(.asymmetric(
-                    insertion: id == risingID
-                        ? .identity
-                        : .opacity.combined(with: .offset(y: -8)).combined(with: .scale(scale: 0.97)),
-                    removal: .identity
-                ))
             }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { moved($0) }
         }
     }
 }
@@ -302,7 +369,10 @@ private struct RowDrag {
     let size: CGSize
     /// From the row's corner to the pointer.
     let grip: CGSize
+    var pointer: CGPoint
     var corner: CGPoint
+    /// What the queue would be if the card were dropped now.
+    var order: [Card.ID]
     var phase = Phase.held
     var scale = 1.0
     var opacity = 1.0
@@ -312,7 +382,36 @@ private struct RowDrag {
 
 /// Where each row is, in global coordinates. Not observed, so the panel isn't redrawn as the queue scrolls.
 private final class RowFrames {
+    /// Around every row in the queue.
+    var queue = CGRect.zero
     var frames: [Card.ID: CGRect] = [:]
+}
+
+/// The places in the queue, which are all the same height.
+nonisolated struct QueueSlots {
+    static let spacing = Spacing.sm
+
+    /// Around all of them.
+    let frame: CGRect
+    let count: Int
+
+    private var pitch: CGFloat { (frame.height + Self.spacing) / CGFloat(max(1, count)) }
+
+    func frame(at index: Int) -> CGRect {
+        CGRect(x: frame.minX, y: frame.minY + CGFloat(index) * pitch, width: frame.width, height: pitch - Self.spacing)
+    }
+
+    /// Whether a point is in line with the queue, rather than off to its side.
+    func isBeside(_ point: CGPoint) -> Bool { (frame.minX - Spacing.panel...frame.maxX + Spacing.panel).contains(point.x) }
+
+    /// Moves a card to the place nearest to where its top is held. One that isn't in the queue changes nothing.
+    func move(_ id: Card.ID, toTop top: CGFloat, in queue: [Card.ID]) -> [Card.ID] {
+        guard let index = queue.firstIndex(of: id), pitch > 0 else { return queue }
+        let place = min(queue.count - 1, max(0, Int(((top - frame.minY) / pitch).rounded())))
+        var queue = queue
+        queue.insert(queue.remove(at: index), at: place)
+        return queue
+    }
 }
 
 /// Whether the add button is standing in as a trash for the card being dragged.
