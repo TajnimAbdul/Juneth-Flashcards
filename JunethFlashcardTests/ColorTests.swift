@@ -43,6 +43,13 @@ struct ColorTests {
         #expect(CardPalette(CardStyle(card: RGB(0x222222), font: RGB(0x1F4A5F)), scheme).font == RGB(0x1F4A5F))
     }
 
+    @Test func deleteIsRedUnlessTheCardIsToo() {
+        func palette(_ card: UInt32) -> StudyPalette { StudyPalette(card: CardPalette(CardStyle(card: RGB(card)), .light)) }
+        #expect(palette(0xDEE8FC).destructive != palette(0xDEE8FC).text)
+        #expect(palette(0x222222).destructive != palette(0x222222).text)
+        #expect(palette(0xC03030).destructive == palette(0xC03030).text)
+    }
+
     /// Ten, so that with Automatic and Custom they fill two rows of six.
     @Test(arguments: StyleColor.allCases)
     func presetsFillTheGrid(target: StyleColor) {

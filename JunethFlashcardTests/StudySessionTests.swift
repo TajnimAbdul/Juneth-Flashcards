@@ -81,6 +81,47 @@ struct StudySessionTests {
         #expect(session.queue == [ids[0], ids[2]])
     }
 
+    @Test func deletingTheCardOnTheStageBringsUpTheNextOne() {
+        let session = StudySession(cards: ids)
+        session.select(ids[1])
+        session.isFlipped = true
+        session.delete(ids[1])
+        #expect(session.queue == [ids[0], ids[2]])
+        #expect(session.activeID == ids[2])
+        #expect(!session.isFlipped)
+        // The last in the queue is followed by the first.
+        session.delete(ids[2])
+        #expect(session.activeID == ids[0])
+        session.delete(ids[0])
+        #expect(session.isComplete)
+        #expect(session.isEmpty)
+    }
+
+    @Test func deletingAReviewedCardGoesBackToTheQueue() {
+        let session = StudySession(cards: ids)
+        session.rate(.good)
+        session.select(ids[0])
+        session.delete(ids[0])
+        #expect(session.reviewed.isEmpty)
+        #expect(session.activeID == ids[1])
+    }
+
+    @Test func deletingTheLastCardLeftCompletesTheQueue() {
+        let session = StudySession(cards: [ids[0], ids[1]])
+        session.rate(.good)
+        session.delete(ids[1])
+        #expect(session.isComplete)
+        #expect(!session.isEmpty)
+    }
+
+    @Test func deletingAnotherCardLeavesTheStageAlone() {
+        let session = StudySession(cards: ids)
+        session.isFlipped = true
+        session.delete(ids[2])
+        #expect(session.activeID == ids[0])
+        #expect(session.isFlipped)
+    }
+
     @Test func emptyDeckWaitsForItsFirstCard() {
         let session = StudySession(cards: [], deckID: UUID())
         #expect(session.isEmpty)

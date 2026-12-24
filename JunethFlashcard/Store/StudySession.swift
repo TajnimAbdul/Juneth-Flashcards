@@ -30,7 +30,7 @@ final class StudySession: Identifiable {
     private(set) var queue: [Card.ID]
     private(set) var reviewed: [Card.ID] = []
     private(set) var activeID: Card.ID?
-    /// Changes whenever a rating brings up a new card.
+    /// Changes whenever a rating or a deletion brings up a new card.
     private(set) var turn = 0
     var isFlipped = false
 
@@ -71,6 +71,16 @@ final class StudySession: Identifiable {
         queue.removeAll { $0 == id }
         reviewed.removeAll { $0 == id }
         hardCounts[id] = nil
+    }
+
+    /// Takes a card out for good. If it's the one on the stage, the card after it in the queue comes up.
+    func delete(_ id: Card.ID) {
+        let place = queue.firstIndex(of: id) ?? 0
+        remove(id)
+        guard id == activeID else { return }
+        activeID = queue.isEmpty ? nil : queue[place % queue.count]
+        isFlipped = false
+        turn += 1
     }
 
     /// Again sends the card to the back of the queue. Hard does too, unless it is the

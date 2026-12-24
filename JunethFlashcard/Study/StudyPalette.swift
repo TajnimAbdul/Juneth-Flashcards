@@ -19,6 +19,11 @@ struct StudyPalette {
 
     var text: Color { isCustom ? card.ink : .ink }
     var muted: Color { isCustom ? card.font.mixed(with: card.card, 0.22).color() : .inkMuted }
+    /// For buttons that delete. Falls back to the text's colour on a card too close to red to read it against.
+    var destructive: Color {
+        let red = sheetScheme == .dark ? RGB(0xFF6961) : RGB(0xC62828)
+        return abs(red.luminance - card.card.luminance) > 0.25 ? red.color() : text
+    }
     var divider: Color { isCustom ? mix(0.14, 0.35) : Color.ink.opacity(0.10) }
 
     func row(isActive: Bool) -> Color {
