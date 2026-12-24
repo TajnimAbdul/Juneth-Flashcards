@@ -42,6 +42,17 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 
 **Equation block:** centred. While you edit it, the LaTeX sits in a small code box under the drawn equation, on the card itself, and the drawing keeps up with every key. Craft leaves the page for a separate full-window editor instead, which breaks the flow. If the LaTeX isn't finished or has a mistake, the last good version stays, faded. In Craft, a half-typed equation collapsed into a row of dots.
 
+**Separators:** a line across the page, with no text in it. There are four, with Craft's shapes:
+
+| Separator | Shape |
+|---|---|
+| Extra light | Three dots in the middle, 3 across and 13 apart |
+| Light | A dotted line 1 thick, with a dot every 5 |
+| Regular | A line 1 thick |
+| Heavy | A line 2 thick |
+
+They have 16 of space on both sides, and that wins over a heading's own space. Craft draws them in the text colour. Here they're a darker shade of the card itself, so they look pressed into it. Only a card that's nearly black gets a lighter shade, as nothing darker would show.
+
 ## Focus and block
 
 These are decorations: they go on top of a Title, Subtitle, Heading, Strong, Body or Bullet, without changing its text style.
@@ -71,7 +82,7 @@ Strong and bold are different. Strong is a style for a whole line, and bold is f
 
 1. Title, Subtitle, Heading, Strong, Body
 2. Bullet
-3. Code block, Equation block
+3. Code block, Equation block, then the four separators
 4. Focus, Block
 5. Bold, Italic, Inline code, Inline equation
 
@@ -93,6 +104,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 
 - A text style, bullet or decoration changes the current line. Choosing a decoration the line already has removes it.
 - A code or equation block replaces an empty line, or goes below a line with text in it.
+- A separator replaces an empty line, or goes below a line with text in it. You carry on typing under it.
 - Bold and italic apply to what you type next. Inline code and equations open an empty one with the cursor inside.
 
 ## Keys
@@ -109,10 +121,11 @@ It is one flat list. Craft uses submenus because it has far more commands.
 | Shift-Return | Any text | New line inside the same block |
 | Backspace | Start of a heading or bullet | Turns it into Body |
 | Backspace | Start of a Body line | Joins it to the line above |
+| Backspace | Start of a Body line under a separator | Removes the separator |
 | Backspace | Empty code or equation block | Removes it |
 | Tab, Shift-Tab | Bullet | Indents or outdents |
 | Tab | Code block | Inserts four spaces |
-| Up, Down | Edge of any block | Moves to the next block, keeping its place across the line |
+| Up, Down | Edge of any block | Moves to the next block with text, keeping its place across the line |
 | Escape | Menu open | Closes the menu |
 | Escape | Otherwise | Finishes editing, as now |
 
@@ -120,7 +133,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 
 ## Shortcuts without the menu
 
-Typed at the start of a line: `# `, `## ` and `### ` for the three headings, `#### ` for Strong, `- ` for a bullet, `> ` for Focus, ` ``` ` for a code block, and `$$` for an equation block. Pressing Backspace straight afterwards gives back the characters you typed.
+Typed at the start of a line: `# `, `## ` and `### ` for the three headings, `#### ` for Strong, `- ` for a bullet, `> ` for Focus, ` ``` ` for a code block, `---` for a regular separator, and `$$` for an equation block. Pressing Backspace straight afterwards gives back the characters you typed.
 
 ## How it should feel
 
@@ -193,7 +206,7 @@ Drawing LaTeX needs a library. [SwiftMath](https://github.com/mgriebling/SwiftMa
 
 ## Order of work
 
-1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, inline styles, the `/` menu, and a panel of sliders beside the card.
+1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles, the `/` menu, and a panel of sliders beside the card.
 2. **Tuning:** you move the sliders until it feels right. The values then become the defaults in `PageTuning`, and the panel goes.
 3. **Equations:** as blocks and inside a line.
 4. **Finish:** selecting across several blocks, VoiceOver, true italics for the bundled fonts, and every typeface.

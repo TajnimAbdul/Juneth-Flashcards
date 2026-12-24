@@ -4,11 +4,13 @@ import Foundation
 nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case title, subtitle, heading, strong, body, bullet, code
+        /// A line across the page, with no text in it.
+        case separator
 
         var isHeading: Bool {
             switch self {
             case .title, .subtitle, .heading, .strong: true
-            case .body, .bullet, .code: false
+            case .body, .bullet, .code, .separator: false
             }
         }
     }
@@ -21,6 +23,16 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
         case block
     }
 
+    /// How much a separator stands out.
+    enum Weight: String, Codable, CaseIterable, Sendable {
+        /// Three dots in the middle.
+        case extraLight
+        /// A dotted line.
+        case light
+        case regular
+        case heavy
+    }
+
     /// How far bullets can be indented, counting from zero.
     static let deepestLevel = 2
 
@@ -30,6 +42,17 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
     /// How far a bullet is indented.
     var level = 0
     var decoration: Decoration?
+    /// Only for a separator.
+    var weight: Weight?
+
+    static func separator(_ weight: Weight) -> Block {
+        var block = Block(.separator)
+        block.weight = weight
+        return block
+    }
+
+    /// Whether there's nothing on it to see.
+    var isBlank: Bool { kind != .separator && text.isBlank }
 
     init(_ kind: Kind, _ text: RichText = RichText(), decoration: Decoration? = nil) {
         self.kind = kind
@@ -43,12 +66,12 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
 }
 
 nonisolated extension [Block] {
-    var isBlank: Bool { allSatisfy(\.text.isBlank) }
+    var isBlank: Bool { allSatisfy(\.isBlank) }
 
     /// Without the blank lines at either end.
     var trimmed: [Block] {
-        guard let first = firstIndex(where: { !$0.text.isBlank }),
-              let last = lastIndex(where: { !$0.text.isBlank }) else { return [] }
+        guard let first = firstIndex(where: { !$0.isBlank }),
+              let last = lastIndex(where: { !$0.isBlank }) else { return [] }
         return Array(self[first...last])
     }
 }

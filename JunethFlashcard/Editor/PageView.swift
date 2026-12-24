@@ -130,6 +130,15 @@ private struct BlockView: View {
 
     @State private var codeWidth: CGFloat = 0
 
+    /// Fills the page's width.
+    private func separator(_ weight: Block.Weight) -> some View {
+        SeparatorLine(weight: weight)
+            .foregroundStyle(palette.separator(shade: tuning.separatorShade).color())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor?.frames[block.id] = $0 }
+            .accessibilityElement()
+            .accessibilityLabel("Separator")
+    }
+
     private var style: TextStyle { tuning.style(block.kind, face) }
 
     private var look: TextLook {
@@ -137,7 +146,9 @@ private struct BlockView: View {
     }
 
     var body: some View {
-        if block.kind == .code {
+        if block.kind == .separator {
+            separator(block.weight ?? .regular).transition(.identity)
+        } else if block.kind == .code {
             code.transition(.identity)
         } else {
             text(look, leading: place.leading, trailing: place.trailing)
@@ -179,6 +190,7 @@ private struct BlockView: View {
         case .body: "Body"
         case .bullet: "Bullet"
         case .code: "Code"
+        case .separator: "Separator"
         }
     }
 
@@ -209,6 +221,42 @@ private struct BlockView: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { codeWidth = $0 }
         .padding(tuning.codePadding)
         .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(palette.border).allowsHitTesting(false))
+    }
+}
+
+/// A line across the page, in the current foreground style. Its shapes are Craft's.
+struct SeparatorLine: View {
+    let weight: Block.Weight
+    /// Between the dots of the lightest one.
+    var dotGap: CGFloat = 10
+
+    /// The same for every weight, so that changing it moves nothing.
+    private static let height: CGFloat = 4
+
+    var body: some View {
+        Group {
+            switch weight {
+            case .extraLight:
+                HStack(spacing: dotGap) {
+                    ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 3, height: 3) }
+                }
+            case .light:
+                HorizontalLine().stroke(style: StrokeStyle(lineWidth: 1, dash: [1.5, 3.5])).frame(height: 1)
+            case .regular: Capsule().frame(height: 1)
+            case .heavy: Capsule().frame(height: 2)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.height)
+    }
+}
+
+private nonisolated struct HorizontalLine: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path {
+            $0.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            $0.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
     }
 }
 

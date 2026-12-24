@@ -95,8 +95,13 @@ struct SlashMenuView: View {
     private func row(_ command: EditorCommand, isSelected: Bool) -> some View {
         Button { editor.choose(command) } label: {
             HStack(spacing: Spacing.sm) {
-                Image(systemName: command.symbol)
-                    .font(.system(size: 13, weight: .medium))
+                Group {
+                    if let weight = command.weight {
+                        SeparatorLine(weight: weight, dotGap: 3).frame(width: 18)
+                    } else {
+                        Image(systemName: command.symbol).font(.system(size: 13, weight: .medium))
+                    }
+                }
                     .foregroundStyle(palette.muted)
                     .frame(width: 24)
                     .accessibilityHidden(true)

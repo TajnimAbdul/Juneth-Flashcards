@@ -180,7 +180,7 @@ struct StudyView: View {
             controls(card, deck, palette, stage: stage)
                 .contentTransition(.identity)
 
-            if let editor, let menu = editor.menu {
+            if let editor, let menu = editor.shownMenu {
                 SlashMenuView(menu: menu, editor: editor, palette: palette, window: window)
             }
         }

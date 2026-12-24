@@ -148,6 +148,15 @@ struct LibraryStoreTests {
         #expect(store.decks[1].cards == others)
     }
 
+    @Test func aSeparatorAtTheEndIsKept() throws {
+        let store = makeStore()
+        let card = store.decks[0].cards[0]
+        store.write([Block(.body, "One"), .separator(.light), Block(.body)], on: .back, of: card.id)
+        let back = try #require(store.card(card.id)?.back)
+        #expect(back.map(\.kind) == [.body, .separator])
+        #expect(try JSONDecoder().decode([Block].self, from: JSONEncoder().encode(back)) == back)
+    }
+
     @Test func aSideLeftBlankStartsOver() throws {
         let store = makeStore()
         let card = store.decks[0].cards[0]

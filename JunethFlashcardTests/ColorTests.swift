@@ -43,6 +43,16 @@ struct ColorTests {
         #expect(CardPalette(CardStyle(card: RGB(0x222222), font: RGB(0x1F4A5F)), scheme).font == RGB(0x1F4A5F))
     }
 
+    @Test(arguments: [0xFFFFFF, 0x1C1C1E, 0xB17D55, 0xDEE8FC] as [UInt32])
+    func separatorsAreDarkerThanTheCard(card: UInt32) {
+        let separator = CardPalette(CardStyle(card: RGB(card)), .light).separator(shade: 0.2)
+        #expect(separator.luminance < RGB(card).luminance - 0.08)
+    }
+
+    @Test func aBlackCardGetsALighterSeparator() {
+        #expect(CardPalette(CardStyle(card: RGB(0x000000)), .dark).separator(shade: 0.2).luminance > 0.1)
+    }
+
     @Test func deleteIsRedUnlessTheCardIsToo() {
         func palette(_ card: UInt32) -> StudyPalette { StudyPalette(card: CardPalette(CardStyle(card: RGB(card)), .light)) }
         #expect(palette(0xDEE8FC).destructive != palette(0xDEE8FC).text)

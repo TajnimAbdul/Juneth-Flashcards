@@ -282,7 +282,7 @@ final class BlockTextView: NSTextView {
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         // Dictation can put in several lines at once, each of which is a block.
-        guard editor.page.focus == id, !text.contains("\n") else { return editor.insert(text) }
+        guard editor.page.focus == id, !text.contains("\n") else { return editor.type(text) }
         super.insertText(string, replacementRange: replacementRange)
     }
 

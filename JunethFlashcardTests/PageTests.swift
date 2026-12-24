@@ -210,6 +210,51 @@ struct PageTests {
         #expect(outline(code) == ["code a\nb"])
     }
 
+    // MARK: Separators
+
+    @Test func aSeparatorTakesOverAnEmptyLineAndTypingGoesOnUnderIt() {
+        var page = page(Block(.title, "One"))
+        page.pressReturn()
+        page.insertSeparator(.heavy)
+        #expect(outline(page) == ["title One", "separator ", "body "])
+        #expect(page.blocks[1].weight == .heavy && page.index == 2)
+        page.pressBackspaceAtStart()
+        #expect(outline(page) == ["title One", "body "])
+        #expect(page.index == 1)
+    }
+
+    @Test func aSeparatorGoesBelowALineOrAboveItFromItsStart() {
+        var below = page(Block(.body, "One"), Block(.body, "Two"))
+        below.insertSeparator(.light)
+        #expect(outline(below) == ["body One", "separator ", "body ", "body Two"])
+        var above = page(Block(.body, "One"), caret: 0)
+        above.insertSeparator(.light)
+        #expect(outline(above) == ["separator ", "body One"])
+        #expect(above.index == 1)
+    }
+
+    @Test func deleteTakesAwayASeparatorBelow() {
+        var page = page(Block(.body, "One"), .separator(.regular), Block(.body, "Two"))
+        page.pressDeleteAtEnd()
+        #expect(outline(page) == ["body One", "body Two"])
+    }
+
+    @Test(arguments: ["---", "—-"])
+    func dashesMakeASeparator(typed: String) {
+        var page = page(Block(.body))
+        type(typed, into: &page)
+        #expect(outline(page) == ["separator ", "body "])
+    }
+
+    @Test func theCaretAlwaysHasALineToBeIn() {
+        var only = page(.separator(.regular))
+        #expect(outline(only) == ["separator ", "body "] && only.index == 1)
+        only = page(.separator(.regular), Block(.body, "One"), .separator(.regular))
+        #expect(only.index == 1 && only.line(1, from: 1) == nil)
+        only.select(below: 2)
+        #expect(outline(only).last == "body " && only.index == 3)
+    }
+
     // MARK: Menu
 
     @Test func menuFindsNamesFirstThenOtherWords() {
@@ -219,6 +264,7 @@ struct PageTests {
         #expect(EditorCommand.matching("H2") == [.subtitle])
         #expect(EditorCommand.matching("list") == [.bullet])
         #expect(EditorCommand.matching("quote") == [.focus])
+        #expect(EditorCommand.matching("sep") == [.separator, .extraLightSeparator, .lightSeparator, .heavySeparator])
         #expect(EditorCommand.matching("zzz").isEmpty)
     }
 
@@ -228,6 +274,11 @@ struct PageTests {
         let tuning = PageTuning()
         let places = PageMetrics([Block(.title), Block(.body), Block(.body), Block(.heading), Block(.bullet), Block(.bullet)], tuning).places
         #expect(places.map(\.above) == [0, 10, 10, 20, 8, 4])
+    }
+
+    @Test func separatorsKeepToTheirOwnSpace() {
+        let places = PageMetrics([Block(.title), .separator(.light), Block(.title), Block(.body)], PageTuning()).places
+        #expect(places.map(\.above) == [0, 16, 16, 10])
     }
 
     @Test func savedTuningOutlivesANewValue() throws {

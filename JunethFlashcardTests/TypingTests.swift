@@ -33,7 +33,7 @@ struct TypingTests {
             ZStack {
                 Flashcard(card: deck.cards[0], deck: deck, isFlipped: editor.side == .back, room: 700, editor: editor)
                     .frame(maxWidth: 576, maxHeight: 700)
-                if let menu = editor.menu {
+                if let menu = editor.shownMenu {
                     SlashMenuView(menu: menu, editor: editor, palette: StudyPalette(card: CardPalette(deck.style, .light)), window: CGSize(width: 800, height: 800))
                 }
             }
@@ -93,8 +93,8 @@ struct TypingTests {
             (view as? BlockTextView).map { [$0] } ?? view.subviews.flatMap(views)
         }
         let shown = Dictionary(uniqueKeysWithValues: views(in: try #require(window.contentView)).map { ($0.id, $0) })
-        #expect(shown.count == editor.page.blocks.count, sourceLocation: location)
-        for block in editor.page.blocks { #expect(shown[block.id]?.written == block.text, sourceLocation: location) }
+        #expect(shown.count == editor.page.blocks.count { $0.kind != .separator }, sourceLocation: location)
+        for block in editor.page.blocks where block.kind != .separator { #expect(shown[block.id]?.written == block.text, sourceLocation: location) }
         let focused = try #require(window.firstResponder as? BlockTextView, sourceLocation: location)
         #expect(focused.id == editor.page.focus && focused.selection == editor.page.selection, sourceLocation: location)
     }
@@ -129,6 +129,19 @@ struct TypingTests {
         type(" and/or /zzz")
         #expect(editor.menu == nil)
         #expect(outline.last == "subtitle Two and/or /zzz")
+    }
+
+    /// The line it's on isn't there yet when the `/` is typed.
+    @Test func menuOpensOnALineThatIsStillArriving() async throws {
+        defer { window.close() }
+        type("One\n/")
+        #expect(editor.menu != nil)
+        try await settle()
+        #expect(editor.menu?.anchor.height == CGFloat(PageTuning().body.lineHeight))
+        #expect(editor.menuFrame.width > 200)
+        press(.enter)
+        type("\n- a")
+        #expect(outline == ["title One", "title ", "bullet a"])
     }
 
     @Test func menuFollowsTheArrowsAndClosesOnEscape() async throws {
@@ -204,6 +217,28 @@ struct TypingTests {
         #expect(editor.page.index == 2 && editor.page.selection == 0..<0)
         press(.backspace)
         #expect(outline == ["title One", "body TwoThree"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func arrowsStepOverSeparators() async throws {
+        defer { window.close() }
+        type("One\n/heavy\nTwo")
+        #expect(outline == ["title One", "separator ", "body Two"])
+        try await settle()
+        try expectViewsToMatch()
+        press(.up)
+        #expect(editor.page.index == 0)
+        press(.down)
+        #expect(editor.page.index == 2)
+        press(.left, .left, .left, .left)
+        #expect(editor.page.index == 0)
+        press(.right)
+        #expect(editor.page.index == 2 && editor.page.selection == 0..<0)
+        press(.backspace)
+        #expect(outline == ["title One", "body Two"])
+        undo()
+        #expect(outline == ["title One", "separator ", "body Two"])
         try await settle()
         try expectViewsToMatch()
     }

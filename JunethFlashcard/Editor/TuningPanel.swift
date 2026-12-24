@@ -55,7 +55,7 @@ struct TuningPanel: View {
 
             section("Text")
             Picker("Text style", selection: $kind) {
-                ForEach(Block.Kind.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                ForEach(Block.Kind.allCases.filter { $0 != .separator }, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
             .labelsHidden()
             slider("Size", text(\.size), 10...40)
@@ -72,6 +72,8 @@ struct TuningPanel: View {
             slider("Block sides", value(\.blockSides), 0...32)
             slider("Block ends", value(\.blockEnds), 0...28)
             slider("Code padding", value(\.codePadding), 4...32)
+            slider("Line space", value(\.separatorSpace), 0...40)
+            slider("Line shade", value(\.separatorShade), 0.02...0.6, step: 0.01, decimals: 2)
 
             section("Movement")
             slider("Spring", value(\.springDuration), 0.05...0.8, step: 0.01, decimals: 2)

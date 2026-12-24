@@ -12,10 +12,13 @@ nonisolated struct Page: Equatable, Sendable {
     private(set) var typing: InlineStyles?
 
     init(_ blocks: [Block], caret: Int? = nil) {
-        let blocks = blocks.isEmpty ? [Block(.body)] : blocks
+        var blocks = blocks
+        // The caret needs a line to be in.
+        if blocks.allSatisfy({ $0.kind == .separator }) { blocks.append(Block(.body)) }
+        let first = blocks.first { $0.kind != .separator } ?? blocks[0]
         self.blocks = blocks
-        focus = blocks[0].id
-        let caret = caret ?? blocks[0].text.length
+        focus = first.id
+        let caret = caret ?? first.text.length
         selection = caret..<caret
     }
 
@@ -31,6 +34,23 @@ nonisolated struct Page: Equatable, Sendable {
     }
 
     // MARK: Caret
+
+    /// The nearest block above or below another that the caret can go in. Separators have no text.
+    func line(_ step: Int, from index: Int) -> Int? {
+        var index = index + step
+        while blocks.indices.contains(index) {
+            if blocks[index].kind != .separator { return index }
+            index += step
+        }
+        return nil
+    }
+
+    /// Puts the caret on the line below a separator, making one if it's the last thing on the page.
+    mutating func select(below separator: Int) {
+        if let below = line(1, from: separator) { return putCaret(in: below, at: 0) }
+        blocks.append(Block(.body))
+        putCaret(in: blocks.count - 1, at: 0)
+    }
 
     mutating func select(_ range: Range<Int>, in id: Block.ID) {
         guard let target = blocks.first(where: { $0.id == id }) else { return }
@@ -117,7 +137,7 @@ nonisolated struct Page: Equatable, Sendable {
     mutating func pressBackspaceAtStart() {
         let index = index, block = block
         if block.kind == .code {
-            if block.text.isEmpty { self.block.kind = .body } else { moveToEnd(of: index - 1) }
+            if block.text.isEmpty { self.block.kind = .body } else if let above = line(-1, from: index) { moveToEnd(of: above) }
         } else if block.kind != .body {
             self.block.kind = .body
             self.block.level = 0
@@ -125,6 +145,7 @@ nonisolated struct Page: Equatable, Sendable {
             self.block.decoration = nil
         } else if index > 0 {
             let above = blocks[index - 1]
+            // This also takes away a separator.
             if above.text.isEmpty {
                 blocks.remove(at: index - 1)
             } else if above.kind != .code || block.text.isEmpty {
@@ -142,7 +163,9 @@ nonisolated struct Page: Equatable, Sendable {
         let index = index
         guard index + 1 < blocks.count else { return }
         let below = blocks[index + 1]
-        if block.text.isEmpty {
+        if below.kind == .separator {
+            blocks.remove(at: index + 1)
+        } else if block.text.isEmpty {
             blocks.remove(at: index)
             putCaret(in: index, at: 0)
         } else if below.text.isEmpty || (block.kind != .code && below.kind != .code) {
@@ -183,6 +206,23 @@ nonisolated struct Page: Equatable, Sendable {
         }
     }
 
+    /// Puts a separator in place of an empty line, or below a line with text in it, and goes on under it.
+    mutating func insertSeparator(_ weight: Block.Weight) {
+        let separator = Block.separator(weight)
+        if block.text.isEmpty {
+            blocks[index] = separator
+        } else if selection.lowerBound == 0 {
+            // The line itself is what's under it.
+            blocks.insert(separator, at: index)
+            return
+        } else {
+            blocks.insert(separator, at: index + 1)
+        }
+        let place = blocks.firstIndex { $0.id == separator.id } ?? 0
+        if place + 1 == blocks.count || !blocks[place + 1].isBlank { blocks.insert(Block(.body), at: place + 1) }
+        putCaret(in: place + 1, at: 0)
+    }
+
     mutating func toggle(_ decoration: Block.Decoration) {
         guard block.kind != .code else { return }
         block.decoration = block.decoration == decoration ? nil : decoration
@@ -217,7 +257,10 @@ nonisolated struct Page: Equatable, Sendable {
         ("#### ", { $0.setKind(.strong) }),
         ("- ", { $0.setKind(.bullet) }),
         ("> ", { if $0.block.decoration != .focus { $0.toggle(.focus) } }),
-        ("```", { $0.setKind(.code) })
+        ("```", { $0.setKind(.code) }),
+        ("---", { $0.insertSeparator(.regular) }),
+        // The system may have made a dash of the first two.
+        ("—-", { $0.insertSeparator(.regular) })
     ]
 
     /// Turns a shortcut that has just been typed into what it stands for. Returns whether there was one.

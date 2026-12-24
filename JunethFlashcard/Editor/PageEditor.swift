@@ -23,6 +23,8 @@ final class PageEditor: Identifiable {
 
     private(set) var page: Page
     private(set) var menu: SlashMenu?
+    /// The menu, once there's a line on screen to put it beside.
+    var shownMenu: SlashMenu? { frames[page.focus] == nil ? nil : menu }
     /// Where each block is, in global coordinates.
     var frames: [Block.ID: CGRect] = [:]
     /// The menu, in global coordinates. A click there doesn't count as leaving the card.
@@ -55,7 +57,9 @@ final class PageEditor: Identifiable {
 
     func register(_ view: BlockTextView) {
         views[view.id] = Weak(view: view)
-        if view.id == page.focus { settle() }
+        guard view.id == page.focus else { return }
+        settle()
+        if let menu { self.menu?.anchor = view.frameInHost(of: menu.start) }
     }
 
     func unregister(_ view: BlockTextView) {
@@ -114,23 +118,37 @@ final class PageEditor: Identifiable {
     /// Takes on what a text view has just typed or deleted.
     func take(from view: BlockTextView, inserted: String) {
         let text = view.written, selection = view.selection
+        startStepIfNewWord(inserted)
+        change(inserted.isEmpty ? .deleting : .typing) { $0.take(text, selection: selection, in: view.id) }
+        if !view.hasMarkedText() { follow(inserted) }
+    }
+
+    /// Types a letter that came to the text view of another block, as the one it's for isn't there yet.
+    func type(_ string: String) {
+        guard !string.contains("\n") else { return insert(string) }
+        startStepIfNewWord(string)
+        change(.typing) { $0.insert(string) }
+        follow(string)
+    }
+
+    private func startStepIfNewWord(_ inserted: String) {
         let caret = page.selection.lowerBound
-        // A new word is a new step.
         if caret > 0, !inserted.isEmpty, !inserted.allSatisfy(\.isWhitespace),
            page.block.text[caret - 1..<caret].isBlank { lastStep = .own }
-        change(inserted.isEmpty ? .deleting : .typing) { $0.take(text, selection: selection, in: view.id) }
-        guard !view.hasMarkedText() else { return }
+    }
 
+    /// Does what the text just typed calls for: a shortcut it completes, or the menu.
+    private func follow(_ inserted: String) {
         var new = page
         if !inserted.isEmpty, new.expandShortcut() {
             remember(as: .own)
             show(new)
             expanded = new
         }
-        if menu != nil { filterMenu() } else if inserted == "/" { openMenu(in: view) }
+        if menu != nil { filterMenu() } else if inserted == "/" { openMenu() }
     }
 
-    /// Types something that didn't come through a text view.
+    /// Puts in text that wasn't typed, such as from the pasteboard.
     func insert(_ string: String) {
         change { $0.insert(string.replacing("\r\n", with: "\n")) }
     }
@@ -153,6 +171,10 @@ final class PageEditor: Identifiable {
     /// Puts the caret in whichever line is nearest a point, in global coordinates.
     func click(at point: CGPoint) {
         let nearest = page.blocks.min { distance(from: point, to: $0.id) < distance(from: point, to: $1.id) }
+        if let nearest, nearest.kind == .separator, let index = page.blocks.firstIndex(of: nearest) {
+            lastStep = .own
+            return change { $0.select(below: index) }
+        }
         guard let nearest, let view = views[nearest.id]?.view, let frame = frames[nearest.id] else { return }
         moveCaret(to: view, isAtTop: point.y < frame.midY, column: point.x)
     }
@@ -171,11 +193,11 @@ final class PageEditor: Identifiable {
     }
 
     private func neighbour(_ step: Int) -> BlockTextView? {
-        let index = page.index + step
-        return page.blocks.indices.contains(index) ? views[page.blocks[index].id]?.view : nil
+        page.line(step, from: page.index).flatMap { views[page.blocks[$0].id]?.view }
     }
 
-    private func moveToEdge(of index: Int, isStart: Bool) {
+    private func moveToEdge(of index: Int?, isStart: Bool) {
+        guard let index else { return }
         let block = page.blocks[index], offset = isStart ? 0 : block.text.length
         var new = page
         new.select(offset..<offset, in: block.id)
@@ -221,23 +243,30 @@ final class PageEditor: Identifiable {
             self.column = column
         case #selector(NSResponder.moveDown(_:)) where selection.isEmpty && !isStale && view.isCaretInLastLine:
             let column = column ?? view.caretColumn
-            if let below = neighbour(1) { moveCaret(to: below, isAtTop: true, column: column) } else { return false }
+            if let below = neighbour(1) {
+                moveCaret(to: below, isAtTop: true, column: column)
+            } else if page.index + 1 < page.blocks.count {
+                // Only separators are left, with nowhere to write under them.
+                change { $0.select(below: $0.index + 1) }
+            } else {
+                return false
+            }
             self.column = column
-        case #selector(NSResponder.moveLeft(_:)) where selection == 0..<0 && page.index > 0:
-            moveToEdge(of: page.index - 1, isStart: false)
+        case #selector(NSResponder.moveLeft(_:)) where selection == 0..<0 && page.line(-1, from: page.index) != nil:
+            moveToEdge(of: page.line(-1, from: page.index), isStart: false)
         case #selector(NSResponder.moveRight(_:)) where selection.isEmpty:
             var new = page
             if new.leaveInlineCode() {
                 show(new)
-            } else if selection.lowerBound == block.text.length, page.index + 1 < page.blocks.count {
-                moveToEdge(of: page.index + 1, isStart: true)
+            } else if selection.lowerBound == block.text.length, let below = page.line(1, from: page.index) {
+                moveToEdge(of: below, isStart: true)
             } else {
                 return isStale
             }
         case #selector(NSResponder.moveToBeginningOfDocument(_:)):
-            moveToEdge(of: 0, isStart: true)
+            moveToEdge(of: page.line(1, from: -1), isStart: true)
         case #selector(NSResponder.moveToEndOfDocument(_:)):
-            moveToEdge(of: page.blocks.count - 1, isStart: false)
+            moveToEdge(of: page.line(-1, from: page.blocks.count), isStart: false)
         case #selector(NSResponder.cancelOperation(_:)):
             finish()
         default:
@@ -248,11 +277,13 @@ final class PageEditor: Identifiable {
 
     // MARK: Menu
 
-    private func openMenu(in view: BlockTextView) {
+    private func openMenu() {
         let start = page.selection.lowerBound - 1
         guard page.block.kind != .code, start >= 0, start == 0 || page.block.text[start - 1..<start].isBlank,
               !page.block.text.styles(before: start + 1).contains(.code) else { return }
-        withAnimation(nil) { menu = SlashMenu(start: start, anchor: view.frameInHost(of: start), commands: EditorCommand.allCases) }
+        // A new block's text view says where it is when it arrives.
+        let anchor = views[page.focus]?.view?.frameInHost(of: start) ?? .zero
+        withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.allCases) }
     }
 
     /// Narrows the menu to what's typed after the `/`, and closes it when nothing is left.
