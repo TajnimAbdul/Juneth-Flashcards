@@ -2,6 +2,9 @@ import Foundation
 
 /// One side of a card while it's being written: its blocks, and where the caret is. What each key does to
 /// them is worked out here, away from any views.
+///
+/// The first block is always the title, and the only one. Whatever takes its place becomes it, apart from code
+/// and separators, which stay under it.
 nonisolated struct Page: Equatable, Sendable {
     private(set) var blocks: [Block]
     /// The block the caret is in.
@@ -12,10 +15,7 @@ nonisolated struct Page: Equatable, Sendable {
     private(set) var typing: InlineStyles?
 
     init(_ blocks: [Block], caret: Int? = nil) {
-        var blocks = blocks
-        // The caret needs a line to be in.
-        if blocks.allSatisfy({ $0.kind == .separator }) { blocks.append(Block(.body)) }
-        let first = blocks.first { $0.kind != .separator } ?? blocks[0]
+        let blocks = blocks.titled, first = blocks[0]
         self.blocks = blocks
         focus = first.id
         let caret = caret ?? first.text.length
@@ -23,6 +23,8 @@ nonisolated struct Page: Equatable, Sendable {
     }
 
     var index: Int { blocks.firstIndex { $0.id == focus } ?? 0 }
+
+    var isInTitle: Bool { index == 0 }
 
     var block: Block {
         get { blocks[index] }
@@ -50,6 +52,56 @@ nonisolated struct Page: Equatable, Sendable {
         if let below = line(1, from: separator) { return putCaret(in: below, at: 0) }
         blocks.append(Block(.body))
         putCaret(in: blocks.count - 1, at: 0)
+    }
+
+    /// Puts the caret on a new line above the block at `index`, or at the end of the page. A blank line that's
+    /// already there will do. Nothing goes above the title.
+    mutating func openLine(at index: Int) {
+        let index = max(1, index)
+        let above = blocks.indices.contains(index - 1) ? blocks[index - 1] : nil
+        let below = blocks.indices.contains(index) ? blocks[index] : nil
+        if let above, above.isBlank, above.kind != .code { return moveToEnd(of: index - 1) }
+        if let below, below.isBlank, below.kind != .code { return putCaret(in: index, at: 0) }
+        var line = Block(.body)
+        // Inside a list, a bar or a box, it's one more line of it.
+        if let above, let below {
+            if above.kind == .bullet, below.kind == .bullet {
+                line.kind = .bullet
+                line.level = below.level
+            }
+            if above.decoration == below.decoration { line.decoration = above.decoration }
+        }
+        blocks.insert(line, at: index)
+        putCaret(in: index, at: 0)
+    }
+
+    /// Takes away a line with nothing on it, but never the title. A caret in it goes to the line above.
+    mutating func removeBlank(_ id: Block.ID) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }), index > 0, blocks[index].isBlank else { return }
+        if focus == id {
+            if let above = line(-1, from: index) { moveToEnd(of: above) }
+        }
+        blocks.remove(at: index)
+    }
+
+    /// Moves a block to another place, counted without it. The caret stays in the block it's in. In the title's
+    /// place, the block becomes the title and the old one goes under it as Body. The title itself doesn't move.
+    mutating func move(_ id: Block.ID, to place: Int) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        var block = blocks.remove(at: index)
+        guard place <= 0, block.kind.canBeTitle else {
+            return blocks.insert(block, at: max(1, min(place, blocks.count)))
+        }
+        block.makeTitle()
+        if blocks[0].text.isEmpty {
+            // Nothing to keep.
+            let hadCaret = focus == blocks[0].id
+            blocks[0] = block
+            if hadCaret { moveToEnd(of: 0) }
+        } else {
+            blocks[0].kind = .body
+            blocks.insert(block, at: 0)
+        }
     }
 
     mutating func select(_ range: Range<Int>, in id: Block.ID) {
@@ -110,18 +162,19 @@ nonisolated struct Page: Equatable, Sendable {
             }
         }
 
-        let text = block.text, caret = selection.lowerBound
+        let text = block.text, caret = selection.lowerBound, isTitle = isInTitle
         if caret == 0, !text.isEmpty {
             // The line moves down whole, below a new empty one.
-            var above = Block(block.kind.isHeading ? .body : block.kind, decoration: block.decoration)
+            var above = Block(isTitle ? .title : block.kind.isHeading ? .body : block.kind, decoration: block.decoration)
             above.level = block.level
+            if isTitle { block.kind = .body }
             blocks.insert(above, at: index)
             return
         }
         var below = block
         below.id = UUID()
         below.text = text[caret..<text.length]
-        if below.text.isEmpty, below.kind.isHeading { below.kind = .body }
+        if isTitle || (below.text.isEmpty && below.kind.isHeading) { below.kind = .body }
         block.text = text[0..<caret]
         blocks.insert(below, at: index + 1)
         putCaret(in: index + 1, at: 0)
@@ -136,17 +189,22 @@ nonisolated struct Page: Equatable, Sendable {
     /// Backspace where the text view has nothing of its own to delete.
     mutating func pressBackspaceAtStart() {
         let index = index, block = block
-        if block.kind == .code {
+        if isInTitle {
+            // An empty title gives its place to the line below.
+            if block.text.isEmpty, blocks.count > 1, blocks[1].kind.canBeTitle { removeTitle() } else { self.block.decoration = nil }
+        } else if block.kind == .code {
             if block.text.isEmpty { self.block.kind = .body } else if let above = line(-1, from: index) { moveToEnd(of: above) }
         } else if block.kind != .body {
             self.block.kind = .body
             self.block.level = 0
-        } else if let decoration = block.decoration, index == 0 || blocks[index - 1].decoration != decoration {
+        } else if let decoration = block.decoration, blocks[index - 1].decoration != decoration {
             self.block.decoration = nil
-        } else if index > 0 {
+        } else {
             let above = blocks[index - 1]
-            // This also takes away a separator.
-            if above.text.isEmpty {
+            if index == 1, above.text.isEmpty {
+                removeTitle()
+            } else if above.text.isEmpty {
+                // This also takes away a separator.
                 blocks.remove(at: index - 1)
             } else if above.kind != .code || block.text.isEmpty {
                 blocks[index - 1].text = above.text + block.text
@@ -158,6 +216,13 @@ nonisolated struct Page: Equatable, Sendable {
         }
     }
 
+    /// The line below becomes the title.
+    private mutating func removeTitle() {
+        blocks.removeFirst()
+        blocks[0].makeTitle()
+        putCaret(in: 0, at: 0)
+    }
+
     /// Forward delete where the text view has nothing of its own to delete.
     mutating func pressDeleteAtEnd() {
         let index = index
@@ -165,6 +230,8 @@ nonisolated struct Page: Equatable, Sendable {
         let below = blocks[index + 1]
         if below.kind == .separator {
             blocks.remove(at: index + 1)
+        } else if block.text.isEmpty, index == 0 {
+            if below.kind.canBeTitle { removeTitle() }
         } else if block.text.isEmpty {
             blocks.remove(at: index)
             putCaret(in: index, at: 0)
@@ -189,9 +256,10 @@ nonisolated struct Page: Equatable, Sendable {
 
     // MARK: Commands
 
+    /// The title keeps its kind, and no other line can have it.
     mutating func setKind(_ kind: Block.Kind) {
         if kind == .code {
-            if block.text.isEmpty {
+            if block.text.isEmpty, !isInTitle {
                 block.kind = .code
                 block.level = 0
                 block.decoration = nil
@@ -200,7 +268,7 @@ nonisolated struct Page: Equatable, Sendable {
                 blocks.insert(Block(.code), at: index + 1)
                 putCaret(in: index + 1, at: 0)
             }
-        } else {
+        } else if !isInTitle, kind != .title {
             if kind != .bullet { block.level = 0 }
             block.kind = kind
         }
@@ -209,7 +277,9 @@ nonisolated struct Page: Equatable, Sendable {
     /// Puts a separator in place of an empty line, or below a line with text in it, and goes on under it.
     mutating func insertSeparator(_ weight: Block.Weight) {
         let separator = Block.separator(weight)
-        if block.text.isEmpty {
+        if isInTitle {
+            blocks.insert(separator, at: 1)
+        } else if block.text.isEmpty {
             blocks[index] = separator
         } else if selection.lowerBound == 0 {
             // The line itself is what's under it.
@@ -263,12 +333,16 @@ nonisolated struct Page: Equatable, Sendable {
         ("—-", { $0.insertSeparator(.regular) })
     ]
 
+    /// These change a line's style, which the title keeps.
+    private static let styleShortcuts: Set = ["## ", "### ", "#### ", "- "]
+
     /// Turns a shortcut that has just been typed into what it stands for. Returns whether there was one.
     mutating func expandShortcut() -> Bool {
         guard selection.isEmpty, block.kind != .code else { return false }
         let caret = selection.lowerBound
         let typed = block.text[0..<caret].string
-        if let shortcut = Self.lineShortcuts.first(where: { $0.typed == typed }) {
+        let isAllowed = isInTitle ? !Self.styleShortcuts.contains(typed) : typed != "# "
+        if isAllowed, let shortcut = Self.lineShortcuts.first(where: { $0.typed == typed }) {
             delete(0..<caret)
             shortcut.apply(&self)
             return true

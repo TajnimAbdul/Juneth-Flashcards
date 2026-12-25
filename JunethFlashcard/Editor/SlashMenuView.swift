@@ -54,6 +54,10 @@ struct SlashMenuView: View {
         // The edge nearest the line, which stays still as the menu's height changes.
         let edge = isAbove ? line.minY - Self.gap : line.maxY + Self.gap
         rows
+            // Only the glass around the commands springs. If they slid to their new places, they'd cross over each
+            // other and the ones just added. Grouped, they still move as one with the top of a menu above its line.
+            .transaction { $0.animation = nil }
+            .geometryGroup()
             .clipShape(sheet)
             .background(palette.menuSheet, in: sheet)
             .overlay(sheet.strokeBorder(palette.menuEdge, lineWidth: 0.5))

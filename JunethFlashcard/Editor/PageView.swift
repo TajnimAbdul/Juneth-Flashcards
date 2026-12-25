@@ -8,17 +8,28 @@ struct PageView: View {
     var editor: PageEditor?
     let palette: CardPalette
     let face: Typeface
-    /// Shown faintly on a page with nothing on it.
+    /// Shown faintly in an empty title.
     let prompt: String
 
     var body: some View {
         let tuning = Tuning.shared.values
         let metrics = PageMetrics(blocks, tuning)
-        PageLayout(metrics: metrics) {
+        let drag = editor?.drag
+        let lifted = drag.flatMap { drag in blocks.firstIndex { $0.id == drag.id } }
+        PageLayout(metrics: metrics, lifted: lifted, liftedTop: editor?.liftedTop ?? 0, visible: editor?.visible) {
             ForEach(metrics.groups) { group in
                 decoration(group, tuning)
                     .accessibilityHidden(true)
                     .layoutValue(key: PageLayout.Slot.self, value: .group(group.blocks))
+            }
+            if let editor, let index = blocks.firstIndex(where: { $0.id == editor.page.focus }) {
+                BlockPlate(block: blocks[index], color: palette.shaded(tuning.caretShade).color())
+                    .keepsUp(isLifted: index == lifted)
+                    .accessibilityHidden(true)
+                    .layoutValue(key: PageLayout.Slot.self, value: .block(index, isPlate: true))
+                    // Changes line at once, as the caret does.
+                    .id(editor.page.focus)
+                    .transition(.identity)
             }
             ForEach(Array(blocks.enumerated()), id: \.element.id) { index, block in
                 BlockView(
@@ -28,20 +39,53 @@ struct PageView: View {
                     palette: palette,
                     face: face,
                     tuning: tuning,
-                    prompt: blocks.count == 1 && block.text.isEmpty ? prompt : nil
+                    prompt: index == 0 && block.text.isEmpty ? prompt : nil
                 )
+                .background {
+                    if index == lifted {
+                        BlockPlate(block: block, color: palette.shaded(tuning.caretShade).color())
+                            .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
+                            .transition(.opacity)
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    if let editor, index > 0 || index == lifted {
+                        BlockHandle(id: block.id, editor: editor, palette: palette)
+                            .offset(x: -Self.margin.width + 6, y: firstLine(block, tuning) - BlockHandle.size.height / 2)
+                    }
+                }
+                .keepsUp(isLifted: index == lifted)
                 .layoutValue(key: PageLayout.Slot.self, value: .block(index))
+                .zIndex(index == lifted ? 1 : 0)
                 .transition(.identity)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { editor?.top = $0 }
         .background {
             if let editor {
-                // The gaps between lines belong to the nearest one.
-                Color.clear
-                    .contentShape(.rect)
-                    .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { editor.click(at: $0.location) })
-                    .accessibilityHidden(true)
+                GeometryReader { page in
+                    // A scroll view keeps clicks under a short page to itself. As a background, this reaches down
+                    // to them without making the page any taller.
+                    ClickCatcher(editor: editor)
+                        .frame(
+                            width: page.size.width + 2 * Self.margin.width,
+                            height: max(page.size.height, editor.viewport.height) + 2 * Self.margin.height
+                        )
+                        .offset(x: -Self.margin.width, y: -Self.margin.height)
+                }
             }
+        }
+    }
+
+    /// Room around a page that's being written on, for what goes beside and behind its blocks.
+    static let margin = CGSize(width: Spacing.card, height: Spacing.sm)
+
+    /// From the top of a block to the middle of its first line.
+    private func firstLine(_ block: Block, _ tuning: PageTuning) -> CGFloat {
+        switch block.kind {
+        case .separator: SeparatorLine.height / 2
+        case .code: tuning.codePadding + tuning.code.lineHeight / 2
+        default: tuning[block.kind].lineHeight / 2
         }
     }
 
@@ -62,52 +106,77 @@ struct PageView: View {
     }
 }
 
+/// Behind a whole block, reaching a little way out of it.
+private struct BlockPlate: View {
+    let block: Block
+    let color: Color
+
+    var body: some View {
+        switch (block.kind, block.decoration) {
+        case (.code, _): RoundedRectangle(cornerRadius: Radius.field).fill(color)
+        case (_, .block): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, Spacing.xs).padding(.vertical, -Spacing.xs)
+        case (.separator, _): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -10)
+        default: RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -Spacing.xs)
+        }
+    }
+}
+
+private extension View {
+    /// A block in the hand is always right under the pointer, even as the others slide out of its way.
+    func keepsUp(isLifted: Bool) -> some View {
+        geometryGroup().transaction { if isLifted { $0.animation = nil } }
+    }
+}
+
 /// Stacks the blocks, and stretches each decoration behind the blocks it goes with.
 private struct PageLayout: Layout {
     enum Slot: LayoutValueKey {
-        case block(Int)
+        /// The plate goes behind the block.
+        case block(Int, isPlate: Bool = false)
         case group(Range<Int>)
 
         static let defaultValue: Slot? = nil
     }
 
     let metrics: PageMetrics
+    /// The block in the hand, and where its top is on the page. Its place is kept free for it.
+    let lifted: Int?
+    let liftedTop: CGFloat
+    /// The part of a page too tall for the card that's in sight.
+    let visible: ClosedRange<CGFloat>?
 
     /// The top and bottom of each block.
-    private func rows(_ subviews: Subviews, width: CGFloat?) -> [Int: ClosedRange<CGFloat>] {
-        var heights: [Int: CGFloat] = [:]
+    private func rows(_ subviews: Subviews, width: CGFloat?) -> [ClosedRange<CGFloat>] {
+        var heights = [CGFloat](repeating: 0, count: metrics.places.count)
         for subview in subviews {
-            guard case .block(let index) = subview[Slot.self] else { continue }
+            guard case .block(let index, isPlate: false) = subview[Slot.self] else { continue }
             heights[index] = subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
         }
-        var rows: [Int: ClosedRange<CGFloat>] = [:]
-        var y: CGFloat = 0
-        for (index, place) in metrics.places.enumerated() {
-            y += place.above
-            let height = heights[index] ?? 0
-            rows[index] = y...y + height
-            y += height
-        }
-        return rows
+        return metrics.rows(heights)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 504, height: 0)).width
         let rows = rows(subviews, width: width)
-        return CGSize(width: width, height: (rows[metrics.places.count - 1]?.upperBound ?? 0) + metrics.below)
+        return CGSize(width: width, height: (rows.last?.upperBound ?? 0) + metrics.below)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let rows = rows(subviews, width: bounds.width)
+        var rows = rows(subviews, width: bounds.width)
+        let slots = rows
+        if let lifted, rows.indices.contains(lifted) {
+            let height = rows[lifted].upperBound - rows[lifted].lowerBound
+            // It can only just leave the page, or the part of it that's in sight.
+            let lowest = min(bounds.height, visible?.upperBound ?? .infinity) - height + Spacing.xs
+            let top = max(max(0, visible?.lowerBound ?? 0) - Spacing.xs, min(liftedTop, lowest))
+            rows[lifted] = top...top + height
+        }
         for subview in subviews {
             let row: ClosedRange<CGFloat>? = switch subview[Slot.self] {
-            case .block(let index): rows[index]
-            case .group(let blocks):
-                if let first = rows[blocks.lowerBound], let last = rows[blocks.upperBound - 1] {
-                    first.lowerBound...last.upperBound
-                } else {
-                    nil
-                }
+            case .block(let index, _): rows[index]
+            // A bar or box of its own goes along with the block. One it shares stays where it is.
+            case .group(let blocks) where blocks.count == 1: rows[blocks.lowerBound]
+            case .group(let blocks): slots[blocks.lowerBound].lowerBound...slots[blocks.upperBound - 1].upperBound
             case nil: nil
             }
             guard let row else { continue }
@@ -133,7 +202,7 @@ private struct BlockView: View {
     /// Fills the page's width.
     private func separator(_ weight: Block.Weight) -> some View {
         SeparatorLine(weight: weight)
-            .foregroundStyle(palette.separator(shade: tuning.separatorShade).color())
+            .foregroundStyle(palette.shaded(tuning.separatorShade).color())
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor?.frames[block.id] = $0 }
             .accessibilityElement()
             .accessibilityLabel("Separator")
@@ -231,7 +300,7 @@ struct SeparatorLine: View {
     var dotGap: CGFloat = 10
 
     /// The same for every weight, so that changing it moves nothing.
-    private static let height: CGFloat = 4
+    static let height: CGFloat = 4
 
     var body: some View {
         Group {

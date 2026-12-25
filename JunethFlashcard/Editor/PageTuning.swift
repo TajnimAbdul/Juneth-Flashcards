@@ -30,6 +30,8 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
     var separatorSpace = 16.0
     /// How much darker than the card a separator is.
     var separatorShade = 0.2
+    /// How much darker than the card the block with the caret in it is.
+    var caretShade = 0.06
 
     var springDuration = 0.2
     var springBounce = 0.0
@@ -152,6 +154,16 @@ nonisolated struct PageMetrics {
             }
         }
         if blocks.last?.decoration == .block { below = tuning.blockEnds }
+    }
+
+    /// The top and bottom of each block down the page, given how tall they are.
+    func rows(_ heights: [CGFloat]) -> [ClosedRange<CGFloat>] {
+        var y: CGFloat = 0
+        return zip(places, heights).map { place, height in
+            y += place.above
+            defer { y += height }
+            return y...y + height
+        }
     }
 
     /// A separator keeps to its own space on both sides, and so does a heading, which holds it close to what it's the heading of.

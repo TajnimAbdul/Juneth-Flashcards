@@ -33,8 +33,12 @@ struct Flashcard: View {
         return ZStack {
             VStack(alignment: .leading, spacing: Spacing.lg) {
                 HStack(spacing: Spacing.sm) {
-                    DeckBadge(title: deck.title, palette: palette, face: face)
-                    Text(label).textStyle(.mono.face(face)).foregroundStyle(palette.muted)
+                    Group {
+                        DeckBadge(title: deck.title, palette: palette, face: face)
+                        Text(label).textStyle(.mono.face(face)).foregroundStyle(palette.muted)
+                    }
+                    // While editing, a click here is one at the top of the card.
+                    .allowsHitTesting(editor == nil)
                     Spacer(minLength: 0)
                     trailing
                 }
@@ -43,10 +47,21 @@ struct Flashcard: View {
                     if let editor {
                         // Always scrolls, as changing views midway would lose the caret.
                         ScrollView {
-                            page(editor.page.blocks, editor: editor, prompt: label)
+                            page(editor.arranged, editor: editor, prompt: label)
                                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { pageHeight = $0 }
+                                .padding(.horizontal, PageView.margin.width)
+                                .padding(.vertical, PageView.margin.height)
                         }
                         .scrollBounceBehavior(.basedOnSize)
+                        .contentShape(.rect)
+                        .onContinuousHover(coordinateSpace: .global) { phase in
+                            if case .active(let point) = phase { editor.hover(at: point) } else { editor.hover(at: nil) }
+                        }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            editor.viewport = $0.insetBy(dx: PageView.margin.width, dy: PageView.margin.height)
+                        }
+                        .padding(.horizontal, -PageView.margin.width)
+                        .padding(.vertical, -PageView.margin.height)
                         // A new line shows at once, while the card is still growing to hold it.
                         .scrollClipDisabled(fits)
                         .onChange(of: fits, initial: true) { _, fits in editor.fits = fits }
@@ -54,8 +69,8 @@ struct Flashcard: View {
                     } else {
                         // Scrolls only when the text is taller than the stage.
                         ViewThatFits(in: .vertical) {
-                            page(card[side], prompt: unwritten)
-                            ScrollView { page(card[side], prompt: unwritten) }
+                            page(card[side], prompt: card[side].isBlank ? unwritten : label)
+                            ScrollView { page(card[side], prompt: card[side].isBlank ? unwritten : label) }
                         }
                         .transition(.identity)
                     }
@@ -67,6 +82,9 @@ struct Flashcard: View {
         }
         .contentTransition(.identity)
         .padding(Spacing.card)
+        .background {
+            if let editor { ClickCatcher(editor: editor) }
+        }
         // A taller card's text keeps its height while it fades, so it would hang out of a card that's shrinking.
         .clipShape(.rect(cornerRadius: Radius.card))
         .background(palette.background, in: .rect(cornerRadius: Radius.card))
@@ -97,6 +115,18 @@ struct Flashcard: View {
                 .padding(.vertical, -6)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Passes on clicks that miss a card's text while it's being written.
+struct ClickCatcher: View {
+    let editor: PageEditor
+
+    var body: some View {
+        Color.clear
+            .contentShape(.rect)
+            .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { editor.click(at: $0.location) })
+            .accessibilityHidden(true)
     }
 }
 

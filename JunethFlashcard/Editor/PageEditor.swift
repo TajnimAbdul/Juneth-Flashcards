@@ -27,6 +27,13 @@ final class PageEditor: Identifiable {
     var shownMenu: SlashMenu? { frames[page.focus] == nil ? nil : menu }
     /// Where each block is, in global coordinates.
     var frames: [Block.ID: CGRect] = [:]
+    /// The part of the card the page shows through, in global coordinates.
+    var viewport = CGRect.zero
+    /// Where the page starts, in global coordinates. Out of sight once it's scrolled.
+    var top: CGFloat = 0
+    /// The block the pointer is level with.
+    private(set) var hovered: Block.ID?
+    private(set) var drag: BlockDrag?
     /// The menu, in global coordinates. A click there doesn't count as leaving the card.
     var menuFrame = CGRect.zero
 
@@ -36,9 +43,13 @@ final class PageEditor: Identifiable {
 
     @ObservationIgnored let undoManager = UndoManager()
     @ObservationIgnored private var views: [Block.ID: Weak] = [:]
+    /// The block that had the caret when the text views were last brought into line.
+    @ObservationIgnored private var settled: Block.ID?
     @ObservationIgnored private var lastStep = Step.own
     /// The page just after a typed shortcut took effect, when Backspace takes it back.
     @ObservationIgnored private var expanded: Page?
+    /// The line last made by a click. It goes again if the caret leaves it with nothing on it.
+    @ObservationIgnored private var opened: Block.ID?
     /// How far across the window the caret keeps to as it moves up and down through blocks.
     @ObservationIgnored private var column: CGFloat?
 
@@ -68,6 +79,11 @@ final class PageEditor: Identifiable {
 
     /// Brings the focused text view, if it's there yet, into line with the page.
     private func settle() {
+        // Typing can be quicker than SwiftUI, which then sees no change to tell the line it leaves about.
+        if let left = settled, left != page.focus, let block = page.blocks.first(where: { $0.id == left }) {
+            views[left]?.view?.correct(block.text)
+        }
+        settled = page.focus
         guard let view = views[page.focus]?.view, view.window != nil else { return }
         view.adopt(page.block.text, selection: page.selection, typing: page.typing)
         for (id, other) in views where id != page.focus { other.view?.dropSelection() }
@@ -84,6 +100,8 @@ final class PageEditor: Identifiable {
         edit(&new)
         guard new != page else { return }
         if new.blocks != page.blocks { remember(as: step) }
+        // Going on to another line by writing, as Return does, keeps the one it came from.
+        if new.focus != opened { opened = nil }
         show(new)
     }
 
@@ -113,6 +131,15 @@ final class PageEditor: Identifiable {
             }
         }
         if isOurs { undoManager.endUndoGrouping() }
+    }
+
+    func undo() { step(undoManager.undo) { undoManager.canUndo } }
+    func redo() { step(undoManager.redo) { undoManager.canRedo } }
+
+    /// A line that was made and then left blank is already gone, so the step that made it has nothing to undo.
+    private func step(_ go: () -> Void, while canGo: () -> Bool) {
+        let old = page.blocks
+        while canGo(), page.blocks == old { go() }
     }
 
     /// Takes on what a text view has just typed or deleted.
@@ -168,15 +195,206 @@ final class PageEditor: Identifiable {
         if let menu, range.lowerBound <= menu.start || !range.isEmpty { closeMenu() } else if menu != nil { filterMenu() }
     }
 
-    /// Puts the caret in whichever line is nearest a point, in global coordinates.
+    /// Takes a click on the card outside its text, in global coordinates. At the bottom of the card, or beside the
+    /// gap between two lines, it starts a new line. Anywhere else, the caret goes in the nearest one.
     func click(at point: CGPoint) {
+        if point.y < viewport.minY { return clickTitle(column: point.x) }
+        if let gap = gap(at: point) { return openLine(at: gap) }
         let nearest = page.blocks.min { distance(from: point, to: $0.id) < distance(from: point, to: $1.id) }
-        if let nearest, nearest.kind == .separator, let index = page.blocks.firstIndex(of: nearest) {
-            lastStep = .own
-            return change { $0.select(below: index) }
-        }
+        if let nearest, nearest.kind == .separator { return select(below: nearest.id) }
         guard let nearest, let view = views[nearest.id]?.view, let frame = frames[nearest.id] else { return }
-        moveCaret(to: view, isAtTop: point.y < frame.midY, column: point.x)
+        moveCaret(to: view, at: view.offset(y: point.y - frame.minY, column: point.x))
+    }
+
+    /// Nothing goes above the title, so a click there is one on it.
+    private func clickTitle(column: CGFloat) {
+        if let title = views[page.blocks[0].id]?.view { moveCaret(to: title, isAtTop: true, column: column) }
+    }
+
+    private func openLine(at gap: Int) {
+        // The caret is already on a blank line there.
+        if page.focus == opened, page.block.isBlank, page.index == gap || page.index == gap - 1 { return }
+        let below = page.blocks.indices.contains(gap) ? page.blocks[gap].id : nil
+        makeLine { page in page.openLine(at: page.blocks.firstIndex { $0.id == below } ?? page.blocks.count) }
+    }
+
+    private func select(below separator: Block.ID) {
+        makeLine { page in
+            if let index = page.blocks.firstIndex(where: { $0.id == separator }) { page.select(below: index) }
+        }
+    }
+
+    /// Moves the caret in a way that may need a new line for it.
+    private func makeLine(_ edit: (inout Page) -> Void) {
+        removeOpenedIfBlank()
+        let count = page.blocks.count
+        lastStep = .own
+        change { edit(&$0) }
+        if page.blocks.count > count { opened = page.focus }
+    }
+
+    private func removeOpenedIfBlank() {
+        guard let opened else { return }
+        self.opened = nil
+        var new = page
+        new.removeBlank(opened)
+        if new != page { withAnimation(Self.spring) { page = new } }
+    }
+
+    /// Called once a click in a text view is over. Any sooner, and the text would move under the pointer.
+    func finishClick() {
+        if page.focus != opened { removeOpenedIfBlank() }
+    }
+
+    /// The page as it's to be saved.
+    func finished() -> [Block] {
+        removeOpenedIfBlank()
+        return page.blocks
+    }
+
+    /// Shows the caret somewhere else on the page.
+    private func move(to new: Page) {
+        var new = new
+        if let opened, new.focus != opened {
+            new.removeBlank(opened)
+            self.opened = nil
+        }
+        lastStep = .own
+        show(new)
+    }
+
+    /// How far a gap reaches over the lines on either side of it, as some gaps are too small to hit.
+    private static let gapReach: CGFloat = 6
+
+    /// Where on the page a click starts a new line, if it does.
+    private func gap(at point: CGPoint) -> Int? {
+        let count = page.blocks.count
+        // A long page can go on out of sight past the end of the card.
+        if point.y > viewport.maxY { return count }
+        let edges = page.blocks.indices.compactMap(edges)
+        guard edges.count == count, let last = edges.last else { return nil }
+        if point.y > last.bottom { return count }
+        guard point.x < viewport.minX || point.x > viewport.maxX else { return nil }
+        let gaps = zip(edges, edges.dropFirst()).enumerated().map { (index: $0 + 1, top: $1.0.bottom, bottom: $1.1.top) }
+        return gaps
+            .filter { $0.top - Self.gapReach <= point.y && point.y <= $0.bottom + Self.gapReach }
+            .min { abs($0.top + $0.bottom - 2 * point.y) < abs($1.top + $1.bottom - 2 * point.y) }?
+            .index
+    }
+
+    /// The top and bottom of a block, with any box it's in.
+    private func edges(_ index: Int) -> (top: CGFloat, bottom: CGFloat)? {
+        let blocks = page.blocks, block = blocks[index], tuning = Tuning.shared.values
+        guard let row = row(block) else { return nil }
+        guard block.decoration == .block else { return (row.lowerBound, row.upperBound) }
+        let startsBox = index == 0 || blocks[index - 1].decoration != .block
+        let endsBox = index + 1 == blocks.count || blocks[index + 1].decoration != .block
+        return (row.lowerBound - (startsBox ? tuning.blockEnds : 0), row.upperBound + (endsBox ? tuning.blockEnds : 0))
+    }
+
+    /// The top and bottom of a block by itself.
+    private func row(_ block: Block) -> ClosedRange<CGFloat>? {
+        guard let frame = frames[block.id] else { return nil }
+        let padding = block.kind == .code ? Tuning.shared.values.codePadding : 0
+        return frame.minY - padding...frame.maxY + padding
+    }
+
+    // MARK: Moving blocks
+
+    /// The blocks in the order they'd have if the one being dragged were dropped now.
+    var arranged: [Block] {
+        guard let drag else { return page.blocks }
+        var page = page
+        page.move(drag.id, to: drag.index)
+        return page.blocks
+    }
+
+    /// How far down the page the block in the hand is held.
+    var liftedTop: CGFloat? { drag.map { $0.pointer - $0.grip - top } }
+
+    /// The part of the page that's in sight while a block is dragged, or `nil` when all of it is.
+    var visible: ClosedRange<CGFloat>? {
+        guard drag != nil, !fits, viewport.height > 0 else { return nil }
+        return viewport.minY - top...viewport.maxY - top
+    }
+
+    /// Follows the pointer over the page, in global coordinates. `nil` once it has left.
+    func hover(at point: CGPoint?) {
+        guard drag == nil else { return }
+        let nearest = point.flatMap { point in
+            page.blocks.compactMap { block in
+                row(block).map { (id: block.id, distance: max($0.lowerBound - point.y, point.y - $0.upperBound, 0)) }
+            }.min { $0.distance < $1.distance }
+        }
+        let id = nearest.flatMap { $0.distance <= Spacing.sm ? $0.id : nil }
+        if hovered != id { hovered = id }
+    }
+
+    /// - Parameter y: How far down the window the pointer is.
+    func pickUp(_ id: Block.ID, at y: CGFloat) {
+        // The title stays where it is.
+        guard let index = page.blocks.firstIndex(where: { $0.id == id }), index > 0,
+              let row = row(page.blocks[index]) else { return }
+        closeMenu()
+        let heights = page.blocks.map { block in (block.id, self.row(block).map { $0.upperBound - $0.lowerBound } ?? 0) }
+        drag = BlockDrag(
+            id: id, grip: y - row.lowerBound, pageTop: top, heights: Dictionary(uniqueKeysWithValues: heights),
+            pointer: y, index: index
+        )
+    }
+
+    func carry(to y: CGFloat) {
+        guard drag != nil else { return }
+        drag?.pointer = y
+        aim()
+    }
+
+    /// Makes room for the block wherever its place on the page would be nearest to where it's held.
+    private func aim() {
+        guard let drag, let block = page.blocks.first(where: { $0.id == drag.id }) else { return }
+        // The card stays centred as the blocks change its height, which mustn't change the answer. One that
+        // doesn't fit keeps its height, but scrolls.
+        let held = drag.pointer - drag.grip - (fits ? drag.pageTop : top)
+        let others = page.blocks.filter { $0.id != drag.id }
+        let tuning = Tuning.shared.values
+        // Worked out from the blocks as they were, as they move and change size while they make room.
+        let places = (block.kind.canBeTitle ? 0 : 1)...others.count
+        let distances = places.map { index in
+            var blocks = others
+            blocks.insert(block, at: index)
+            let rows = PageMetrics(blocks, tuning).rows(blocks.map { drag.heights[$0.id] ?? 0 })
+            return (index: index, distance: abs(rows[index].lowerBound - held))
+        }
+        guard let index = distances.min(by: { $0.distance < $1.distance })?.index, index != drag.index else { return }
+        withAnimation(Self.spring) { self.drag?.index = index }
+    }
+
+    func drop() {
+        guard let drag else { return }
+        withAnimation(Self.spring) { self.drag = nil }
+        lastStep = .own
+        change { $0.move(drag.id, to: drag.index) }
+    }
+
+    /// How far to scroll each frame, when a block is held near the top or bottom of a page that doesn't fit.
+    var scrollSpeed: CGFloat {
+        guard let drag, !fits else { return 0 }
+        let reach: CGFloat = 40
+        let above = viewport.minY + reach - drag.pointer
+        let below = drag.pointer - (viewport.maxY - reach)
+        if below > 0 { return min(1, below / reach) * 10 }
+        if above > 0 { return -min(1, above / reach) * 10 }
+        return 0
+    }
+
+    func scrollWithDrag() {
+        guard let scroll = views.values.lazy.compactMap({ $0.view?.pageScroll }).first, let content = scroll.documentView else { return }
+        let clip = scroll.contentView
+        let y = max(0, min(clip.bounds.minY + scrollSpeed, content.frame.height - clip.bounds.height))
+        guard y != clip.bounds.minY else { return }
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: y))
+        scroll.reflectScrolledClipView(clip)
+        aim()
     }
 
     private func distance(from point: CGPoint, to id: Block.ID) -> CGFloat {
@@ -185,11 +403,13 @@ final class PageEditor: Identifiable {
     }
 
     private func moveCaret(to view: BlockTextView, isAtTop: Bool, column: CGFloat) {
-        let offset = view.offset(inFirstLine: isAtTop, column: column)
+        moveCaret(to: view, at: view.offset(y: isAtTop ? 0 : .infinity, column: column))
+    }
+
+    private func moveCaret(to view: BlockTextView, at offset: Int) {
         var new = page
         new.select(offset..<offset, in: view.id)
-        lastStep = .own
-        show(new)
+        move(to: new)
     }
 
     private func neighbour(_ step: Int) -> BlockTextView? {
@@ -201,8 +421,7 @@ final class PageEditor: Identifiable {
         let block = page.blocks[index], offset = isStart ? 0 : block.text.length
         var new = page
         new.select(offset..<offset, in: block.id)
-        lastStep = .own
-        show(new)
+        move(to: new)
     }
 
     // MARK: Keys
@@ -247,7 +466,7 @@ final class PageEditor: Identifiable {
                 moveCaret(to: below, isAtTop: true, column: column)
             } else if page.index + 1 < page.blocks.count {
                 // Only separators are left, with nowhere to write under them.
-                change { $0.select(below: $0.index + 1) }
+                select(below: page.blocks[page.index + 1].id)
             } else {
                 return false
             }
@@ -283,7 +502,7 @@ final class PageEditor: Identifiable {
               !page.block.text.styles(before: start + 1).contains(.code) else { return }
         // A new block's text view says where it is when it arrives.
         let anchor = views[page.focus]?.view?.frameInHost(of: start) ?? .zero
-        withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.allCases) }
+        withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.offered(inTitle: page.isInTitle)) }
     }
 
     /// Narrows the menu to what's typed after the `/`, and closes it when nothing is left.
@@ -292,7 +511,7 @@ final class PageEditor: Identifiable {
         let caret = page.selection.lowerBound
         guard caret > menu.start, page.block.text.length > menu.start,
               page.block.text[menu.start..<menu.start + 1].string == "/" else { return closeMenu() }
-        let commands = EditorCommand.matching(page.block.text[menu.start + 1..<caret].string)
+        let commands = EditorCommand.matching(page.block.text[menu.start + 1..<caret].string, inTitle: page.isInTitle)
         guard !commands.isEmpty else { return closeMenu() }
         guard commands != menu.commands else { return }
         self.menu?.commands = commands

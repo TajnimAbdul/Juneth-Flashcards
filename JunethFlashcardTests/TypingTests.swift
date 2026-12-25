@@ -41,9 +41,12 @@ struct TypingTests {
         }
     }
 
-    /// Shows a caret without having to come to the front.
-    private final class KeyWindow: NSWindow {
+    /// Shows a caret and takes clicks without having to come to the front. A window that isn't a panel gets no
+    /// clicks while the app is in the background.
+    private final class KeyWindow: NSPanel {
         override var isKeyWindow: Bool { true }
+        /// Leaves the keyboard with whatever else is being typed in.
+        override var canBecomeKey: Bool { false }
     }
 
     private let editor: PageEditor
@@ -53,7 +56,7 @@ struct TypingTests {
         FontLibrary.registerBundledFonts()
         let card = Card(dueOn: .now)
         editor = PageEditor(card, side: .front)
-        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
         window.orderBack(nil)
@@ -114,7 +117,7 @@ struct TypingTests {
         type("One\n")
         try await settle()
         type("/")
-        #expect(editor.menu?.commands == EditorCommand.allCases)
+        #expect(editor.menu?.commands == EditorCommand.offered(inTitle: false))
         type("sub")
         #expect(editor.menu?.commands == [.subtitle])
         try await settle()
@@ -141,7 +144,7 @@ struct TypingTests {
         #expect(editor.menuFrame.width > 200)
         press(.enter)
         type("\n- a")
-        #expect(outline == ["title One", "title ", "bullet a"])
+        #expect(outline == ["title One", "subtitle ", "bullet a"])
     }
 
     /// It springs a little past its size and back. The middle of the edge nearest the `/` stays still, which is
@@ -169,6 +172,55 @@ struct TypingTests {
         #expect((246...249).contains(widest))
     }
 
+    /// Waits for the menu to stop moving, however slow the tuning panel has made it.
+    private func settleMenu() async throws {
+        var last = CGRect.zero
+        while last == .zero || last != editor.menuFrame {
+            last = editor.menuFrame
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// The menu's first four rows, as they're drawn right now.
+    private func drawnRows() throws -> NSBitmapImageRep {
+        let view = try #require(window.contentView)
+        let rows = CGRect(x: editor.menuFrame.minX + 10, y: editor.menuFrame.minY + 10, width: 225, height: 128)
+        let area = view.isFlipped ? rows : CGRect(x: rows.minX, y: view.bounds.height - rows.maxY, width: rows.width, height: rows.height)
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: area))
+        view.cacheDisplay(in: area, to: image)
+        return image
+    }
+
+    /// How much of one picture isn't the same in the other, from 0 to 1.
+    private func difference(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Double {
+        var changed = 0
+        for y in 0..<a.pixelsHigh {
+            for x in 0..<a.pixelsWide {
+                let (one, other) = (a.colorAt(x: x, y: y), b.colorAt(x: x, y: y))
+                if abs((one?.brightnessComponent ?? 0) - (other?.brightnessComponent ?? 0)) > 0.2 { changed += 1 }
+            }
+        }
+        return Double(changed) / Double(a.pixelsHigh * a.pixelsWide)
+    }
+
+    /// Only the menu's height springs. Commands that slid to their new places would cross over the ones just added.
+    @Test func menuNamesChangeAtOnce() async throws {
+        defer { window.close() }
+        type("One\n/")
+        try await settleMenu()
+        type("sep")
+        try await settleMenu()
+        let few = editor.menuFrame.height, filtered = try drawnRows()
+        press(.backspace, .backspace, .backspace)
+        while editor.menuFrame.height < few + 5 { try await Task.sleep(for: .milliseconds(4)) }
+        let height = editor.menuFrame.height, moving = try drawnRows()
+        try await settleMenu()
+        let settled = try drawnRows()
+        #expect(height < editor.menuFrame.height - 5)
+        #expect(difference(filtered, settled) > 0.02)
+        #expect(difference(moving, settled) < 0.005)
+    }
+
     @Test func menuFollowsTheArrowsAndClosesOnEscape() async throws {
         defer { window.close() }
         type("/")
@@ -179,7 +231,7 @@ struct TypingTests {
         press(.backspace)
         type("/")
         press(.up)
-        #expect(editor.menu?.selected == EditorCommand.allCases.count - 1)
+        #expect(editor.menu?.selected == EditorCommand.offered(inTitle: true).count - 1)
         press(.backspace)
         #expect(editor.menu == nil && outline == ["title "])
         try await settle()
@@ -188,25 +240,25 @@ struct TypingTests {
 
     @Test func listsIndentAndEnd() async throws {
         defer { window.close() }
-        type("- one\n")
+        type("Q\n- one\n")
         press(.tab)
         type("two\n")
-        #expect(editor.page.blocks.map(\.level) == [0, 1, 1])
+        #expect(editor.page.blocks.map(\.level) == [0, 0, 1, 1])
         press(.backspace)
         type("three")
-        #expect(outline == ["bullet one", "bullet two", "body three"])
+        #expect(outline == ["title Q", "bullet one", "bullet two", "body three"])
         try await settle()
         try expectViewsToMatch()
     }
 
     @Test func backspaceTakesBackAShortcut() async throws {
         defer { window.close() }
-        type("## ")
-        #expect(outline == ["subtitle "])
+        type("Q\n## ")
+        #expect(outline == ["title Q", "subtitle "])
         press(.backspace)
-        #expect(outline == ["title ## "])
+        #expect(outline == ["title Q", "body ## "])
         type("a")
-        #expect(outline == ["title ## a"])
+        #expect(outline == ["title Q", "body ## a"])
         try await settle()
         try expectViewsToMatch()
     }
@@ -277,7 +329,7 @@ struct TypingTests {
         type("y")
         press("\r", code: 36, .command)
         type("after")
-        #expect(outline == ["code if x\n    y", "body after"])
+        #expect(outline == ["title ", "code if x\n    y", "body after"])
         try await settle()
         try expectViewsToMatch()
     }
@@ -323,6 +375,277 @@ struct TypingTests {
         type("\n")
         try await settle()
         #expect(try caret().glides == 0)
+    }
+
+    /// Does something with the mouse at a point, measured from the window's top left. It goes through the event
+    /// queue, as the real thing does.
+    private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws {
+        let height = try #require(window.contentView).frame.height
+        NSApp.postEvent(try #require(NSEvent.mouseEvent(
+            with: type, location: CGPoint(x: x, y: height - y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1
+        )), atStart: false)
+    }
+
+    private func click(_ x: CGFloat, _ y: CGFloat) async throws {
+        try mouse(.leftMouseDown, x, y)
+        try mouse(.leftMouseUp, x, y)
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    /// Picks up a block by the dots beside it and holds it with the pointer at a height in the window.
+    private func pickUp(_ index: Int, holdAt end: CGFloat) async throws {
+        let frame = try frame(index)
+        let x = editor.viewport.minX - 21, start = frame.minY + min(12, frame.height / 2)
+        // The pointer itself stays where it is, so the page has to be told.
+        editor.hover(at: CGPoint(x: x, y: start))
+        try await Task.sleep(for: .milliseconds(250))
+        try mouse(.leftMouseDown, x, start)
+        for step in 1...8 {
+            try mouse(.leftMouseDragged, x, start + (end - start) * CGFloat(step) / 8)
+            try await Task.sleep(for: .milliseconds(16))
+        }
+    }
+
+    private func letGo(at y: CGFloat) async throws {
+        try mouse(.leftMouseUp, editor.viewport.minX - 21, y)
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    /// Waits for the page to be still. The window's first click only brings it to life, so that one goes beside the card.
+    private func getReadyToClick() async throws {
+        try await Task.sleep(for: .milliseconds(500))
+        try await click(20, 400)
+    }
+
+    private func frame(_ index: Int) throws -> CGRect { try #require(editor.frames[editor.page.blocks[index].id]) }
+
+    @Test(arguments: [false, true])
+    func clickBesideAGapStartsALineThere(isOnTheRight: Bool) async throws {
+        defer { window.close() }
+        type("One\n```two")
+        try await getReadyToClick()
+        let x = isOnTheRight ? editor.viewport.maxX + 18 : editor.viewport.minX - 18
+        try await click(x, try frame(0).maxY + 5)
+        #expect(outline == ["title One", "body ", "code two"])
+        #expect(editor.page.index == 1)
+        try expectViewsToMatch()
+        type("new")
+        #expect(outline == ["title One", "body new", "code two"])
+        // Beside a line, the caret goes in it.
+        try await click(x, try frame(0).midY)
+        #expect(editor.page.blocks.count == 3 && editor.page.index == 0)
+        #expect(editor.page.selection.lowerBound == (isOnTheRight ? 3 : 0))
+        undo()
+        undo()
+        #expect(outline == ["title One", "code two"])
+    }
+
+    @Test func blocksAreDraggedIntoAnotherOrder() async throws {
+        defer { window.close() }
+        type("One\nTwo\n- Three\n/sep\n```four")
+        #expect(outline == ["title One", "body Two", "bullet Three", "separator ", "code four"])
+        try await getReadyToClick()
+        let focus = editor.page.focus
+        let below = try frame(2).maxY - 8
+        try await pickUp(1, holdAt: below)
+        #expect(editor.drag?.index == 2)
+        try await Task.sleep(for: .milliseconds(400))
+        // Holds still under a pointer that does, once the others have made room.
+        #expect(abs(try #require(editor.frames[editor.page.blocks[1].id]).minY + 12 - below) < 1)
+        try await letGo(at: below)
+        #expect(editor.drag == nil)
+        let moved = ["title One", "bullet Three", "body Two", "separator ", "code four"]
+        #expect(outline == moved && editor.page.focus == focus)
+        try expectViewsToMatch()
+        type("!")
+        #expect(outline.last == "code four!")
+        undo()
+        undo()
+        #expect(outline == ["title One", "body Two", "bullet Three", "separator ", "code four"])
+        try await Task.sleep(for: .milliseconds(500))
+        try expectViewsToMatch()
+
+        // The code, which has the caret in it, and a separator. Neither goes above the title.
+        let top = try frame(0).minY
+        try await pickUp(4, holdAt: top)
+        try await letGo(at: top)
+        #expect(outline.prefix(2) == ["title One", "code four"] && editor.page.index == 1)
+        try await pickUp(4, holdAt: top)
+        try await letGo(at: top)
+        #expect(outline.prefix(2) == ["title One", "separator "])
+        try expectViewsToMatch()
+
+        // The title has no dots to drag it by.
+        try await pickUp(0, holdAt: try frame(3).midY)
+        #expect(editor.drag == nil)
+        try await letGo(at: try frame(3).midY)
+        #expect(outline.prefix(2) == ["title One", "separator "])
+    }
+
+    /// It's shown as the title while it's held there, and the old title as Body.
+    @Test func aBlockDroppedOnTheTitleReplacesIt() async throws {
+        defer { window.close() }
+        type("A question that goes on for long enough to need a second line\nTwo\n- Three\n```four")
+        try await getReadyToClick()
+        let before = outline, top = try frame(0).minY + 14
+        try await pickUp(2, holdAt: top)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(editor.arranged.map(\.kind) == [.title, .body, .body, .code])
+        try await letGo(at: top)
+        #expect(outline == ["title Three", "body " + before[0].dropFirst(6), "body Two", "code four"])
+        try expectViewsToMatch()
+        undo()
+        #expect(outline == before)
+        try await Task.sleep(for: .milliseconds(500))
+        try expectViewsToMatch()
+
+        // Held there, then taken away again.
+        let bottom = try frame(3).maxY
+        try await pickUp(1, holdAt: top)
+        for y in [top, bottom] { try mouse(.leftMouseDragged, editor.viewport.minX - 21, y) }
+        try await Task.sleep(for: .milliseconds(300))
+        try await letGo(at: bottom)
+        #expect(outline == [before[0], before[2], before[3], before[1]])
+        try expectViewsToMatch()
+    }
+
+    @Test func anEmptyTitleGivesItsPlaceToTheLineBelow() async throws {
+        defer { window.close() }
+        type("One\nTwo\n```x")
+        try await settle()
+        press(.up, .up)
+        for _ in 0..<3 { press(.left) }
+        press(.enter)
+        #expect(outline == ["title ", "body One", "body Two", "code x"] && editor.page.index == 1)
+        try await Task.sleep(for: .milliseconds(400))
+        press(.up)
+        press(.backspace)
+        #expect(outline == ["title One", "body Two", "code x"] && editor.page.selection == 0..<0)
+        try await settle()
+        try expectViewsToMatch()
+        type("!")
+        #expect(outline.first == "title !One")
+    }
+
+    /// Held near the bottom of a page that doesn't fit, a block goes on to the end of it.
+    @Test func draggingABlockScrollsTheCard() async throws {
+        defer { window.close() }
+        type("One" + String(repeating: "\nMore", count: 30))
+        try await getReadyToClick()
+        press(.up)
+        for _ in 0..<30 { press(.up) }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!editor.fits && editor.page.index == 0)
+        let bottom = editor.viewport.maxY - 2
+        try await pickUp(1, holdAt: bottom)
+        try await Task.sleep(for: .milliseconds(1800))
+        #expect(editor.drag?.index == 30)
+        let id = editor.page.blocks[1].id
+        try await letGo(at: bottom)
+        #expect(editor.page.blocks.last?.id == id && editor.page.index == 0)
+        try expectViewsToMatch()
+    }
+
+    private enum Leaving: CaseIterable { case topOfCard, bottomOfCard, besideALine, inText, arrow }
+
+    /// A line made by a click, and left with nothing on it, doesn't stay.
+    @Test(arguments: Leaving.allCases)
+    private func aBlankLineFromAClickGoesWhenTheCaretLeaves(by way: Leaving) async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree")
+        try await getReadyToClick()
+        let side = editor.viewport.minX - 18
+        try await click(side, try frame(0).maxY + 5)
+        #expect(outline == ["title One", "body ", "body Two", "body Three"])
+        let lines = ["title One", "body Two", "body Three"]
+        switch way {
+        case .topOfCard:
+            try await click(400, editor.viewport.minY - 40)
+            #expect(outline == lines && editor.page.index == 0)
+        case .bottomOfCard:
+            try await click(400, editor.viewport.maxY + 20)
+            #expect(outline == lines + ["body "] && editor.page.index == 3)
+        case .besideALine:
+            try await click(side, try frame(3).midY)
+            #expect(outline == lines && editor.page.index == 2 && editor.page.selection == 0..<0)
+        case .inText:
+            // The text moves up as the line goes, which mustn't select any of it.
+            try await click(try frame(3).minX + 200, try frame(3).midY)
+            #expect(outline == lines && editor.page.index == 2 && editor.page.selection == 5..<5)
+        case .arrow:
+            press(.down)
+            try await settle()
+            #expect(outline == lines && editor.page.index == 1)
+        }
+        try expectViewsToMatch()
+        // The line that went isn't a step to undo.
+        if editor.page.blocks.count > lines.count {
+            undo()
+            #expect(outline == lines)
+        }
+        undo()
+        #expect(outline == ["title One", "body Two", "body "])
+    }
+
+    @Test func aLineFromAClickStaysOnceItIsUsed() async throws {
+        defer { window.close() }
+        type("One\nTwo")
+        try await getReadyToClick()
+        let side = editor.viewport.minX - 18
+        try await click(side, try frame(0).maxY + 5)
+        press(.enter)
+        press(.down)
+        #expect(outline == ["title One", "body ", "body ", "body Two"])
+        undo()
+        undo()
+        #expect(outline == ["title One", "body Two"])
+
+        try await click(side, try frame(0).maxY + 5)
+        type("new")
+        press(.down)
+        #expect(outline == ["title One", "body new", "body Two"])
+        #expect(editor.finished().count == 3)
+        try await settle()
+        try await click(side, try frame(0).maxY + 5)
+        #expect(editor.page.blocks.count == 4)
+        #expect(editor.finished().map(\.text.string) == ["One", "new", "Two"])
+    }
+
+    @Test(arguments: [0, 40])
+    func clickAtTheTopIsOnTheTitleAndAtTheBottomStartsALine(lines: Int) async throws {
+        defer { window.close() }
+        type("One" + String(repeating: "\nMore", count: lines))
+        try await getReadyToClick()
+        let count = lines + 1
+        // On the word "Question", between it and the text, and right at the edge.
+        for (part, y) in [editor.viewport.minY - 40, editor.viewport.minY - 16, editor.viewport.minY - 56].enumerated() {
+            try await click(editor.viewport.minX + 90, y)
+            #expect(editor.page.blocks.count == count && editor.page.index == 0 && editor.page.selection == 3..<3, "click \(part)")
+            try expectViewsToMatch()
+        }
+        try await click(400, editor.viewport.maxY + 20)
+        #expect(editor.page.blocks.count == count + 1 && editor.page.index == count)
+        try expectViewsToMatch()
+        // The line it made is still blank, so there's no need for another.
+        try await click(400, editor.viewport.maxY + 20)
+        #expect(editor.page.blocks.count == count + 1)
+    }
+
+    /// A short side is as tall as the other one, so there's a lot of empty card under its text.
+    @Test func clickOnTheEmptyCardUnderAShortPageStartsALine() async throws {
+        defer { window.close() }
+        var card = Card(dueOn: .now)
+        card[.back] = (0..<12).map { Block(.body, "Line \($0)") }
+        window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
+        try await settle()
+        type("One")
+        try await getReadyToClick()
+        #expect(editor.viewport.height > 300)
+        try await click(editor.viewport.midX, editor.viewport.maxY - 60)
+        #expect(outline == ["title One", "body "] && editor.page.index == 1)
+        try expectViewsToMatch()
     }
 
     @Test func undoGoesWordByWord() async throws {

@@ -5,6 +5,14 @@ import Testing
 struct PageTests {
     private func page(_ blocks: Block..., caret: Int? = nil) -> Page { Page(blocks, caret: caret) }
 
+    /// Puts lines under a title, and the caret in the first of them.
+    private func under(_ blocks: Block..., caret: Int? = nil) -> Page {
+        var page = Page([Block(.title, "Q")] + blocks)
+        let caret = caret ?? blocks[0].text.length
+        page.select(caret..<caret, in: blocks[0].id)
+        return page
+    }
+
     private func type(_ text: String, into page: inout Page) {
         for letter in text {
             page.insert(String(letter))
@@ -18,52 +26,52 @@ struct PageTests {
 
     @Test(arguments: [Block.Kind.title, .subtitle, .heading, .strong, .body])
     func returnAfterALineStartsBody(kind: Block.Kind) {
-        var page = page(Block(kind, "One"))
+        var page = kind == .title ? page(Block(kind, "One")) : under(Block(kind, "One"))
         page.pressReturn()
-        #expect(outline(page) == ["\(kind) One", "body "])
-        #expect(page.index == 1)
+        #expect(outline(page).suffix(2) == ["\(kind) One", "body "])
+        #expect(page.index == page.blocks.count - 1)
     }
 
     @Test func returnInALineSplitsItAndKeepsItsStyle() {
-        var page = page(Block(.title, "OneTwo"), caret: 3)
+        var page = under(Block(.heading, "OneTwo"), caret: 3)
         page.pressReturn()
-        #expect(outline(page) == ["title One", "title Two"])
-        #expect(page.index == 1 && page.selection == 0..<0)
+        #expect(outline(page) == ["title Q", "heading One", "heading Two"])
+        #expect(page.index == 2 && page.selection == 0..<0)
     }
 
     @Test func returnAtTheStartMovesTheLineDown() {
-        let title = Block(.title, "One")
-        var page = page(title, caret: 0)
+        let heading = Block(.heading, "One")
+        var page = under(heading, caret: 0)
         page.pressReturn()
-        #expect(outline(page) == ["body ", "title One"])
-        #expect(page.focus == title.id)
+        #expect(outline(page) == ["title Q", "body ", "heading One"])
+        #expect(page.focus == heading.id)
     }
 
     @Test func returnGoesOnWithAListUntilABulletIsEmpty() {
-        var page = page(Block(.bullet, "One"))
+        var page = under(Block(.bullet, "One"))
         page.pressTab(isBackwards: false)
         page.pressReturn()
         #expect(page.block.kind == .bullet && page.block.level == 1)
         page.pressReturn()
-        #expect(outline(page) == ["bullet One", "body "])
+        #expect(outline(page) == ["title Q", "bullet One", "body "])
         #expect(page.block.level == 0)
     }
 
     @Test func returnOnAnEmptyLineEndsItsDecoration() {
-        var page = page(Block(.body, "One", decoration: .focus))
+        var page = under(Block(.body, "One", decoration: .focus))
         page.pressReturn()
         #expect(page.block.decoration == .focus)
         page.pressReturn()
-        #expect(page.blocks.count == 2 && page.block.decoration == nil)
+        #expect(page.blocks.count == 3 && page.block.decoration == nil)
     }
 
     @Test func returnInCodeIsANewLineOfIt() {
-        var page = page(Block(.code, "a"))
+        var page = under(Block(.code, "a"))
         page.pressReturn()
-        #expect(outline(page) == ["code a\n"])
+        #expect(outline(page) == ["title Q", "code a\n"])
         page.leaveBlock()
-        #expect(outline(page) == ["code a\n", "body "])
-        #expect(page.index == 1)
+        #expect(outline(page) == ["title Q", "code a\n", "body "])
+        #expect(page.index == 2)
     }
 
     // MARK: Backspace and delete
@@ -79,24 +87,24 @@ struct PageTests {
     }
 
     @Test func backspaceRemovesAnEmptyLineAbove() {
-        var page = page(Block(.title), Block(.body, "Two"))
-        page.select(0..<0, in: page.blocks[1].id)
+        var page = page(Block(.title, "One"), Block(.body), Block(.body, "Two"))
+        page.select(0..<0, in: page.blocks[2].id)
         page.pressBackspaceAtStart()
-        #expect(outline(page) == ["body Two"])
+        #expect(outline(page) == ["title One", "body Two"])
     }
 
     @Test func backspaceKeepsCodeAndTextApart() {
-        var page = page(Block(.code, "a"), Block(.body, "b"))
-        page.select(0..<0, in: page.blocks[1].id)
+        var page = under(Block(.code, "a"), Block(.body, "b"))
+        page.select(0..<0, in: page.blocks[2].id)
         page.pressBackspaceAtStart()
-        #expect(outline(page) == ["code a", "body b"])
-        #expect(page.index == 0 && page.selection == 1..<1)
+        #expect(outline(page) == ["title Q", "code a", "body b"])
+        #expect(page.index == 1 && page.selection == 1..<1)
     }
 
     @Test func backspaceRemovesEmptyCode() {
-        var page = page(Block(.code))
+        var page = under(Block(.code))
         page.pressBackspaceAtStart()
-        #expect(outline(page) == ["body "])
+        #expect(outline(page) == ["title Q", "body "])
     }
 
     @Test func deleteAtTheEndJoinsTheLineBelow() {
@@ -109,7 +117,7 @@ struct PageTests {
     // MARK: Tab
 
     @Test func tabIndentsBulletsUpToThreeLevels() {
-        var page = page(Block(.bullet, "One"))
+        var page = under(Block(.bullet, "One"))
         for _ in 0..<5 { page.pressTab(isBackwards: false) }
         #expect(page.block.level == 2)
         for _ in 0..<5 { page.pressTab(isBackwards: true) }
@@ -117,7 +125,7 @@ struct PageTests {
     }
 
     @Test func tabInCodeIsFourSpaces() {
-        var page = page(Block(.code))
+        var page = under(Block(.code))
         page.pressTab(isBackwards: false)
         #expect(page.block.text.string == "    ")
     }
@@ -125,13 +133,13 @@ struct PageTests {
     // MARK: Commands
 
     @Test func codeTakesOverAnEmptyLineAndGoesBelowAnother() {
-        var empty = page(Block(.body))
+        var empty = under(Block(.body))
         empty.setKind(.code)
-        #expect(outline(empty) == ["code "])
-        var written = page(Block(.body, "One"))
+        #expect(outline(empty) == ["title Q", "code "])
+        var written = under(Block(.body, "One"))
         written.setKind(.code)
-        #expect(outline(written) == ["body One", "code "])
-        #expect(written.index == 1)
+        #expect(outline(written) == ["title Q", "body One", "code "])
+        #expect(written.index == 2)
     }
 
     @Test func choosingADecorationAgainTakesItOff() {
@@ -160,11 +168,11 @@ struct PageTests {
 
     // MARK: Typed shortcuts
 
-    @Test(arguments: [("# ", Block.Kind.title), ("## ", .subtitle), ("### ", .heading), ("#### ", .strong), ("- ", .bullet), ("```", .code)])
+    @Test(arguments: [("## ", Block.Kind.subtitle), ("### ", .heading), ("#### ", .strong), ("- ", .bullet), ("```", .code)])
     func lineShortcuts(typed: String, kind: Block.Kind) {
-        var page = page(Block(.body))
+        var page = under(Block(.body))
         type(typed, into: &page)
-        #expect(outline(page) == ["\(kind) "])
+        #expect(outline(page) == ["title Q", "\(kind) "])
         #expect(page.selection == 0..<0)
     }
 
@@ -205,9 +213,171 @@ struct PageTests {
         var page = page(Block(.title, "One"))
         page.insert(" more\nTwo\nThree")
         #expect(outline(page) == ["title One more", "body Two", "body Three"])
-        var code = self.page(Block(.code))
+        var code = under(Block(.code))
         code.insert("a\nb")
-        #expect(outline(code) == ["code a\nb"])
+        #expect(outline(code) == ["title Q", "code a\nb"])
+    }
+
+    // MARK: New lines
+
+    @Test func aLineOpensAnywhereOnThePage() {
+        for index in 0...2 {
+            var page = page(Block(.title, "One"), Block(.code, "Two"))
+            page.openLine(at: index)
+            #expect(page.blocks.count == 3 && page.index == max(1, index) && page.block.kind == .body && page.block.text.isEmpty)
+        }
+    }
+
+    @Test func aBlankLineIsUsedInsteadOfAnother() {
+        var page = page(Block(.title, "One"), Block(.body), Block(.body, "Two"))
+        for index in 1...2 {
+            page.select(0..<0, in: page.blocks[0].id)
+            page.openLine(at: index)
+            #expect(page.blocks.count == 3 && page.index == 1)
+        }
+    }
+
+    @Test func removingABlankLineMovesTheCaretToItsNeighbour() {
+        var page = page(Block(.title, "One"), Block(.body, "Two"))
+        page.openLine(at: 1)
+        page.removeBlank(page.focus)
+        #expect(outline(page) == ["title One", "body Two"] && page.index == 0 && page.selection == 3..<3)
+        page.removeBlank(page.focus)
+        #expect(page.blocks.count == 2)
+        // An empty title stays.
+        var only = Page([Block(.title)])
+        only.removeBlank(only.focus)
+        #expect(only.blocks.count == 1)
+    }
+
+    @Test func aLineOpenedInAListOrBoxIsPartOfIt() {
+        var bullet = Block(.bullet, "Two", decoration: .block)
+        bullet.level = 1
+        var page = under(Block(.bullet, "One", decoration: .block), bullet, Block(.body, "Three"))
+        page.openLine(at: 3)
+        #expect(page.block.kind == .body && page.block.decoration == nil)
+        page.openLine(at: 2)
+        #expect(page.block.kind == .bullet && page.block.level == 1 && page.block.decoration == .block)
+    }
+
+    @Test func movingABlockKeepsTheCaretInItsLine() {
+        let one = Block(.heading, "One"), two = Block(.body, "Two"), three = Block(.bullet, "Three")
+        var page = under(one, two, three)
+        page.move(one.id, to: 3)
+        #expect(outline(page) == ["title Q", "body Two", "bullet Three", "heading One"] && page.focus == one.id)
+        page.move(three.id, to: 1)
+        #expect(outline(page) == ["title Q", "bullet Three", "body Two", "heading One"] && page.focus == one.id)
+        page.move(two.id, to: 9)
+        #expect(outline(page) == ["title Q", "bullet Three", "heading One", "body Two"])
+    }
+
+    // MARK: Title
+
+    @Test func aBlockPutOnTheTitleTakesItsPlace() {
+        var bullet = Block(.bullet, "Two", decoration: .focus)
+        bullet.level = 2
+        var page = page(Block(.title, "One", decoration: .block), Block(.body, "Three"), bullet)
+        let title = page.focus
+        page.move(bullet.id, to: 0)
+        #expect(outline(page) == ["title Two", "body One", "body Three"])
+        #expect(page.blocks[0].decoration == .focus && page.blocks[0].level == 0 && page.blocks[1].decoration == .block)
+        #expect(page.focus == title && page.index == 1)
+    }
+
+    @Test func codeAndSeparatorsStopUnderTheTitle() {
+        for block in [Block(.code, "x"), .separator(.light)] {
+            var page = page(Block(.title, "One"), Block(.body, "Two"), block)
+            page.move(block.id, to: 0)
+            #expect(page.blocks.map(\.kind) == [.title, block.kind, .body])
+        }
+    }
+
+    @Test func theTitleDoesNotMove() {
+        var page = page(Block(.title, "One"), Block(.body, "Two"))
+        page.move(page.blocks[0].id, to: 1)
+        #expect(outline(page) == ["title One", "body Two"])
+    }
+
+    @Test func aBlockPutOnAnEmptyTitleLeavesNothingBehind() {
+        var page = page(Block(.title), Block(.code, "x"), Block(.body, "Two"))
+        page.move(page.blocks[2].id, to: 0)
+        #expect(outline(page) == ["title Two", "code x"] && page.index == 0)
+    }
+
+    @Test func returnAtTheStartOfTheTitleEmptiesIt() {
+        let title = Block(.title, "One")
+        var page = page(title, Block(.body, "Two"), caret: 0)
+        page.pressReturn()
+        #expect(outline(page) == ["title ", "body One", "body Two"])
+        #expect(page.focus == title.id && page.selection == 0..<0)
+        page.pressBackspaceAtStart()
+        #expect(outline(page) == ["title One", "body Two"] && page.focus == title.id)
+    }
+
+    @Test func returnInTheTitleLeavesTheRestAsBody() {
+        var page = page(Block(.title, "OneTwo"), caret: 3)
+        page.pressReturn()
+        #expect(outline(page) == ["title One", "body Two"] && page.index == 1)
+    }
+
+    @Test func deletingAnEmptyTitleBringsUpTheLineBelow() {
+        for usesBackspace in [true, false] {
+            var text = page(Block(.title), Block(.bullet, "Two"), Block(.body, "Three"))
+            if usesBackspace { text.pressBackspaceAtStart() } else { text.pressDeleteAtEnd() }
+            #expect(outline(text) == ["title Two", "body Three"] && text.index == 0 && text.selection == 0..<0)
+            // Code can't be the title.
+            var code = page(Block(.title), Block(.code, "x"))
+            if usesBackspace { code.pressBackspaceAtStart() } else { code.pressDeleteAtEnd() }
+            #expect(outline(code) == ["title ", "code x"] && code.index == 0)
+        }
+    }
+
+    @Test func backspaceAtTheStartOfTheTitleOnlyTakesOffItsBox() {
+        var page = page(Block(.title, "One", decoration: .block), Block(.body, "Two"), caret: 0)
+        for _ in 0..<2 {
+            page.pressBackspaceAtStart()
+            #expect(outline(page) == ["title One", "body Two"] && page.block.decoration == nil)
+        }
+    }
+
+    @Test(arguments: ["# ", "## ", "### ", "#### ", "- "])
+    func theTitleKeepsItsStyle(typed: String) {
+        var page = page(Block(.title))
+        type(typed, into: &page)
+        #expect(outline(page) == [typed == "# " ? "title " : "title \(typed)"])
+        for kind in [Block.Kind.subtitle, .heading, .strong, .body, .bullet] { page.setKind(kind) }
+        #expect(page.block.kind == .title)
+    }
+
+    @Test func noOtherLineCanBeATitle() {
+        var page = under(Block(.body))
+        type("# a", into: &page)
+        page.setKind(.title)
+        #expect(outline(page) == ["title Q", "body # a"])
+    }
+
+    @Test func codeAndSeparatorsGoUnderAnEmptyTitle() {
+        var code = page(Block(.title))
+        type("```", into: &code)
+        #expect(outline(code) == ["title ", "code "] && code.index == 1)
+        var line = page(Block(.title, "One"), caret: 0)
+        line.insertSeparator(.regular)
+        #expect(outline(line) == ["title One", "separator ", "body "] && line.index == 2)
+    }
+
+    @Test func everySideGetsOneTitle() {
+        func kinds(_ blocks: Block...) -> [Block.Kind] {
+            var card = Card(dueOn: .now)
+            card[.back] = blocks
+            return card.back.map(\.kind)
+        }
+        #expect(kinds() == [.title])
+        #expect(kinds(Block(.subtitle, "One"), Block(.title, "Two")) == [.title, .subtitle])
+        #expect(kinds(Block(.body), Block(.bullet, "One"), Block(.body)) == [.title])
+        #expect(kinds(Block(.code, "x")) == [.title, .code])
+        #expect(kinds(.separator(.light), Block(.body, "One")) == [.title, .separator, .body])
+        // Left empty on purpose.
+        #expect(kinds(Block(.title), Block(.body, "One")) == [.title, .body])
     }
 
     // MARK: Separators
@@ -224,48 +394,54 @@ struct PageTests {
     }
 
     @Test func aSeparatorGoesBelowALineOrAboveItFromItsStart() {
-        var below = page(Block(.body, "One"), Block(.body, "Two"))
+        var below = under(Block(.body, "One"), Block(.body, "Two"))
         below.insertSeparator(.light)
-        #expect(outline(below) == ["body One", "separator ", "body ", "body Two"])
-        var above = page(Block(.body, "One"), caret: 0)
+        #expect(outline(below) == ["title Q", "body One", "separator ", "body ", "body Two"])
+        var above = under(Block(.body, "One"), caret: 0)
         above.insertSeparator(.light)
-        #expect(outline(above) == ["separator ", "body One"])
-        #expect(above.index == 1)
+        #expect(outline(above) == ["title Q", "separator ", "body One"])
+        #expect(above.index == 2)
     }
 
     @Test func deleteTakesAwayASeparatorBelow() {
         var page = page(Block(.body, "One"), .separator(.regular), Block(.body, "Two"))
         page.pressDeleteAtEnd()
-        #expect(outline(page) == ["body One", "body Two"])
+        #expect(outline(page) == ["title One", "body Two"])
     }
 
     @Test(arguments: ["---", "—-"])
     func dashesMakeASeparator(typed: String) {
-        var page = page(Block(.body))
+        var page = under(Block(.body))
         type(typed, into: &page)
-        #expect(outline(page) == ["separator ", "body "])
+        #expect(outline(page) == ["title Q", "separator ", "body "])
     }
 
     @Test func theCaretAlwaysHasALineToBeIn() {
-        var only = page(.separator(.regular))
-        #expect(outline(only) == ["separator ", "body "] && only.index == 1)
-        only = page(.separator(.regular), Block(.body, "One"), .separator(.regular))
-        #expect(only.index == 1 && only.line(1, from: 1) == nil)
-        only.select(below: 2)
-        #expect(outline(only).last == "body " && only.index == 3)
+        var page = page(.separator(.regular))
+        #expect(outline(page) == ["title ", "separator "] && page.index == 0 && page.line(1, from: 0) == nil)
+        page.select(below: 1)
+        #expect(outline(page) == ["title ", "separator ", "body "] && page.index == 2)
     }
 
     // MARK: Menu
 
     @Test func menuFindsNamesFirstThenOtherWords() {
-        #expect(EditorCommand.matching("") == EditorCommand.allCases)
-        #expect(EditorCommand.matching("b") == [.body, .bullet, .block, .bold, .focus])
-        #expect(EditorCommand.matching("code") == [.code, .inlineCode])
-        #expect(EditorCommand.matching("H2") == [.subtitle])
-        #expect(EditorCommand.matching("list") == [.bullet])
-        #expect(EditorCommand.matching("quote") == [.focus])
-        #expect(EditorCommand.matching("sep") == [.separator, .extraLightSeparator, .lightSeparator, .heavySeparator])
-        #expect(EditorCommand.matching("zzz").isEmpty)
+        func matching(_ query: String) -> [EditorCommand] { EditorCommand.matching(query, inTitle: false) }
+        #expect(matching("") == EditorCommand.allCases.filter { $0 != .title })
+        #expect(matching("b") == [.body, .bullet, .block, .bold, .focus])
+        #expect(matching("code") == [.code, .inlineCode])
+        #expect(matching("H2") == [.subtitle])
+        #expect(matching("list") == [.bullet])
+        #expect(matching("quote") == [.focus])
+        #expect(matching("sep") == [.separator, .extraLightSeparator, .lightSeparator, .heavySeparator])
+        #expect(matching("zzz").isEmpty)
+        #expect(matching("title").isEmpty)
+    }
+
+    @Test func menuOffersTheTitleNoOtherStyle() {
+        #expect(EditorCommand.matching("b", inTitle: true) == [.block, .bold, .focus])
+        #expect(EditorCommand.matching("code", inTitle: true) == [.code, .inlineCode])
+        #expect(EditorCommand.matching("sub", inTitle: true).isEmpty)
     }
 
     // MARK: Spacing

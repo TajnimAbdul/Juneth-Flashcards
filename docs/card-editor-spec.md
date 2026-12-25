@@ -10,11 +10,11 @@ Built into the app's edit mode, apart from equations. The sizes, gaps and moveme
 
 These are my choices rather than yours. Change any of them.
 
-1. **Three heading levels, not five.** In Craft, Title, Subtitle and Heading *are* H1, H2 and H3. Typing `/h1`, `/h2` or `/h3` finds them too.
+1. **Three heading levels, not five.** In Craft, Title, Subtitle and Heading *are* H1, H2 and H3. Typing `/h2` or `/h3` finds the last two.
 2. **The title is a little bigger than Craft's** (26, not 23). A card often holds only one question, which needs more presence than a title on a long page.
-3. **A new card's front starts as a Title, and its back as a Subtitle (for the one sentence hero answer).** You can type a quick question and answer without touching `/`. The title font should cover one sentence and pressing Returns goes to a new line and the font is Body.
+3. **Both sides start with one title, and it's always at the top.** See [The title](#the-title). The first Return goes on to Body.
 4. **Code has no colours at first.** Coloured code would come later.
-5. **Left out for now:** numbered lists, checkboxes, tables, images, and dragging blocks to reorder them.
+5. **Left out for now:** numbered lists, checkboxes, tables and images.
 
 ## Blocks
 
@@ -80,7 +80,7 @@ Strong and bold are different. Strong is a style for a whole line, and bold is f
 
 **Contents, in this order:**
 
-1. Title, Subtitle, Heading, Strong, Body
+1. Subtitle, Heading, Strong, Body
 2. Bullet
 3. Code block, Equation block, then the four separators
 4. Focus, Block
@@ -131,9 +131,48 @@ It is one flat list. Craft uses submenus because it has far more commands.
 
 ⌘Z undoes one step at a time, and a style change is its own step. Command + shift + Z redos.
 
+## Clicks outside the text
+
+| Where | What happens |
+|---|---|
+| Top of the card, above the title | The cursor goes in the title |
+| Bottom of the card, below the last line | New Body line at the bottom |
+| Beside the text, level with the gap between two lines | New Body line in the gap. Between two bullets it's a bullet, and inside a Focus or Block it's part of it |
+| Beside a line | The cursor goes in that line, at the end nearest the click |
+| In the gap itself, between two lines | The cursor goes in the nearest one |
+
+A line made by a click goes away again if the cursor leaves it with nothing on it, or editing ends. Pressing Return on it keeps it, and so does writing on it. Blank lines made with Return stay.
+
+If there's already a blank line there, the cursor goes in that instead of adding another. The clickable area beside a gap reaches 6 points over the lines on either side, as gaps can be as small as 4.
+
+## The title
+
+The first line of each side is its title: the question on the front, and the answer on the back. It's always in the Title style, and no other line can be. It can have a Focus or Block, and bold, italic and inline code.
+
+- Nothing goes above it. A click at the top of the card goes in the title.
+- An empty one shows a faint "Question" or "Answer", also while studying if there's something under it.
+- **Dragging:** it has no dots, so it can't be dragged. A block dropped on it becomes the title, and the old one goes under it as Body. Both keep their Focus or Block. While the block is held there, both already look that way. A bullet loses its dot. An empty title is simply replaced. Code and separators can't be a title, so they go right under it.
+- **Return** at its very start empties it and leaves the old title below as Body. In the middle, what's after the cursor becomes Body.
+- **Backspace** on an empty one brings the line below up to be the title, and so does Delete. Code and separators stay where they are. At the start of one with text in it, Backspace only takes off a Focus or Block.
+- **Commands:** on the title, the `/` menu leaves out the text styles and Bullet, and `## ` or `- ` stay as typed. A code block or separator goes below it. On other lines, the menu leaves out Title, and `# ` stays as typed.
+- **Older cards:** the first line of each side becomes its title, unless it's code or a separator, which get an empty title above them. Any other Title becomes a Subtitle.
+
+## The block with the cursor
+
+It has a darker shade of the card behind it, which goes with the cursor to another block at once. On a card too dark for that, it's lighter. The "Caret shade" slider sets how much.
+
+## Dragging blocks
+
+- Six dots show in the margin beside the block under the pointer, or else beside the one with the cursor. Dragging them moves the block up or down the page. Dragging the text itself still selects it.
+- The block stays under the pointer, with a shadow, and the others slide out of its way on the usual spring.
+- Its place is the one nearest to where it's held. Letting go settles it there, as one step to undo. The cursor stays in the block it was in.
+- A bar or box of its own goes along with the block. Next to others with the same one, it joins them.
+- Held near the top or bottom of a card that doesn't fit, it scrolls the card.
+- Clicking the dots is the same as clicking beside the line.
+
 ## Shortcuts without the menu
 
-Typed at the start of a line: `# `, `## ` and `### ` for the three headings, `#### ` for Strong, `- ` for a bullet, `> ` for Focus, ` ``` ` for a code block, `---` for a regular separator, and `$$` for an equation block. Pressing Backspace straight afterwards gives back the characters you typed.
+Typed at the start of a line: `## ` and `### ` for Subtitle and Heading, `#### ` for Strong, `- ` for a bullet, `> ` for Focus, ` ``` ` for a code block, `---` for a regular separator, and `$$` for an equation block. Pressing Backspace straight afterwards gives back the characters you typed.
 
 ## How it should feel
 
@@ -195,8 +234,7 @@ Old cards are converted once, the first time the new version opens. A copy of th
 | Question | Title |
 | Code | Code block |
 | Hint | Body |
-| Answer, 80 characters or fewer | Subtitle |
-| Longer answer | Body |
+| Answer | Title |
 | Detail | Body |
 | Note | Body with the Block decoration, close to how it looks today |
 

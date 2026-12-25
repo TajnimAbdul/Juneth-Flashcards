@@ -12,19 +12,14 @@ nonisolated struct CardStyle: Codable, Hashable, Sendable {
 
 nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     /// Each side is a small page, written as blocks.
-    enum Side: Sendable {
-        case front, back
-
-        /// What an empty side starts as.
-        var firstKind: Block.Kind { self == .front ? .title : .subtitle }
-    }
+    enum Side: Sendable { case front, back }
 
     var id = UUID()
     /// A short name. Cards written by hand have none and go by the first line of their front.
     var name: String?
-    /// Neither side ever runs out of blocks: a blank one has a single empty line.
-    var front = [Block(Side.front.firstKind)]
-    var back = [Block(Side.back.firstKind)]
+    /// Both sides always start with a title, and have no other. On a blank one, that's all there is.
+    private(set) var front = [Block(.title)]
+    private(set) var back = [Block(.title)]
     var mastery = Mastery(day: 0)
     var dueOn: Date
     var reviewedOn: Date?
@@ -39,9 +34,8 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     subscript(side: Side) -> [Block] {
         get { side == .front ? front : back }
         set {
-            let blocks = newValue.trimmed
-            let kept = blocks.isEmpty ? [Block(side.firstKind)] : blocks
-            if side == .front { front = kept } else { back = kept }
+            let blocks = newValue.trimmed.titled
+            if side == .front { front = blocks } else { back = blocks }
         }
     }
 }
@@ -49,9 +43,6 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
 /// Cards used to have a fixed set of texts instead of pages.
 nonisolated extension Card {
     private enum OldKeys: String, CodingKey { case question, code, hint, answer, detail, note }
-
-    /// Answers up to this long were set as a headline.
-    private static let longestShortAnswer = 80
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -88,7 +79,7 @@ nonisolated extension Card {
     ) {
         self.init(id: id, name: name, mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn)
         self[.front] = [Block(.title, question)] + [code.map { Block(.code, $0) }, hint.map { Block(.body, $0) }].compactMap { $0 }
-        self[.back] = [Block(answer.count <= Self.longestShortAnswer ? .subtitle : .body, answer)]
+        self[.back] = [Block(.title, answer)]
             + [detail.map { Block(.body, $0) }, note.map { Block(.body, $0, decoration: .block) }].compactMap { $0 }
     }
 

@@ -193,6 +193,10 @@ final class BlockTextView: NSTextView {
         }
     }
 
+    func correct(_ text: RichText) {
+        if !hasMarkedText(), text != written { setText(text) }
+    }
+
     func adopt(_ text: RichText, selection: Range<Int>, typing: InlineStyles?) {
         guard !hasMarkedText() else { return }
         if text != written { setText(text) }
@@ -235,6 +239,12 @@ final class BlockTextView: NSTextView {
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
         if !isAdopting, inserted == nil, isFirstResponder { editor.select(selection, in: self) }
+    }
+
+    /// Only returns once the button is up, as selecting text goes on until then.
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        editor.finishClick()
     }
 
     // MARK: Caret
@@ -321,8 +331,8 @@ final class BlockTextView: NSTextView {
     /// The page keeps track of changes. Given an undo manager, a text view adds steps of its own to it.
     override var undoManager: UndoManager? { nil }
 
-    @objc func undo(_ sender: Any?) { editor.undoManager.undo() }
-    @objc func redo(_ sender: Any?) { editor.undoManager.redo() }
+    @objc func undo(_ sender: Any?) { editor.undo() }
+    @objc func redo(_ sender: Any?) { editor.redo() }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {
@@ -371,14 +381,25 @@ final class BlockTextView: NSTextView {
     /// How far across the window the caret is.
     var caretColumn: CGFloat { convert(caretFrame.origin, to: nil).x }
 
-    /// The place in the first or last line nearest a column of the window.
-    func offset(inFirstLine: Bool, column: CGFloat) -> Int {
+    /// The place nearest a column of the window, in whichever line is nearest a distance from the block's top.
+    func offset(y: CGFloat, column: CGFloat) -> Int {
         let half = (look?.style.lineHeight ?? 0) / 2
         let x = convert(CGPoint(x: column, y: 0), from: nil).x
-        return characterIndexForInsertion(at: CGPoint(x: x, y: inFirstLine ? half : bounds.height - half))
+        return characterIndexForInsertion(at: CGPoint(x: x, y: max(half, min(y, bounds.height - half))))
     }
 
     // MARK: Scrolling
+
+    /// The one the page is in. Code has another of its own inside it.
+    var pageScroll: NSScrollView? {
+        var found: NSScrollView?
+        var view = superview
+        while let next = view {
+            if let scroll = next as? NSScrollView { found = scroll }
+            view = next.superview
+        }
+        return found
+    }
 
     /// The original only scrolls a scroll view of the text's own. This one's belongs to the card.
     override func scrollRangeToVisible(_ range: NSRange) {

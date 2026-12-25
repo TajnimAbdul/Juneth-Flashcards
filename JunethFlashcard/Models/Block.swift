@@ -13,6 +13,9 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
             case .body, .bullet, .code, .separator: false
             }
         }
+
+        /// Whether a block of this kind turns into the title when it's put at the top.
+        var canBeTitle: Bool { self != .code && self != .separator }
     }
 
     /// Goes on top of any text, without changing how the text itself is set.
@@ -54,6 +57,12 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
     /// Whether there's nothing on it to see.
     var isBlank: Bool { kind != .separator && text.isBlank }
 
+    /// Only its bar or box stays as it was.
+    mutating func makeTitle() {
+        kind = .title
+        level = 0
+    }
+
     init(_ kind: Kind, _ text: RichText = RichText(), decoration: Decoration? = nil) {
         self.kind = kind
         self.text = text
@@ -68,10 +77,18 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
 nonisolated extension [Block] {
     var isBlank: Bool { allSatisfy(\.isBlank) }
 
-    /// Without the blank lines at either end.
+    /// Without the blank lines at either end, apart from an empty title with something under it.
     var trimmed: [Block] {
         guard let first = firstIndex(where: { !$0.isBlank }),
               let last = lastIndex(where: { !$0.isBlank }) else { return [] }
-        return Array(self[first...last])
+        return Array(self[(self[0].kind == .title ? 0 : first)...last])
+    }
+
+    /// With a title at the top, and no other.
+    var titled: [Block] {
+        var blocks = self
+        if blocks.first?.kind.canBeTitle == true { blocks[0].makeTitle() } else { blocks.insert(Block(.title), at: 0) }
+        for index in blocks.indices.dropFirst() where blocks[index].kind == .title { blocks[index].kind = .subtitle }
+        return blocks
     }
 }

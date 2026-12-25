@@ -171,7 +171,7 @@ struct LibraryStoreTests {
         let card = store.decks[0].cards[0]
         store.write([Block(.body, "One"), .separator(.light), Block(.body)], on: .back, of: card.id)
         let back = try #require(store.card(card.id)?.back)
-        #expect(back.map(\.kind) == [.body, .separator])
+        #expect(back.map(\.kind) == [.title, .separator])
         #expect(try JSONDecoder().decode([Block].self, from: JSONEncoder().encode(back)) == back)
     }
 
@@ -180,13 +180,13 @@ struct LibraryStoreTests {
         let card = store.decks[0].cards[0]
         store.write([Block(.code), Block(.body, " ")], on: .back, of: card.id)
         let back = try #require(store.card(card.id)?.back)
-        #expect(back.map(\.kind) == [.subtitle] && back.isBlank)
+        #expect(back.map(\.kind) == [.title] && back.isBlank)
     }
 
     @Test func aCardGoesByItsNameOrTheFirstLineOfItsFront() {
         var card = Card(dueOn: .now)
         #expect(card.title == "New card")
-        card.front = [Block(.body), Block(.title, "  A question "), Block(.body, "More")]
+        card[.front] = [Block(.body), Block(.title, "  A question "), Block(.body, "More")]
         #expect(card.title == "A question")
         card.name = "Name"
         #expect(card.title == "Name")
@@ -214,10 +214,10 @@ struct LibraryStoreTests {
         #expect(card.dueOn == Date(timeIntervalSinceReferenceDate: 12) && card.reviewedOn == Date(timeIntervalSinceReferenceDate: 6))
         #expect(card.front.map(\.kind) == [.title, .code, .body])
         #expect(card.front.map(\.text.string) == ["Q", "  c\nd", "H"])
-        #expect(card.back.map(\.kind) == [.subtitle, .body, .body])
+        #expect(card.back.map(\.kind) == [.title, .body, .body])
         #expect(card.back.map(\.text.string) == ["A", "D", "O"])
         #expect(card.back.map(\.decoration) == [nil, nil, .block])
-        #expect(store.decks[0].cards[1].back.map(\.kind) == [.body])
+        #expect(store.decks[0].cards[1].back.map(\.kind) == [.title])
 
         #expect(try Data(contentsOf: copy) == old)
         store.finishReview()
@@ -285,7 +285,7 @@ struct LibraryStoreTests {
         #expect(store.dueCards.contains { $0.id == id })
         let blank = try #require(store.card(id))
         #expect(blank.isBlank)
-        #expect(blank.front.map(\.kind) == [.title] && blank.back.map(\.kind) == [.subtitle])
+        #expect(blank.front.map(\.kind) == [.title] && blank.back.map(\.kind) == [.title])
 
         store.write([Block(.subtitle, "Only an answer")], on: .back, of: id)
         #expect(store.card(id)?.isBlank == false)

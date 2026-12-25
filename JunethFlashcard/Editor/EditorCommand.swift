@@ -81,11 +81,16 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The title can't be set in another style, and no other line can be a title.
+    static func offered(inTitle: Bool) -> [EditorCommand] {
+        allCases.filter { inTitle ? ![.title, .subtitle, .heading, .strong, .body, .bullet].contains($0) : $0 != .title }
+    }
+
     /// Commands whose names start with what was typed, then those known by another word that does.
-    static func matching(_ query: String) -> [EditorCommand] {
-        let query = query.lowercased()
-        let named = allCases.filter { $0.name.lowercased().hasPrefix(query) }
-        return named + allCases.filter { command in
+    static func matching(_ query: String, inTitle: Bool) -> [EditorCommand] {
+        let query = query.lowercased(), offered = offered(inTitle: inTitle)
+        let named = offered.filter { $0.name.lowercased().hasPrefix(query) }
+        return named + offered.filter { command in
             !named.contains(command) && command.aliases.contains { $0.hasPrefix(query) }
         }
     }
