@@ -36,11 +36,11 @@ struct PageView: View {
         }
         .background {
             if let editor {
-                // The gaps between lines belong to the nearest one.
-                Color.clear
-                    .contentShape(.rect)
-                    .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { editor.click(at: $0.location) })
-                    .accessibilityHidden(true)
+                GeometryReader { page in
+                    // A scroll view keeps clicks under a short page to itself. As a background, this reaches down
+                    // to them without making the page any taller.
+                    ClickCatcher(editor: editor).frame(height: max(page.size.height, editor.viewport.height))
+                }
             }
         }
     }

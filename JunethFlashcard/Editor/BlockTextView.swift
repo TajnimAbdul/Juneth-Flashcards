@@ -371,11 +371,11 @@ final class BlockTextView: NSTextView {
     /// How far across the window the caret is.
     var caretColumn: CGFloat { convert(caretFrame.origin, to: nil).x }
 
-    /// The place in the first or last line nearest a column of the window.
-    func offset(inFirstLine: Bool, column: CGFloat) -> Int {
+    /// The place nearest a column of the window, in whichever line is nearest a distance from the block's top.
+    func offset(y: CGFloat, column: CGFloat) -> Int {
         let half = (look?.style.lineHeight ?? 0) / 2
         let x = convert(CGPoint(x: column, y: 0), from: nil).x
-        return characterIndexForInsertion(at: CGPoint(x: x, y: inFirstLine ? half : bounds.height - half))
+        return characterIndexForInsertion(at: CGPoint(x: x, y: max(half, min(y, bounds.height - half))))
     }
 
     // MARK: Scrolling

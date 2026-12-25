@@ -33,8 +33,12 @@ struct Flashcard: View {
         return ZStack {
             VStack(alignment: .leading, spacing: Spacing.lg) {
                 HStack(spacing: Spacing.sm) {
-                    DeckBadge(title: deck.title, palette: palette, face: face)
-                    Text(label).textStyle(.mono.face(face)).foregroundStyle(palette.muted)
+                    Group {
+                        DeckBadge(title: deck.title, palette: palette, face: face)
+                        Text(label).textStyle(.mono.face(face)).foregroundStyle(palette.muted)
+                    }
+                    // While editing, a click here is one at the top of the card.
+                    .allowsHitTesting(editor == nil)
                     Spacer(minLength: 0)
                     trailing
                 }
@@ -47,6 +51,7 @@ struct Flashcard: View {
                                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { pageHeight = $0 }
                         }
                         .scrollBounceBehavior(.basedOnSize)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.viewport = $0 }
                         // A new line shows at once, while the card is still growing to hold it.
                         .scrollClipDisabled(fits)
                         .onChange(of: fits, initial: true) { _, fits in editor.fits = fits }
@@ -67,6 +72,9 @@ struct Flashcard: View {
         }
         .contentTransition(.identity)
         .padding(Spacing.card)
+        .background {
+            if let editor { ClickCatcher(editor: editor) }
+        }
         // A taller card's text keeps its height while it fades, so it would hang out of a card that's shrinking.
         .clipShape(.rect(cornerRadius: Radius.card))
         .background(palette.background, in: .rect(cornerRadius: Radius.card))
@@ -97,6 +105,18 @@ struct Flashcard: View {
                 .padding(.vertical, -6)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Passes on clicks that miss a card's text while it's being written.
+struct ClickCatcher: View {
+    let editor: PageEditor
+
+    var body: some View {
+        Color.clear
+            .contentShape(.rect)
+            .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { editor.click(at: $0.location) })
+            .accessibilityHidden(true)
     }
 }
 

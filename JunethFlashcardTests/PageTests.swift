@@ -210,6 +210,35 @@ struct PageTests {
         #expect(outline(code) == ["code a\nb"])
     }
 
+    // MARK: New lines
+
+    @Test func aLineOpensAnywhereOnThePage() {
+        for index in 0...2 {
+            var page = page(Block(.title, "One"), Block(.code, "Two"))
+            page.openLine(at: index)
+            #expect(page.blocks.count == 3 && page.index == index && page.block.kind == .body && page.block.text.isEmpty)
+        }
+    }
+
+    @Test func aBlankLineIsUsedInsteadOfAnother() {
+        var page = page(Block(.title, "One"), Block(.body), Block(.body, "Two"))
+        for index in 1...2 {
+            page.select(0..<0, in: page.blocks[0].id)
+            page.openLine(at: index)
+            #expect(page.blocks.count == 3 && page.index == 1)
+        }
+    }
+
+    @Test func aLineOpenedInAListOrBoxIsPartOfIt() {
+        var bullet = Block(.bullet, "Two", decoration: .block)
+        bullet.level = 1
+        var page = page(Block(.bullet, "One", decoration: .block), bullet, Block(.body, "Three"))
+        page.openLine(at: 2)
+        #expect(page.block.kind == .body && page.block.decoration == nil)
+        page.openLine(at: 1)
+        #expect(page.block.kind == .bullet && page.block.level == 1 && page.block.decoration == .block)
+    }
+
     // MARK: Separators
 
     @Test func aSeparatorTakesOverAnEmptyLineAndTypingGoesOnUnderIt() {

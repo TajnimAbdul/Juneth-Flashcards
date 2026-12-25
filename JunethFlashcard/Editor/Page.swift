@@ -52,6 +52,26 @@ nonisolated struct Page: Equatable, Sendable {
         putCaret(in: blocks.count - 1, at: 0)
     }
 
+    /// Puts the caret on a new line above the block at `index`, or at the end of the page. A blank line that's
+    /// already there will do.
+    mutating func openLine(at index: Int) {
+        let above = blocks.indices.contains(index - 1) ? blocks[index - 1] : nil
+        let below = blocks.indices.contains(index) ? blocks[index] : nil
+        if let above, above.isBlank, above.kind != .code { return moveToEnd(of: index - 1) }
+        if let below, below.isBlank, below.kind != .code { return putCaret(in: index, at: 0) }
+        var line = Block(.body)
+        // Inside a list, a bar or a box, it's one more line of it.
+        if let above, let below {
+            if above.kind == .bullet, below.kind == .bullet {
+                line.kind = .bullet
+                line.level = below.level
+            }
+            if above.decoration == below.decoration { line.decoration = above.decoration }
+        }
+        blocks.insert(line, at: index)
+        putCaret(in: index, at: 0)
+    }
+
     mutating func select(_ range: Range<Int>, in id: Block.ID) {
         guard let target = blocks.first(where: { $0.id == id }) else { return }
         focus = id

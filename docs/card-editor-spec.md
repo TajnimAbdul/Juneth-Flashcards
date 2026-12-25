@@ -131,6 +131,18 @@ It is one flat list. Craft uses submenus because it has far more commands.
 
 ⌘Z undoes one step at a time, and a style change is its own step. Command + shift + Z redos.
 
+## Clicks outside the text
+
+| Where | What happens |
+|---|---|
+| Top of the card, above the first line | New Body line at the top |
+| Bottom of the card, below the last line | New Body line at the bottom |
+| Beside the text, level with the gap between two lines | New Body line in the gap. Between two bullets it's a bullet, and inside a Focus or Block it's part of it |
+| Beside a line | The cursor goes in that line, at the end nearest the click |
+| In the gap itself, between two lines | The cursor goes in the nearest one |
+
+If there's already a blank line there, the cursor goes in that instead of adding another. The clickable area beside a gap reaches 6 points over the lines on either side, as gaps can be as small as 4.
+
 ## Shortcuts without the menu
 
 Typed at the start of a line: `# `, `## ` and `### ` for the three headings, `#### ` for Strong, `- ` for a bullet, `> ` for Focus, ` ``` ` for a code block, `---` for a regular separator, and `$$` for an equation block. Pressing Backspace straight afterwards gives back the characters you typed.

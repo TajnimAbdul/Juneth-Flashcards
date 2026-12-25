@@ -41,9 +41,12 @@ struct TypingTests {
         }
     }
 
-    /// Shows a caret without having to come to the front.
-    private final class KeyWindow: NSWindow {
+    /// Shows a caret and takes clicks without having to come to the front. A window that isn't a panel gets no
+    /// clicks while the app is in the background.
+    private final class KeyWindow: NSPanel {
         override var isKeyWindow: Bool { true }
+        /// Leaves the keyboard with whatever else is being typed in.
+        override var canBecomeKey: Bool { false }
     }
 
     private let editor: PageEditor
@@ -53,7 +56,7 @@ struct TypingTests {
         FontLibrary.registerBundledFonts()
         let card = Card(dueOn: .now)
         editor = PageEditor(card, side: .front)
-        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
         window.orderBack(nil)
@@ -372,6 +375,85 @@ struct TypingTests {
         type("\n")
         try await settle()
         #expect(try caret().glides == 0)
+    }
+
+    /// Clicks a point, measured from the window's top left, through the event queue as a real click does.
+    private func click(_ x: CGFloat, _ y: CGFloat) async throws {
+        let height = try #require(window.contentView).frame.height
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: x, y: height - y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: 1
+            )), atStart: false)
+        }
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    /// Waits for the page to be still. The window's first click only brings it to life, so that one goes beside the card.
+    private func getReadyToClick() async throws {
+        try await Task.sleep(for: .milliseconds(500))
+        try await click(20, 400)
+    }
+
+    private func frame(_ index: Int) throws -> CGRect { try #require(editor.frames[editor.page.blocks[index].id]) }
+
+    @Test(arguments: [false, true])
+    func clickBesideAGapStartsALineThere(isOnTheRight: Bool) async throws {
+        defer { window.close() }
+        type("One\n```two")
+        try await getReadyToClick()
+        let x = isOnTheRight ? editor.viewport.maxX + 18 : editor.viewport.minX - 18
+        try await click(x, try frame(0).maxY + 5)
+        #expect(outline == ["title One", "body ", "code two"])
+        #expect(editor.page.index == 1)
+        try expectViewsToMatch()
+        type("new")
+        #expect(outline == ["title One", "body new", "code two"])
+        // Beside a line, the caret goes in it.
+        try await click(x, try frame(0).midY)
+        #expect(editor.page.blocks.count == 3 && editor.page.index == 0)
+        #expect(editor.page.selection.lowerBound == (isOnTheRight ? 3 : 0))
+        undo()
+        undo()
+        #expect(outline == ["title One", "code two"])
+    }
+
+    @Test(arguments: [0, 40])
+    func clickAtEitherEndOfTheCardStartsALineThere(lines: Int) async throws {
+        defer { window.close() }
+        type("One" + String(repeating: "\nMore", count: lines))
+        try await getReadyToClick()
+        let count = lines + 1
+        // On the word "Question", between it and the text, and right at the edge.
+        for (part, y) in [editor.viewport.minY - 40, editor.viewport.minY - 8, editor.viewport.minY - 56].enumerated() {
+            try await click(editor.viewport.minX + 90, y)
+            #expect(editor.page.blocks.count == count + 1 && editor.page.index == 0, "click \(part)")
+            try expectViewsToMatch()
+            undo()
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        try await click(400, editor.viewport.maxY + 20)
+        #expect(editor.page.blocks.count == count + 1 && editor.page.index == count)
+        try expectViewsToMatch()
+        // The line it made is still blank, so there's no need for another.
+        try await click(400, editor.viewport.maxY + 20)
+        #expect(editor.page.blocks.count == count + 1)
+    }
+
+    /// A short side is as tall as the other one, so there's a lot of empty card under its text.
+    @Test func clickOnTheEmptyCardUnderAShortPageStartsALine() async throws {
+        defer { window.close() }
+        var card = Card(dueOn: .now)
+        card[.back] = (0..<12).map { Block(.body, "Line \($0)") }
+        window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
+        try await settle()
+        type("One")
+        try await getReadyToClick()
+        #expect(editor.viewport.height > 300)
+        try await click(editor.viewport.midX, editor.viewport.maxY - 60)
+        #expect(outline == ["title One", "body "] && editor.page.index == 1)
+        try expectViewsToMatch()
     }
 
     @Test func undoGoesWordByWord() async throws {

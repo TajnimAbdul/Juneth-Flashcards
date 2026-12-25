@@ -27,6 +27,8 @@ final class PageEditor: Identifiable {
     var shownMenu: SlashMenu? { frames[page.focus] == nil ? nil : menu }
     /// Where each block is, in global coordinates.
     var frames: [Block.ID: CGRect] = [:]
+    /// The part of the card the page shows through, in global coordinates.
+    var viewport = CGRect.zero
     /// The menu, in global coordinates. A click there doesn't count as leaving the card.
     var menuFrame = CGRect.zero
 
@@ -168,15 +170,51 @@ final class PageEditor: Identifiable {
         if let menu, range.lowerBound <= menu.start || !range.isEmpty { closeMenu() } else if menu != nil { filterMenu() }
     }
 
-    /// Puts the caret in whichever line is nearest a point, in global coordinates.
+    /// Takes a click on the card outside its text, in global coordinates. At the top or bottom of the card, or
+    /// beside the gap between two lines, it starts a new line. Anywhere else, the caret goes in the nearest one.
     func click(at point: CGPoint) {
+        if let gap = gap(at: point) {
+            lastStep = .own
+            return change { $0.openLine(at: gap) }
+        }
         let nearest = page.blocks.min { distance(from: point, to: $0.id) < distance(from: point, to: $1.id) }
         if let nearest, nearest.kind == .separator, let index = page.blocks.firstIndex(of: nearest) {
             lastStep = .own
             return change { $0.select(below: index) }
         }
         guard let nearest, let view = views[nearest.id]?.view, let frame = frames[nearest.id] else { return }
-        moveCaret(to: view, isAtTop: point.y < frame.midY, column: point.x)
+        moveCaret(to: view, at: view.offset(y: point.y - frame.minY, column: point.x))
+    }
+
+    /// How far a gap reaches over the lines on either side of it, as some gaps are too small to hit.
+    private static let gapReach: CGFloat = 6
+
+    /// Where on the page a click starts a new line, if it does.
+    private func gap(at point: CGPoint) -> Int? {
+        let count = page.blocks.count
+        // A long page can go on out of sight past either end of the card.
+        if point.y < viewport.minY { return 0 }
+        if point.y > viewport.maxY { return count }
+        let edges = page.blocks.indices.compactMap(edges)
+        guard edges.count == count, let last = edges.last else { return nil }
+        if point.y > last.bottom { return count }
+        guard point.x < viewport.minX || point.x > viewport.maxX else { return nil }
+        let gaps = zip(edges, edges.dropFirst()).enumerated().map { (index: $0 + 1, top: $1.0.bottom, bottom: $1.1.top) }
+        return gaps
+            .filter { $0.top - Self.gapReach <= point.y && point.y <= $0.bottom + Self.gapReach }
+            .min { abs($0.top + $0.bottom - 2 * point.y) < abs($1.top + $1.bottom - 2 * point.y) }?
+            .index
+    }
+
+    /// The top and bottom of a block, with any box it's in.
+    private func edges(_ index: Int) -> (top: CGFloat, bottom: CGFloat)? {
+        let blocks = page.blocks, block = blocks[index], tuning = Tuning.shared.values
+        guard let frame = frames[block.id] else { return nil }
+        if block.kind == .code { return (frame.minY - tuning.codePadding, frame.maxY + tuning.codePadding) }
+        guard block.decoration == .block else { return (frame.minY, frame.maxY) }
+        let startsBox = index == 0 || blocks[index - 1].decoration != .block
+        let endsBox = index + 1 == blocks.count || blocks[index + 1].decoration != .block
+        return (frame.minY - (startsBox ? tuning.blockEnds : 0), frame.maxY + (endsBox ? tuning.blockEnds : 0))
     }
 
     private func distance(from point: CGPoint, to id: Block.ID) -> CGFloat {
@@ -185,7 +223,10 @@ final class PageEditor: Identifiable {
     }
 
     private func moveCaret(to view: BlockTextView, isAtTop: Bool, column: CGFloat) {
-        let offset = view.offset(inFirstLine: isAtTop, column: column)
+        moveCaret(to: view, at: view.offset(y: isAtTop ? 0 : .infinity, column: column))
+    }
+
+    private func moveCaret(to view: BlockTextView, at offset: Int) {
         var new = page
         new.select(offset..<offset, in: view.id)
         lastStep = .own
