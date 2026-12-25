@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The app's title over the cards still to study, then the cards already reviewed. When studying a deck,
-/// a clear glass card at the bottom adds to it, and turns into a red trash while a card is dragged, whether
-/// from the stage or from the queue. Cards in the queue can also be dragged into another order.
+/// a clear glass card at the bottom adds to it. It turns into a red trash while a card from the queue is dragged,
+/// or while the one from the stage is held over the queue. Cards in the queue can also be dragged into another order.
 struct StudyQueuePanel: View {
     let session: StudySession
     let palette: StudyPalette

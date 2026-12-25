@@ -12,7 +12,7 @@ struct BlockTextEditor: NSViewRepresentable {
     let label: String
 
     func makeNSView(context: Context) -> BlockHost {
-        let view = BlockTextView(id: block.id, editor: editor, isCode: block.kind == .code)
+        let view = BlockTextView(id: block.id, editor: editor, kind: block.kind)
         let host = BlockHost(view)
         updateNSView(host, context: context)
         return host
@@ -90,13 +90,15 @@ private extension CALayer {
     }
 }
 
-/// Types into itself, and leaves everything that reaches past its own block to the `PageEditor`.
+/// Types into itself, and leaves everything that reaches past its own block to the `PageEditor`. A separator has
+/// one too, never seen and always empty, to take the keys while it's selected.
 final class BlockTextView: NSTextView {
     static let unlimited = CGSize(width: 100_000, height: 100_000)
 
     let id: Block.ID
     let editor: PageEditor
 
+    private let isSeparator: Bool
     private var look: TextLook?
     /// True while the text or selection is being set from the page, which has no need to hear of it.
     private var isAdopting = false
@@ -109,9 +111,11 @@ final class BlockTextView: NSTextView {
     /// True while the caret comes in from another block. It's wherever it was last here, not where it's coming from.
     private var isArriving = false
 
-    init(id: Block.ID, editor: PageEditor, isCode: Bool) {
+    init(id: Block.ID, editor: PageEditor, kind: Block.Kind) {
+        let isCode = kind == .code
         self.id = id
         self.editor = editor
+        isSeparator = kind == .separator
         let storage = NSTextContentStorage()
         let manager = NSTextLayoutManager()
         let container = NSTextContainer(size: Self.unlimited)
@@ -166,7 +170,7 @@ final class BlockTextView: NSTextView {
         self.look = look
         setText(text)
         if isRestyled {
-            insertionPointColor = look.ink.nsColor
+            insertionPointColor = isSeparator ? .clear : look.ink.nsColor
             // The system's selection colour suits the app's appearance, which a deck's colours can go against.
             selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]
             typingAttributes = look.attributes(isFirstResponder ? editor.page.typingStyles : [])
@@ -272,7 +276,7 @@ final class BlockTextView: NSTextView {
     // MARK: Typing
 
     override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
-        guard super.shouldChangeText(in: range, replacementString: replacementString) else { return false }
+        guard !isSeparator, super.shouldChangeText(in: range, replacementString: replacementString) else { return false }
         inserted = replacementString ?? ""
         return true
     }
@@ -292,7 +296,7 @@ final class BlockTextView: NSTextView {
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         // Dictation can put in several lines at once, each of which is a block.
-        guard editor.page.focus == id, !text.contains("\n") else { return editor.type(text) }
+        guard editor.page.focus == id, !isSeparator, !text.contains("\n") else { return editor.type(text) }
         super.insertText(string, replacementRange: replacementRange)
     }
 

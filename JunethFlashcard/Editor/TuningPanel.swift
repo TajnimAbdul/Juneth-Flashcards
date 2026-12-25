@@ -73,7 +73,6 @@ struct TuningPanel: View {
             slider("Block ends", value(\.blockEnds), 0...28)
             slider("Code padding", value(\.codePadding), 4...32)
             slider("Line space", value(\.separatorSpace), 0...40)
-            slider("Line shade", value(\.separatorShade), 0.02...0.6, step: 0.01, decimals: 2)
             slider("Caret shade", value(\.caretShade), 0...0.3, step: 0.01, decimals: 2)
 
             section("Movement")

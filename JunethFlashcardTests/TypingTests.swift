@@ -96,8 +96,8 @@ struct TypingTests {
             (view as? BlockTextView).map { [$0] } ?? view.subviews.flatMap(views)
         }
         let shown = Dictionary(uniqueKeysWithValues: views(in: try #require(window.contentView)).map { ($0.id, $0) })
-        #expect(shown.count == editor.page.blocks.count { $0.kind != .separator }, sourceLocation: location)
-        for block in editor.page.blocks where block.kind != .separator { #expect(shown[block.id]?.written == block.text, sourceLocation: location) }
+        #expect(shown.count == editor.page.blocks.count, sourceLocation: location)
+        for block in editor.page.blocks { #expect(shown[block.id]?.written == block.text, sourceLocation: location) }
         let focused = try #require(window.firstResponder as? BlockTextView, sourceLocation: location)
         #expect(focused.id == editor.page.focus && focused.selection == editor.page.selection, sourceLocation: location)
     }
@@ -298,24 +298,83 @@ struct TypingTests {
         try expectViewsToMatch()
     }
 
-    @Test func arrowsStepOverSeparators() async throws {
+    @Test func arrowsStopOnSeparators() async throws {
         defer { window.close() }
         type("One\n/heavy\nTwo")
         #expect(outline == ["title One", "separator ", "body Two"])
         try await settle()
         try expectViewsToMatch()
         press(.up)
-        #expect(editor.page.index == 0)
-        press(.down)
-        #expect(editor.page.index == 2)
-        press(.left, .left, .left, .left)
-        #expect(editor.page.index == 0)
+        #expect(editor.page.index == 1)
+        try expectViewsToMatch()
+        press(.up)
+        // About as far across, though not as many letters in, as the title's are bigger.
+        #expect(editor.page.index == 0 && editor.page.selection.lowerBound > 0)
+        press(.down, .down)
+        #expect(editor.page.index == 2 && editor.page.selection.lowerBound >= 2)
+        for _ in 0..<editor.page.selection.lowerBound { press(.left) }
+        press(.left)
+        #expect(editor.page.index == 1)
+        press(.left)
+        #expect(editor.page.index == 0 && editor.page.selection == 3..<3)
+        press(.right)
+        #expect(editor.page.index == 1)
         press(.right)
         #expect(editor.page.index == 2 && editor.page.selection == 0..<0)
         press(.backspace)
         #expect(outline == ["title One", "body Two"])
         undo()
         #expect(outline == ["title One", "separator ", "body Two"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func aNewSeparatorIsSelected() async throws {
+        defer { window.close() }
+        type("One\nTwo\n/sep")
+        press(.enter)
+        #expect(outline == ["title One", "body Two", "separator "] && editor.page.index == 2)
+        try await settle()
+        try expectViewsToMatch()
+        press(.enter)
+        #expect(outline == ["title One", "body Two", "separator ", "body "] && editor.page.index == 3)
+        try await settle()
+        press(.backspace)
+        try await settle()
+        try expectViewsToMatch()
+        // Neither of these can go in the separator itself.
+        press(.enter, modifiers: .shift)
+        press(.backspace)
+        try await settle()
+        type("Three")
+        #expect(outline == ["title One", "body Two", "separator ", "body Three"])
+        try await settle()
+        try expectViewsToMatch()
+        press(.up)
+        press(.backspace)
+        #expect(outline == ["title One", "body Two", "body Three"])
+        #expect(editor.page.index == 1 && editor.page.selection == 3..<3)
+        undo()
+        #expect(outline == ["title One", "body Two", "separator ", "body Three"] && editor.page.index == 2)
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    /// Anywhere on its background, and by its dots.
+    @Test func aClickSelectsASeparator() async throws {
+        defer { window.close() }
+        type("One\n/sep\nTwo")
+        try await getReadyToClick()
+        let line = try frame(1)
+        for (x, y) in [(line.midX, line.midY), (line.midX, line.midY - 9), (line.minX + 3, line.midY + 9), (line.minX - 21, line.midY)] {
+            press(.down, .down)
+            #expect(editor.page.index == 2)
+            try await click(x, y)
+            #expect(outline == ["title One", "separator ", "body Two"] && editor.page.index == 1, "at \(x), \(y)")
+            try expectViewsToMatch()
+        }
+        press(.backspace)
+        #expect(outline == ["title One", "body Two"] && editor.page.index == 0)
         try await settle()
         try expectViewsToMatch()
     }

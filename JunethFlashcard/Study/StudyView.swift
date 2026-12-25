@@ -38,9 +38,11 @@ struct StudyView: View {
     @State private var isDragging = false
     /// Goes back to false when a drag is cut short too, which doesn't count as ending it.
     @GestureState private var isHeld = false
+    /// True while the card is held with the pointer over the study queue, which is when the trash shows.
+    @State private var isOverQueue = false
     /// True while the card would be deleted if it were dropped.
     @State private var isOverTrash = false
-    /// The add button, which is a trash while a card is dragged. In global coordinates.
+    /// The add button, which turns into the trash. In global coordinates.
     @State private var trashFrame = CGRect.zero
     /// The card the learner has been asked about deleting.
     @State private var deleting: Card?
@@ -548,6 +550,8 @@ struct StudyView: View {
                     height: min(limit.height, max(-limit.height, value.translation.height))
                 )
                 paintingDrag = drag
+                // Everything beside the stage, and nothing in focus mode, when the stage fills the window.
+                isOverQueue = CGRect(x: 0, y: 0, width: stage.minX, height: stage.maxY + Spacing.md).contains(value.location)
                 let isOver = isTrash(at: value.location)
                 if isOver != isOverTrash { withAnimation(Motion.hover) { isOverTrash = isOver } }
             }
@@ -573,7 +577,7 @@ struct StudyView: View {
     /// What the add button shows. It stays a trash until a card dropped on it has gone in.
     private var trash: TrashState {
         if case .binned(.some) = thrown?.exit { return .targeted }
-        return isOverTrash ? .targeted : isDragging ? .shown : .hidden
+        return isOverTrash ? .targeted : isDragging && isOverQueue ? .shown : .hidden
     }
 
     /// The add button is there only when one deck is being studied, and not in focus mode.

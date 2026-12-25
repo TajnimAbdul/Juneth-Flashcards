@@ -44,12 +44,12 @@ struct ColorTests {
     }
 
     @Test(arguments: [0xFFFFFF, 0x1C1C1E, 0xB17D55, 0xDEE8FC] as [UInt32])
-    func separatorsAreDarkerThanTheCard(card: UInt32) {
-        let separator = CardPalette(CardStyle(card: RGB(card)), .light).shaded(0.2)
-        #expect(separator.luminance < RGB(card).luminance - 0.08)
+    func shadesAreDarkerThanTheCard(card: UInt32) {
+        let shade = CardPalette(CardStyle(card: RGB(card)), .light).shaded(0.2)
+        #expect(shade.luminance < RGB(card).luminance - 0.08)
     }
 
-    @Test func aBlackCardGetsALighterSeparator() {
+    @Test func aBlackCardGetsALighterShade() {
         #expect(CardPalette(CardStyle(card: RGB(0x000000)), .dark).shaded(0.2).luminance > 0.1)
     }
 

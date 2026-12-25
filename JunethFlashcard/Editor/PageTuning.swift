@@ -28,8 +28,6 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
     var codePadding = 16.0
     /// Above and below a separator.
     var separatorSpace = 16.0
-    /// How much darker than the card a separator is.
-    var separatorShade = 0.2
     /// How much darker than the card the block with the caret in it is.
     var caretShade = 0.06
 
