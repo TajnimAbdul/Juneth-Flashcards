@@ -190,7 +190,7 @@ private struct CarouselCard: View {
         VStack(spacing: Spacing.md) {
             Rectangle().fill(palette.border).frame(height: 1)
             HStack {
-                Text("\(card.mastery.progress.percentText) edge dissolve")
+                Text("\(card.mastery.progress.percentText) mastery")
                     .textStyle(.mono.face(face))
                     .foregroundStyle(palette.muted)
                 Spacer()
