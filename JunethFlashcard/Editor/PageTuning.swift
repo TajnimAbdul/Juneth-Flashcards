@@ -35,9 +35,12 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
     var springBounce = 0.0
     /// How long the caret takes to follow a letter. The letter itself is never delayed.
     var caretGlide = 0.15
-    var menuFadeIn = 0.07
-    var menuFadeOut = 0.1
-    var menuScale = 0.96
+    var menuOpenFade = 0.1
+    var menuCloseFade = 0.1
+    /// The size the menu starts from. It grows a little too big, then springs back.
+    var menuOpenScale = 0.95
+    var menuSpringDuration = 0.25
+    var menuSpringBounce = 0.5
     /// Stretches every movement, to look at it closely.
     var slowMotion = 1.0
 
@@ -57,6 +60,7 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
     subscript(kind: Block.Kind) -> Text { self[keyPath: Self.keyPath(kind)] }
 
     var spring: Animation { .spring(duration: springDuration * slowMotion, bounce: springBounce) }
+    var menuSpring: Animation { .spring(duration: menuSpringDuration * slowMotion, bounce: menuSpringBounce) }
 
     func style(_ kind: Block.Kind, _ face: Typeface) -> TextStyle {
         let text = self[kind]

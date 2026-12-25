@@ -144,25 +144,29 @@ struct TypingTests {
         #expect(outline == ["title One", "title ", "bullet a"])
     }
 
-    /// It grows from the corner nearest the `/`, which stays still. On a full card that's its bottom one.
+    /// It springs a little past its size and back. The middle of the edge nearest the `/` stays still, which is
+    /// the bottom one on a full card.
     @Test(arguments: [false, true])
-    func menuOpensInPlace(isAbove: Bool) async throws {
+    func menuSpringsOpenInPlace(isAbove: Bool) async throws {
         defer { window.close() }
         if isAbove {
             type(String(repeating: "Line\n", count: 25))
             try await Task.sleep(for: .milliseconds(600))
         }
         type("/")
-        var corners: [CGPoint] = []
-        for _ in 0..<60 {
+        var frames: [CGRect] = []
+        for _ in 0..<150 {
             try await Task.sleep(for: .milliseconds(4))
-            let frame = editor.menuFrame
-            if frame != .zero { corners.append(CGPoint(x: frame.minX, y: isAbove ? frame.maxY : frame.minY)) }
+            if editor.menuFrame != .zero { frames.append(editor.menuFrame) }
         }
-        let last = try #require(corners.last)
+        let last = try #require(frames.last)
         let line = try #require(editor.frames[editor.page.focus])
-        #expect(isAbove == (editor.menuFrame.minY < line.minY))
-        #expect(corners.allSatisfy { abs($0.x - last.x) < 0.5 && abs($0.y - last.y) < 0.5 }, "\(Set(corners.map(\.debugDescription)))")
+        #expect(isAbove == (last.minY < line.minY))
+        #expect(frames.allSatisfy { abs($0.midX - last.midX) < 0.5 })
+        #expect(frames.allSatisfy { isAbove ? abs($0.maxY - last.maxY) < 0.5 : abs($0.minY - last.minY) < 0.5 })
+        #expect(abs(last.width - 245) < 0.1)
+        let widest = try #require(frames.map(\.width).max())
+        #expect((246...249).contains(widest))
     }
 
     @Test func menuFollowsTheArrowsAndClosesOnEscape() async throws {

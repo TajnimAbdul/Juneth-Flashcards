@@ -7,6 +7,8 @@ struct SlashMenuView: View {
     let palette: StudyPalette
     let window: CGSize
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     /// Kept while it's open, so it doesn't jump over the line as it gets shorter.
     @State private var isAbove: Bool
 
@@ -41,12 +43,9 @@ struct SlashMenuView: View {
 
     var body: some View {
         let line = Self.line(menu, editor)
-        let tuning = Tuning.shared.values
         let left = max(Self.margin, min(line.minX - Self.margin, window.width - Self.width - Self.margin))
         // The edge nearest the line, which stays still as the menu's height changes.
         let edge = isAbove ? line.minY - Self.gap : line.maxY + Self.gap
-        // A transition is for the whole view, which is as big as the window, so the menu's corner is a place in that.
-        let corner = UnitPoint(x: left / max(window.width, 1), y: edge / max(window.height, 1))
         rows
             .frame(width: Self.width, height: Self.height(menu.commands.count), alignment: .top)
             .clipShape(shape)
@@ -59,16 +58,28 @@ struct SlashMenuView: View {
                 if editor.menu != nil { editor.menuFrame = frame }
             }
             .onClickOutside(ignoring: []) { editor.closeMenu() }
-            .transition(.asymmetric(
-                insertion: .scale(scale: tuning.menuScale, anchor: corner).combined(with: .opacity)
-                    .animation(.easeOut(duration: tuning.menuFadeIn * tuning.slowMotion)),
-                removal: .scale(scale: tuning.menuScale, anchor: corner).combined(with: .opacity)
-                    .animation(.easeOut(duration: tuning.menuFadeOut * tuning.slowMotion))
-            ))
+            .transition(transition(from: CGPoint(x: left + Self.width / 2, y: edge)))
             .padding(.leading, left)
             .padding(.top, isAbove ? 0 : edge)
             .padding(.bottom, isAbove ? window.height - edge : 0)
             .frame(width: window.width, height: window.height, alignment: isAbove ? .bottomLeading : .topLeading)
+    }
+
+    /// Springs out of the middle of its edge nearest the line, and shrinks back into it.
+    private func transition(from point: CGPoint) -> AnyTransition {
+        let tuning = Tuning.shared.values
+        let fadeIn = Animation.easeInOut(duration: tuning.menuOpenFade * tuning.slowMotion)
+        let fadeOut = Animation.easeInOut(duration: tuning.menuCloseFade * tuning.slowMotion)
+        guard !reduceMotion else {
+            return .asymmetric(insertion: .opacity.animation(fadeIn), removal: .opacity.animation(fadeOut))
+        }
+        // A transition is for the whole view, which is as big as the window, so the point is a place in that.
+        let anchor = UnitPoint(x: point.x / max(window.width, 1), y: point.y / max(window.height, 1))
+        let scale = AnyTransition.scale(scale: tuning.menuOpenScale, anchor: anchor)
+        return .asymmetric(
+            insertion: scale.animation(tuning.menuSpring).combined(with: .opacity.animation(fadeIn)),
+            removal: scale.combined(with: .opacity).animation(fadeOut)
+        )
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.tile) }

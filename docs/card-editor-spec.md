@@ -146,9 +146,11 @@ Fixed rules:
 - The line you're working on changes at once. Only the things around it move.
 - With Reduce Motion on, changes happen at once.
 
-### One spring for everything
+### One spring for everything but the menu opening
 
-All the movement measured in Craft follows the same curve: a spring with no bounce and a response of 0.2 seconds. It covers most of the distance in the first 0.1 seconds, then settles gently. In SwiftUI that is `.spring(duration: 0.2, bounce: 0)`.
+All the other movement measured in Craft follows the same curve: a spring with no bounce and a response of 0.2 seconds. It covers most of the distance in the first 0.1 seconds, then settles gently. In SwiftUI that is `.spring(duration: 0.2, bounce: 0)`.
+
+The `/` menu opens with a spring of its own, which bounces: a response of 0.25 seconds and a damping of 0.5, or `.spring(duration: 0.25, bounce: 0.5)`. Three openings measured frame by frame agree on this to within a hundredth of a percent of the menu's size.
 
 | Measured in Craft | Response |
 |---|---|
@@ -165,10 +167,10 @@ The app's own animations are slower (0.34 s for the study queue). Those suit car
 | Moment | What you see |
 |---|---|
 | Typing, deleting, or moving with the arrow keys | The letter changes at once, and the caret glides to its new place in 0.15 s. Quick letters run together into one movement |
-| `/` menu opens | Starts to appear within 0.05 s of the `/`. Fades in over 0.07 s while growing from 96% to full size, from the edge nearest the line |
+| `/` menu opens | Starts to appear within 0.05 s of the `/`. Fades in over 0.1 s while it springs from 95% to just under 101%, back to just under full size, and settles. The middle of the edge nearest the line stays still |
 | Filtering | The names change at once. The menu's height follows on the spring, with the edge nearest the line staying still |
 | Typing again before it settles | The spring carries on from where it is, without restarting |
-| `/` menu closes | Fades out over 0.1 s while shrinking slightly towards the line |
+| `/` menu closes | Fades out over 0.1 s while shrinking to about 95%, towards the middle of the edge nearest the line. No bounce |
 | Line becomes a heading | The text changes size and weight in a single frame. The lines around it slide, and the menu is still fading as they do |
 | Return | The new line, its bullet and the cursor are there at once. Everything below slides down to make room |
 | Backspace on an empty bullet | The dot goes at once, and the cursor glides to the left edge |
