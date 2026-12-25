@@ -337,6 +337,96 @@ struct LibraryStoreTests {
         #expect(Set(store.library.order) == Set(store.decks.map(\.id)))
     }
 
+    private func addCard(to deck: Deck, in store: LibraryStore) throws -> Deck {
+        let id = try #require(store.addBlankCard(toDeck: deck.id))
+        store.write([Block(.title, "Another")], on: .front, of: id)
+        store.write([Block(.title, "Answer")], on: .back, of: id)
+        return try #require(store.deck(deck.id))
+    }
+
+    @Test func whatIsDeletedComesBackWhereItWas() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "library.json")
+        let store = makeStore(fileURL: url)
+        _ = try addCard(to: store.decks[1], in: store)
+        let before = store.library
+        let shown = [nil, store.folders[0].id].map { store.items(in: $0) }
+        let deck = store.decks[1], semester = store.folders[0], card = deck.cards[0]
+        for delete in [{ store.delete(deck.id) }, { store.delete(semester.id) }, { store.deleteCard(card.id) }] {
+            delete()
+            #expect(makeStore(fileURL: url).binnedItems == store.binnedItems)
+            store.restore(try #require(store.binnedItems.first).id)
+            #expect([nil, semester.id].map { store.items(in: $0) } == shown)
+            #expect(Set(store.library.order) == Set(before.order) && store.library.order.count == before.order.count)
+            #expect(store.binnedItems.isEmpty)
+        }
+    }
+
+    @Test func theBinIsClearedAfter30Days() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "library.json")
+        let store = makeStore(fileURL: url)
+        store.delete(store.decks[0].id)
+        let item = try #require(store.binnedItems.first)
+        #expect(store.daysLeft(for: item) == 30)
+        for _ in 1...29 { clock.nextDay() }
+        #expect(store.daysLeft(for: item) == 1 && store.binnedItems == [item])
+        #expect(makeStore(fileURL: url).binnedItems == [item])
+        clock.nextDay()
+        #expect(store.binnedItems.isEmpty)
+        #expect(makeStore(fileURL: url).library.bin.isEmpty)
+    }
+
+    /// In either order, nothing is lost or doubled.
+    @Test func aCardAndItsDeckComeBackSeparately() throws {
+        for cardFirst in [true, false] {
+            let store = makeStore()
+            let deck = try addCard(to: store.decks[1], in: store)
+            store.deleteCard(deck.cards[0].id)
+            store.delete(deck.id)
+            let (binnedDeck, binnedCard) = (store.binnedItems[0].id, store.binnedItems[1].id)
+            store.restore(cardFirst ? binnedCard : binnedDeck)
+            if cardFirst { #expect(store.deck(deck.id)?.cards == [deck.cards[0]]) }
+            store.restore(cardFirst ? binnedDeck : binnedCard)
+            #expect(Set(store.deck(deck.id)?.cards ?? []) == Set(deck.cards))
+            #expect(store.deck(deck.id)?.cards.count == deck.cards.count)
+            #expect(store.library.order.filter { $0 == deck.id }.count == 1)
+        }
+    }
+
+    @Test func aDeckWhoseFolderIsGoneComesBackToTheHomeScreen() throws {
+        let store = makeStore()
+        let semester = store.folders[0]
+        let deck = try #require(store.decks(in: semester).first)
+        store.delete(deck.id)
+        let item = store.binnedItems[0].id
+        store.delete(semester.id)
+        store.restore(item)
+        #expect(store.items(in: nil).contains { $0.id == deck.id })
+    }
+
+    @Test func blankThingsAreNotKeptAndTheBinCanBeEmptied() throws {
+        let store = makeStore()
+        store.deleteCard(try #require(store.addBlankCard(toDeck: store.decks[0].id)))
+        store.discardIfEmpty(store.createDeck().id)
+        #expect(store.binnedItems.isEmpty)
+        for deck in store.decks.prefix(3) { store.delete(deck.id) }
+        store.discard(store.binnedItems[1].id)
+        #expect(store.binnedItems.count == 2)
+        store.emptyBin()
+        #expect(store.library.bin.isEmpty)
+    }
+
+    /// Libraries saved before there was a bin have none.
+    @Test func readsALibrarySavedWithoutABin() throws {
+        let library = makeStore().library
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(library)) as? [String: Any])
+        json["bin"] = nil
+        #expect(try JSONDecoder().decode(Library.self, from: JSONSerialization.data(withJSONObject: json)) == library)
+    }
+
     /// Libraries saved before tiles could be moved have no order.
     @Test func readsALibrarySavedWithoutAnOrder() throws {
         let library = makeStore().library

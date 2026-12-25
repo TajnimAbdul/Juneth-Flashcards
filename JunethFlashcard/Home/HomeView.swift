@@ -22,7 +22,10 @@ struct HomeView: View {
 
     private static let contentWidth: CGFloat = 1152
 
-    private var openFolder: Folder? { store.folders.first { $0.id == openFolderID } }
+    private var openFolder: Folder? {
+        isBinOpen ? .recentlyDeleted : store.folders.first { $0.id == openFolderID }
+    }
+    private var isBinOpen: Bool { openFolderID == Folder.recentlyDeleted.id }
 
     /// The first few due cards. The carousel shows at most four.
     private var carouselCards: [Card] { Array(store.dueCards.prefix(4)) }
@@ -64,7 +67,10 @@ struct HomeView: View {
     }
 
     private var actions: HomeActions {
-        HomeActions(createDeck: createDeck, addFolder: openFolderID == nil ? { addFolder() } : nil)
+        HomeActions(
+            createDeck: isBinOpen ? nil : { createDeck() },
+            addFolder: openFolderID == nil ? { addFolder() } : nil
+        )
     }
 
     private var createMenu: CreateMenu { CreateMenu(actions: actions) }
@@ -74,7 +80,9 @@ struct HomeView: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
-                    if let openFolder {
+                    if isBinOpen {
+                        BinContents().frame(maxWidth: Self.contentWidth).padding(Spacing.xl)
+                    } else if let openFolder {
                         contents(of: openFolder)
                     } else {
                         hero
@@ -196,6 +204,7 @@ struct HomeView: View {
             naming: $naming,
             createMenu: createMenu,
             open: open,
+            openBin: { openFolderID = Folder.recentlyDeleted.id },
             finishNaming: finishNaming,
             cancelNaming: cancelNaming,
             scroll: { distance in
@@ -218,7 +227,9 @@ struct CreateMenu: View {
     let actions: HomeActions
 
     var body: some View {
-        Button("Create new deck", systemImage: "plus.square.on.square", action: actions.createDeck)
+        if let createDeck = actions.createDeck {
+            Button("Create new deck", systemImage: "plus.square.on.square", action: createDeck)
+        }
         if let addFolder = actions.addFolder {
             Button("Add a folder", systemImage: "folder.badge.plus", action: addFolder)
         }
@@ -269,20 +280,24 @@ private struct HomeHeader: View {
 
             Spacer()
 
-            Menu {
-                createMenu
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Color.ink)
-                    .glassCircle(TitleBar.controlHeight)
+            if folder?.id == Folder.recentlyDeleted.id {
+                EmptyBinButton()
+            } else {
+                Menu {
+                    createMenu
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color.ink)
+                        .glassCircle(TitleBar.controlHeight)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(folder == nil ? "Add deck or folder" : "Add deck")
+                .accessibilityLabel(folder == nil ? "Add deck or folder" : "Add deck")
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(folder == nil ? "Add deck or folder" : "Add deck")
-            .accessibilityLabel(folder == nil ? "Add deck or folder" : "Add deck")
 
             if folder == nil {
                 Button(action: resume) {

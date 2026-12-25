@@ -146,6 +146,8 @@ nonisolated struct Library: Codable, Hashable, Sendable {
     var log = StudyLog()
     /// Every deck and folder, in the order they're shown on the home screen and inside folders.
     var order: [UUID] = []
+    /// What was deleted lately, newest first.
+    var bin: [BinnedItem] = []
 
     /// Leaves out anything that's gone, and puts what's missing at the end.
     mutating func tidyOrder() {
@@ -163,6 +165,8 @@ nonisolated extension Library {
         log = try container.decode(StudyLog.self, forKey: .log)
         // Libraries saved before tiles could be moved have none.
         order = try container.decodeIfPresent([UUID].self, forKey: .order) ?? []
+        // Deleting used to be for good.
+        bin = try container.decodeIfPresent([BinnedItem].self, forKey: .bin) ?? []
     }
 }
 

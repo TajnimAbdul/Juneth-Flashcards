@@ -44,8 +44,6 @@ struct StudyView: View {
     @State private var isOverTrash = false
     /// The add button, which turns into the trash. In global coordinates.
     @State private var trashFrame = CGRect.zero
-    /// The card the learner has been asked about deleting.
-    @State private var deleting: Card?
     @State private var cardSize = CGSize.zero
     /// The last card to leave the stage, on its way out.
     @State private var thrown: Toss?
@@ -191,16 +189,6 @@ struct StudyView: View {
         }
         .sheet(isPresented: $isChoosingPainting) {
             PaintingPicker { store.setPainting(.artwork($0), forDeck: deck.id) }
-        }
-        .alert(
-            deleting.map { "Delete “\($0.title)”?" } ?? "",
-            isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
-            presenting: deleting
-        ) { card in
-            Button("Delete", role: .destructive) { delete(card.id) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("You can't undo this.")
         }
     }
 
@@ -363,7 +351,7 @@ struct StudyView: View {
                         pickerRoom: stage.height - Self.stageInset - Self.inspectorDrop - Self.dockHeight,
                         toggle: inspectorButton,
                         choosePainting: { isChoosingPainting = true },
-                        deleteCard: session.isComplete ? nil : { askToDelete() },
+                        deleteCard: session.isComplete ? nil : { if let id = session.activeID { delete(id) } },
                         close: { showInspector(false) }
                     )
                         .updatesAtOnce(with: card.id)
@@ -634,13 +622,6 @@ struct StudyView: View {
         guard let id, let card = store.card(id), card.isBlank else { return }
         withAnimation(Motion.queue) { session.remove(id) }
         store.deleteCard(id)
-    }
-
-    /// A blank card has nothing to lose, so it goes straight away.
-    private func askToDelete() {
-        finishEditing()
-        guard let card = session.activeID.flatMap(store.card) else { return }
-        if card.isBlank { delete(card.id) } else { deleting = card }
     }
 
     /// Deletes a card and brings up the next one. Pass `travel` for one dropped on the trash.

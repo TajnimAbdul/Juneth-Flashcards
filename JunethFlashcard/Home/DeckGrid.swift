@@ -8,6 +8,8 @@ struct DeckGrid: View {
     /// Goes in every tile's menu, along with its own choices.
     let createMenu: CreateMenu
     let open: (LibraryItem) -> Void
+    /// Opens the bin, which is the last tile on the home screen and stays there.
+    let openBin: () -> Void
     let finishNaming: () -> Void
     let cancelNaming: () -> Void
     /// Scrolls the page around the grid.
@@ -18,7 +20,7 @@ struct DeckGrid: View {
     @State private var drag: TileDrag?
     /// The part of the grid that's in view, while a tile is dragged.
     @State private var visible: CGRect?
-    @State private var deleting: LibraryItem?
+    @State private var isEmptyingBin = false
     @GestureState private var isHeld = false
 
     var body: some View {
@@ -42,6 +44,17 @@ struct DeckGrid: View {
                         removal: drag?.item.id == item.id ? .identity : .opacity.combined(with: .scale(scale: 0.94))
                     ))
             }
+            if folder == nil {
+                BinTile(isTarget: drag?.isOverBin == true, open: openBin)
+                    .contextMenu {
+                        Button("Open", systemImage: "arrow.up.forward.square", action: openBin)
+                        Divider()
+                        createMenu
+                        Divider()
+                        Button("Empty…", systemImage: "trash.slash", role: .destructive) { isEmptyingBin = true }
+                            .disabled(store.binnedItems.isEmpty)
+                    }
+            }
         }
         // Otherwise a lone tile is described as filling the whole grid.
         .accessibilityElement(children: .contain)
@@ -63,16 +76,7 @@ struct DeckGrid: View {
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
-        .alert(
-            deleting.map(question) ?? "",
-            isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },
-            presenting: deleting
-        ) { item in
-            Button("Delete", role: .destructive) { delete(item) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("You can't undo this.")
-        }
+        .emptyBinAlert(isPresented: $isEmptyingBin)
     }
 
     @ViewBuilder private func tile(_ item: LibraryItem, nameField: NameField?, isLifted: Bool, isTarget: Bool) -> some View {
@@ -97,27 +101,10 @@ struct DeckGrid: View {
         Divider()
         createMenu
         Divider()
-        Button(isEmpty(item) ? "Delete" : "Delete…", systemImage: "trash", role: .destructive) {
-            if isEmpty(item) { delete(item) } else { deleting = item }
+        // Without asking, as it can be brought back from the bin.
+        Button("Delete", systemImage: "trash", role: .destructive) {
+            withAnimation(Motion.queue) { store.delete(item.id) }
         }
-    }
-
-    private func isEmpty(_ item: LibraryItem) -> Bool {
-        switch item {
-        case .deck(let deck): deck.cards.isEmpty
-        case .folder(let folder): store.decks(in: folder).isEmpty
-        }
-    }
-
-    private func question(about item: LibraryItem) -> String {
-        switch item {
-        case .deck(let deck): "Delete “\(deck.title)” and its \(counted(deck.cards.count, "card"))?"
-        case .folder(let folder): "Delete “\(folder.title)” and the \(counted(store.decks(in: folder).count, "deck")) in it?"
-        }
-    }
-
-    private func delete(_ item: LibraryItem) {
-        withAnimation(Motion.queue) { store.delete(item.id) }
     }
 
     private func nameField(for item: LibraryItem) -> NameField? {
@@ -166,12 +153,13 @@ struct DeckGrid: View {
 
     private func hold(at point: CGPoint) {
         guard var drag, !drag.isLanding else { return }
+        let isOverBin = folder == nil && grid.frame(at: drag.order.count).contains(point)
         drag.pointer = point
         drag.corner = CGPoint(x: point.x - drag.grip.width, y: point.y - drag.grip.height)
         self.drag = drag
 
         let folders = drag.item.isFolder ? [] : store.folders.map(\.id)
-        let next = grid.move(drag.item.id, to: point, in: drag.order, folders: Set(folders))
+        let next = isOverBin ? nil : grid.move(drag.item.id, to: point, in: drag.order, folders: Set(folders))
         var target: Folder.ID?
         var order = drag.order
         switch next {
@@ -179,12 +167,13 @@ struct DeckGrid: View {
         case .arrange(let arranged): order = arranged
         case nil: break
         }
-        guard target != drag.folder || order != drag.order else { return }
+        guard target != drag.folder || order != drag.order || isOverBin != drag.isOverBin else { return }
         withAnimation(Motion.queue) {
             self.drag?.folder = target
             self.drag?.order = order
-            // Small enough to see the folder it's going in.
-            self.drag?.scale = target == nil ? 1.03 : 0.5
+            self.drag?.isOverBin = isOverBin
+            // Small enough to see what it's going in.
+            self.drag?.scale = target == nil && !isOverBin ? 1.03 : 0.5
         }
     }
 
@@ -197,17 +186,26 @@ struct DeckGrid: View {
     private func drop() {
         guard let drag, !drag.isLanding else { return }
         let target = drag.folder.flatMap { drag.order.firstIndex(of: $0) }
-        let place = grid.frame(at: target ?? drag.order.firstIndex(of: drag.item.id) ?? 0)
+        // The bin moves up into the place that's left at the end.
+        let place = grid.frame(at: drag.isOverBin ? drag.order.count - 1 : target ?? drag.order.firstIndex(of: drag.item.id) ?? 0)
+        let isGoingIn = target != nil || drag.isOverBin
         withAnimation(Motion.queue, completionCriteria: .logicallyComplete) {
-            if let folder = drag.folder { store.moveDeck(drag.item.id, to: folder) } else { store.arrange(drag.order) }
+            if drag.isOverBin {
+                store.delete(drag.item.id)
+            } else if let folder = drag.folder {
+                store.moveDeck(drag.item.id, to: folder)
+            } else {
+                store.arrange(drag.order)
+            }
             self.drag?.isLanding = true
-            // One going in a folder shrinks into the middle of it.
-            self.drag?.corner = target == nil
-                ? place.origin
-                : CGPoint(x: place.midX - drag.grip.width, y: place.midY - drag.grip.height)
-            self.drag?.scale = target == nil ? 1 : 0.2
-            self.drag?.opacity = target == nil ? 1 : 0
+            // One going in a folder or the bin shrinks into the middle of it.
+            self.drag?.corner = isGoingIn
+                ? CGPoint(x: place.midX - drag.grip.width, y: place.midY - drag.grip.height)
+                : place.origin
+            self.drag?.scale = isGoingIn ? 0.2 : 1
+            self.drag?.opacity = isGoingIn ? 0 : 1
             self.drag?.folder = nil
+            self.drag?.isOverBin = false
         } completion: {
             if self.drag?.id == drag.id { self.drag = nil }
         }
@@ -237,6 +235,8 @@ struct TileDrag {
     var order: [UUID]
     /// The folder it would go in if it were dropped now.
     var folder: Folder.ID?
+    /// Whether it would be deleted instead.
+    var isOverBin = false
     var isLanding = false
     var scale = 1.0
     var opacity = 1.0
@@ -449,7 +449,7 @@ struct FolderTile: View {
     }
 }
 
-private struct TileCard: ViewModifier {
+struct TileCard: ViewModifier {
     let fill: Color
     let border: Color
 

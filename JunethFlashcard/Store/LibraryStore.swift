@@ -24,6 +24,7 @@ final class LibraryStore {
         // A new card is deleted if it's left blank, unless the app didn't get to quit properly.
         for deck in library.decks.indices { library.decks[deck].cards.removeAll(where: \.isBlank) }
         library.tidyOrder()
+        library.bin.removeAll { daysLeft(for: $0) <= 0 }
     }
 
     static var defaultFileURL: URL {
@@ -208,8 +209,19 @@ final class LibraryStore {
         save()
     }
 
-    /// Deletes a deck, or a folder along with every deck in it.
+    /// Moves a deck to the bin, or a folder along with every deck in it.
     func delete(_ id: UUID) {
+        let place = library.order.firstIndex(of: id) ?? library.order.endIndex
+        if let deck = deck(id) {
+            bin(.deck(deck), from: place)
+        } else if let folder = folders.first(where: { $0.id == id }) {
+            let decks = items(in: id).compactMap { if case .deck(let deck) = $0 { deck } else { nil } }
+            bin(.folder(folder, decks: decks), from: place)
+        }
+        remove(id)
+    }
+
+    private func remove(_ id: UUID) {
         library.decks.removeAll { $0.id == id || $0.folderID == id }
         library.folders.removeAll { $0.id == id }
         library.tidyOrder()
@@ -219,7 +231,7 @@ final class LibraryStore {
     /// Takes away a deck or folder that was made by mistake. One with anything in it stays.
     func discardIfEmpty(_ id: UUID) {
         guard deck(id)?.cards.isEmpty ?? true, !decks.contains(where: { $0.folderID == id }) else { return }
-        delete(id)
+        remove(id)
     }
 
     /// Numbers a name that's taken, as the Finder does: "untitled deck 2".
@@ -254,8 +266,74 @@ final class LibraryStore {
         save()
     }
 
+    /// Moves a card to the bin. A blank one isn't worth keeping.
     func deleteCard(_ id: Card.ID) {
-        for deck in library.decks.indices { library.decks[deck].cards.removeAll { $0.id == id } }
+        guard let index = library.decks.firstIndex(where: { $0.cards.contains { $0.id == id } }),
+              let place = library.decks[index].cards.firstIndex(where: { $0.id == id }) else { return }
+        let card = library.decks[index].cards.remove(at: place)
+        var deck = library.decks[index]
+        deck.cards = []
+        if !card.isBlank { bin(.card(card, deck: deck), from: place) }
+        save()
+    }
+
+    // MARK: Recently deleted
+
+    /// Newest first.
+    var binnedItems: [BinnedItem] { library.bin.filter { daysLeft(for: $0) > 0 } }
+
+    /// Counts today, so something just deleted has them all.
+    func daysLeft(for item: BinnedItem) -> Int {
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: item.deletedOn), to: today).day ?? 0
+        return BinnedItem.daysKept - days
+    }
+
+    private func bin(_ content: BinnedItem.Content, from place: Int) {
+        library.bin.removeAll { daysLeft(for: $0) <= 0 }
+        library.bin.insert(BinnedItem(content: content, deletedOn: now(), place: place), at: 0)
+    }
+
+    /// Puts something back where it was. If what it was in has gone too, a deck goes on the home screen, and a card
+    /// brings back its deck with only itself in it.
+    func restore(_ id: BinnedItem.ID) {
+        guard let index = library.bin.firstIndex(where: { $0.id == id }) else { return }
+        let item = library.bin.remove(at: index)
+        switch item.content {
+        case .deck(let deck):
+            putBack(deck, at: item.place)
+        case .folder(let folder, let decks):
+            library.folders.append(folder)
+            library.order.insert(folder.id, at: min(item.place, library.order.count))
+            for (offset, deck) in decks.enumerated() { putBack(deck, at: item.place + 1 + offset) }
+        case .card(let card, let deck):
+            putBack(deck, at: library.order.endIndex)
+            guard let index = library.decks.firstIndex(where: { $0.id == deck.id }) else { break }
+            library.decks[index].cards.insert(card, at: min(item.place, library.decks[index].cards.count))
+        }
+        save()
+    }
+
+    /// One of its cards may have brought the deck back already. Then only the rest of its cards are added.
+    private func putBack(_ deck: Deck, at place: Int) {
+        if let index = library.decks.firstIndex(where: { $0.id == deck.id }) {
+            let returning = Set(deck.cards.map(\.id))
+            library.decks[index].cards = deck.cards + library.decks[index].cards.filter { !returning.contains($0.id) }
+            return
+        }
+        var deck = deck
+        if !folders.contains(where: { $0.id == deck.folderID }) { deck.folderID = nil }
+        library.decks.append(deck)
+        library.order.insert(deck.id, at: min(place, library.order.count))
+    }
+
+    /// Deletes something in the bin for good.
+    func discard(_ id: BinnedItem.ID) {
+        library.bin.removeAll { $0.id == id }
+        save()
+    }
+
+    func emptyBin() {
+        library.bin = []
         save()
     }
 

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// What the home screen lets the menu bar do. Missing during a study session.
 struct HomeActions {
-    let createDeck: () -> Void
+    /// `nil` inside the bin.
+    let createDeck: (() -> Void)?
     /// `nil` inside a folder, as folders don't go in one another.
     let addFolder: (() -> Void)?
 }
@@ -28,9 +29,9 @@ struct AppCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("New Deck") { home?.createDeck() }
+            Button("New Deck") { home?.createDeck?() }
                 .keyboardShortcut("n")
-                .disabled(home == nil)
+                .disabled(home?.createDeck == nil)
             Button("New Folder") { home?.addFolder?() }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(home?.addFolder == nil)

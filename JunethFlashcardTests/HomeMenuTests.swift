@@ -48,18 +48,39 @@ struct HomeMenuTests {
         try menu(x, y)?.items.filter { !$0.isSeparatorItem }.map(\.title) ?? []
     }
 
+    private func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+        window.sendEvent(try #require(NSEvent.mouseEvent(
+            with: type, location: CGPoint(x: point.x, y: window.frame.height - point.y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1
+        )))
+    }
+
+    private func click(_ point: CGPoint) async throws {
+        try mouse(.leftMouseDown, point)
+        try mouse(.leftMouseUp, point)
+        try await settle()
+    }
+
     private func choose(_ title: String, _ x: CGFloat, _ y: CGFloat) async throws {
         let menu = try #require(try menu(x, y))
         menu.performActionForItem(at: try #require(menu.items.firstIndex { $0.title == title }))
         try await settle()
     }
 
-    /// The middle of a tile's upper half, which stays in view for the first row.
     private func tile(_ id: UUID) throws -> CGPoint {
+        try tile(at: try #require(store.items(in: nil).firstIndex { $0.id == id }))
+    }
+
+    /// The bin comes after everything else.
+    private var bin: CGPoint { get throws { try tile(at: store.items(in: nil).count) } }
+
+    /// The middle of a tile's upper half, which stays in view for the first row.
+    private func tile(at index: Int) throws -> CGPoint {
         let grid = TileGrid(width: 1152)
         let left = (window.frame.width - grid.width) / 2
         let top = try #require(stride(from: 600.0, to: 1200, by: 2).first { try choices(left + grid.frame(at: 0).midX, $0).contains("Rename") })
-        let frame = grid.frame(at: try #require(store.items(in: nil).firstIndex { $0.id == id }))
+        let frame = grid.frame(at: index)
         return CGPoint(x: left + frame.midX, y: top + frame.minY + frame.height / 4)
     }
 
@@ -68,7 +89,8 @@ struct HomeMenuTests {
         for y in stride(from: 10.0, to: 1200, by: 35) {
             for x in stride(from: 15.0, to: 1300, by: 60) {
                 let choices = try choices(x, y)
-                #expect(choices == Self.create || choices == ["Rename"] + Self.create + ["Delete…"], "at \(x), \(y)")
+                let expected = [Self.create, ["Rename"] + Self.create + ["Delete"], ["Open"] + Self.create + ["Empty…"]]
+                #expect(expected.contains(choices), "at \(x), \(y)")
             }
         }
     }
@@ -102,17 +124,41 @@ struct HomeMenuTests {
         defer { window.close() }
         let folder = try #require(store.folders.first)
         let point = try tile(folder.id)
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            window.sendEvent(try #require(NSEvent.mouseEvent(
-                with: type, location: CGPoint(x: point.x, y: window.frame.height - point.y), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 1
-            )))
-        }
-        try await settle()
+        try await click(point)
         #expect(try choices(30, 1100) == ["Create new deck"])
         let decks = store.decks(in: folder).count
         try await choose("Create new deck", 30, 1100)
         #expect(store.decks(in: folder).count == decks + 1)
+    }
+
+    @Test func whatIsDeletedCanBeRestoredFromTheBin() async throws {
+        defer { window.close() }
+        let deck = try #require(store.decks.first), before = store.items(in: nil)
+        let point = try tile(deck.id)
+        try await choose("Delete", point.x, point.y)
+        #expect(store.deck(deck.id) == nil && store.binnedItems.map(\.title) == [deck.title])
+
+        try await click(try bin)
+        // The first tile, just under the top bar. Nothing is made in the bin.
+        #expect(try choices(200, 160) == ["Restore", "Delete for good…"])
+        #expect(try choices(30, 1100).isEmpty)
+        try await choose("Restore", 200, 160)
+        #expect(store.items(in: nil) == before && store.binnedItems.isEmpty)
+    }
+
+    @Test func aDeckDroppedOnTheBinIsDeleted() async throws {
+        defer { window.close() }
+        let deck = try #require(store.decks.first), count = store.items(in: nil).count
+        let start = try tile(deck.id), end = try bin
+        try mouse(.leftMouseDown, start)
+        for step in 1...10 {
+            let part = CGFloat(step) / 10
+            try mouse(.leftMouseDragged, CGPoint(x: start.x + (end.x - start.x) * part, y: start.y + (end.y - start.y) * part))
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(store.deck(deck.id) != nil)
+        try mouse(.leftMouseUp, end)
+        try await settle()
+        #expect(store.items(in: nil).count == count - 1 && store.binnedItems.map(\.title) == [deck.title])
     }
 }
