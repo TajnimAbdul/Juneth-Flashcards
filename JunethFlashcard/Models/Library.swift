@@ -21,7 +21,7 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     private(set) var front = [Block(.title)]
     private(set) var back = [Block(.title)]
     var mastery = Mastery(level: 0)
-    /// The start of the day it should be reviewed on.
+    /// The day of study it should be reviewed on, as in `Calendar.studyDay`.
     var dueOn: Date
     /// When it was last finished with for the day.
     var reviewedOn: Date?
@@ -77,7 +77,7 @@ nonisolated extension Card {
         memory = next
         reviews.append(Review(date: now, rating: rating))
 
-        let today = calendar.startOfDay(for: now)
+        let today = calendar.studyDay(for: now)
         if comesBack {
             mastery = Mastery(stability: next.stability)
             dueOn = today

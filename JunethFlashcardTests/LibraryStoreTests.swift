@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 @testable import JunethFlashcard
 
@@ -7,6 +8,10 @@ struct LibraryStoreTests {
     /// A clock the test can move forward.
     private final class Clock {
         var now = Date(timeIntervalSince1970: 1_790_000_000)
+        /// A time on a day in September 2026.
+        func set(day: Int, hour: Int, minute: Int = 0) {
+            now = Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: day, hour: hour, minute: minute))!
+        }
         func nextDay() { now = Calendar.current.date(byAdding: .day, value: 1, to: now)! }
     }
 
@@ -173,6 +178,56 @@ struct LibraryStoreTests {
         clock.nextDay()
         clock.nextDay()
         #expect(store.streak == 0)
+    }
+
+    @Test func aNewDayStartsAtFourInTheMorning() throws {
+        clock.set(day: 21, hour: 23)
+        let store = makeStore()
+        let id = store.dueCards[0].id
+        store.recordReview(of: id, rating: .again, comesBack: true)
+        #expect(store.streak == 1)
+
+        // Still the 21st's review after midnight, so what's done now is due on the 22nd.
+        clock.set(day: 22, hour: 3, minute: 59)
+        #expect(store.dueCards.count == 4)
+        store.recordReview(of: id, rating: .again, comesBack: false)
+        #expect(store.card(id)?.dueOn == Calendar.current.date(from: DateComponents(year: 2026, month: 9, day: 22)))
+        #expect(store.daysUntilDue(id) == 1)
+        #expect(store.dueCards.count == 3 && store.todaysCards.count == 4)
+        #expect(store.streak == 1)
+        store.finishReview()
+
+        clock.set(day: 22, hour: 4)
+        #expect(!store.isReviewFinished)
+        #expect(store.dueCards.contains { $0.id == id })
+        store.recordReview(of: id, rating: .good, comesBack: false)
+        #expect(store.streak == 2)
+    }
+
+    /// The hour is skipped or repeated before 4 am when the clocks change.
+    @Test(arguments: [(3, 29), (10, 25)]) func theDayStartsAtFourWhenTheClocksChange(month: Int, day: Int) throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/London"))
+        func date(_ day: Int, _ hour: Int = 0, _ minute: Int = 0) throws -> Date {
+            try #require(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour, minute: minute)))
+        }
+        #expect(try calendar.studyDay(for: date(day, 3, 59)) == date(day - 1))
+        #expect(try calendar.studyDay(for: date(day, 4)) == date(day))
+        #expect(try calendar.studyDay(for: date(day, 23, 59)) == date(day))
+    }
+
+    @Test func screensAreToldOfANewDay() {
+        nonisolated final class Flag: @unchecked Sendable { var isSet = false }
+        clock.set(day: 21, hour: 23)
+        let store = makeStore()
+        let changed = Flag()
+        withObservationTracking { _ = store.dueCards } onChange: { changed.isSet = true }
+        clock.set(day: 22, hour: 3, minute: 59)
+        store.noticeNewDay()
+        #expect(!changed.isSet)
+        clock.set(day: 22, hour: 4)
+        store.noticeNewDay()
+        #expect(changed.isSet)
     }
 
     @Test func newDecksAndFoldersAreNumberedUntilNamed() {

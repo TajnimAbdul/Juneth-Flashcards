@@ -11,6 +11,8 @@ final class LibraryStore {
     @ObservationIgnored private var pastSchedules: [Card.ID: [Card.Schedule]] = [:]
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let now: () -> Date
+    /// The last day the screens were told about.
+    @ObservationIgnored private var knownDay: Date
     @ObservationIgnored private let calendar = Calendar.current
     @ObservationIgnored private let logger = Logger(subsystem: "me.abdul.tajnim.JunethFlashcard", category: "Library")
 
@@ -18,7 +20,8 @@ final class LibraryStore {
     init(fileURL: URL?, now: @escaping () -> Date = { .now }) {
         self.fileURL = fileURL
         self.now = now
-        let today = calendar.startOfDay(for: now())
+        let today = calendar.studyDay(for: now())
+        knownDay = today
         library = Self.load(from: fileURL) ?? SampleLibrary.make(
             today: today,
             tomorrow: calendar.date(byAdding: .day, value: 1, to: today) ?? today
@@ -56,12 +59,33 @@ final class LibraryStore {
 
     // MARK: Today's review
 
-    private var today: Date { calendar.startOfDay(for: now()) }
+    /// Always read from the clock. Whatever reads it is told by `noticeNewDay` when it changes.
+    private var today: Date {
+        access(keyPath: \.today)
+        return calendar.studyDay(for: now())
+    }
+
+    /// Keeps the screens up to date when the app is left open overnight. Looks at the clock as each minute starts,
+    /// so a Mac that slept through the change, or had its clock set, soon catches up.
+    func followDays() async {
+        while !Task.isCancelled {
+            noticeNewDay()
+            let intoMinute = now().timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 60)
+            try? await Task.sleep(for: .seconds(60 - intoMinute))
+        }
+    }
+
+    /// Redraws whatever goes by the day, if it has changed.
+    func noticeNewDay() {
+        let day = calendar.studyDay(for: now())
+        guard day != knownDay else { return }
+        withMutation(keyPath: \.today) { knownDay = day }
+    }
 
     var dueCards: [Card] { decks.flatMap(\.cards).filter { $0.dueOn <= today } }
 
     private var reviewedToday: [Card] {
-        decks.flatMap(\.cards).filter { card in card.reviewedOn.map { calendar.isDate($0, inSameDayAs: today) } ?? false }
+        decks.flatMap(\.cards).filter { card in card.reviewedOn.map { calendar.studyDay(for: $0) == today } ?? false }
     }
 
     var isReviewFinished: Bool { library.log.finishedDay == key(for: today) || dueCards.isEmpty }
@@ -301,7 +325,7 @@ final class LibraryStore {
 
     /// Counts today, so something just deleted has them all.
     func daysLeft(for item: BinnedItem) -> Int {
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: item.deletedOn), to: today).day ?? 0
+        let days = calendar.dateComponents([.day], from: calendar.studyDay(for: item.deletedOn), to: today).day ?? 0
         return BinnedItem.daysKept - days
     }
 

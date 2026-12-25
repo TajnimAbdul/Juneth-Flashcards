@@ -19,6 +19,7 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.26), value: session?.id)
         .preferredColorScheme(appearance.colorScheme)
+        .task { await store.followDays() }
     }
 
     /// Studies what's due today, or every card when nothing is left.

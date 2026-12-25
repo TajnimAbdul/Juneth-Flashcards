@@ -323,10 +323,13 @@ private struct ReviewGreeting: View {
 
     var body: some View {
         VStack(spacing: Spacing.xs) {
-            Text("\(greeting), \(headline)")
-                .textStyle(.display.face(.system))
-                .foregroundStyle(Color.ink)
-                .accessibilityAddTraits(.isHeader)
+            // The greeting changes through the day, even if nothing else does.
+            TimelineView(.everyMinute) { timeline in
+                Text("\(greeting(at: timeline.date)), \(headline)")
+                    .textStyle(.display.face(.system))
+                    .foregroundStyle(Color.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Text(caption)
                 .textStyle(.body.face(.system))
                 .foregroundStyle(Color.inkMuted)
@@ -335,9 +338,9 @@ private struct ReviewGreeting: View {
         .frame(maxWidth: 896)
     }
 
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: .now) {
-        case 5..<12: "Good morning"
+    private func greeting(at date: Date) -> String {
+        switch Calendar.current.component(.hour, from: date) {
+        case Calendar.newDayHour..<12: "Good morning"
         case 12..<18: "Good afternoon"
         default: "Good evening"
         }
