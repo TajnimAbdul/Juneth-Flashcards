@@ -117,7 +117,7 @@ struct TypingTests {
         type("One\n")
         try await settle()
         type("/")
-        #expect(editor.menu?.commands == EditorCommand.allCases)
+        #expect(editor.menu?.commands == EditorCommand.offered(inTitle: false))
         type("sub")
         #expect(editor.menu?.commands == [.subtitle])
         try await settle()
@@ -144,7 +144,7 @@ struct TypingTests {
         #expect(editor.menuFrame.width > 200)
         press(.enter)
         type("\n- a")
-        #expect(outline == ["title One", "title ", "bullet a"])
+        #expect(outline == ["title One", "subtitle ", "bullet a"])
     }
 
     /// It springs a little past its size and back. The middle of the edge nearest the `/` stays still, which is
@@ -206,7 +206,7 @@ struct TypingTests {
     /// Only the menu's height springs. Commands that slid to their new places would cross over the ones just added.
     @Test func menuNamesChangeAtOnce() async throws {
         defer { window.close() }
-        type("/")
+        type("One\n/")
         try await settleMenu()
         type("sep")
         try await settleMenu()
@@ -231,7 +231,7 @@ struct TypingTests {
         press(.backspace)
         type("/")
         press(.up)
-        #expect(editor.menu?.selected == EditorCommand.allCases.count - 1)
+        #expect(editor.menu?.selected == EditorCommand.offered(inTitle: true).count - 1)
         press(.backspace)
         #expect(editor.menu == nil && outline == ["title "])
         try await settle()
@@ -240,25 +240,25 @@ struct TypingTests {
 
     @Test func listsIndentAndEnd() async throws {
         defer { window.close() }
-        type("- one\n")
+        type("Q\n- one\n")
         press(.tab)
         type("two\n")
-        #expect(editor.page.blocks.map(\.level) == [0, 1, 1])
+        #expect(editor.page.blocks.map(\.level) == [0, 0, 1, 1])
         press(.backspace)
         type("three")
-        #expect(outline == ["bullet one", "bullet two", "body three"])
+        #expect(outline == ["title Q", "bullet one", "bullet two", "body three"])
         try await settle()
         try expectViewsToMatch()
     }
 
     @Test func backspaceTakesBackAShortcut() async throws {
         defer { window.close() }
-        type("## ")
-        #expect(outline == ["subtitle "])
+        type("Q\n## ")
+        #expect(outline == ["title Q", "subtitle "])
         press(.backspace)
-        #expect(outline == ["title ## "])
+        #expect(outline == ["title Q", "body ## "])
         type("a")
-        #expect(outline == ["title ## a"])
+        #expect(outline == ["title Q", "body ## a"])
         try await settle()
         try expectViewsToMatch()
     }
@@ -329,7 +329,7 @@ struct TypingTests {
         type("y")
         press("\r", code: 36, .command)
         type("after")
-        #expect(outline == ["code if x\n    y", "body after"])
+        #expect(outline == ["title ", "code if x\n    y", "body after"])
         try await settle()
         try expectViewsToMatch()
     }
@@ -448,15 +448,15 @@ struct TypingTests {
         #expect(outline == ["title One", "body Two", "bullet Three", "separator ", "code four"])
         try await getReadyToClick()
         let focus = editor.page.focus
-        let below = try frame(2).maxY - 6
-        try await pickUp(0, holdAt: below)
+        let below = try frame(2).maxY - 8
+        try await pickUp(1, holdAt: below)
         #expect(editor.drag?.index == 2)
         try await Task.sleep(for: .milliseconds(400))
         // Holds still under a pointer that does, once the others have made room.
-        #expect(abs(try #require(editor.frames[editor.page.blocks[0].id]).minY + 12 - below) < 1)
+        #expect(abs(try #require(editor.frames[editor.page.blocks[1].id]).minY + 12 - below) < 1)
         try await letGo(at: below)
         #expect(editor.drag == nil)
-        let moved = ["body Two", "bullet Three", "title One", "separator ", "code four"]
+        let moved = ["title One", "bullet Three", "body Two", "separator ", "code four"]
         #expect(outline == moved && editor.page.focus == focus)
         try expectViewsToMatch()
         type("!")
@@ -467,15 +467,66 @@ struct TypingTests {
         try await Task.sleep(for: .milliseconds(500))
         try expectViewsToMatch()
 
-        // The code, which has the caret in it, and a separator.
+        // The code, which has the caret in it, and a separator. Neither goes above the title.
         let top = try frame(0).minY
         try await pickUp(4, holdAt: top)
         try await letGo(at: top)
-        #expect(outline.first == "code four" && editor.page.index == 0)
+        #expect(outline.prefix(2) == ["title One", "code four"] && editor.page.index == 1)
         try await pickUp(4, holdAt: top)
         try await letGo(at: top)
-        #expect(outline.first == "separator ")
+        #expect(outline.prefix(2) == ["title One", "separator "])
         try expectViewsToMatch()
+
+        // The title has no dots to drag it by.
+        try await pickUp(0, holdAt: try frame(3).midY)
+        #expect(editor.drag == nil)
+        try await letGo(at: try frame(3).midY)
+        #expect(outline.prefix(2) == ["title One", "separator "])
+    }
+
+    /// It's shown as the title while it's held there, and the old title as Body.
+    @Test func aBlockDroppedOnTheTitleReplacesIt() async throws {
+        defer { window.close() }
+        type("A question that goes on for long enough to need a second line\nTwo\n- Three\n```four")
+        try await getReadyToClick()
+        let before = outline, top = try frame(0).minY + 14
+        try await pickUp(2, holdAt: top)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(editor.arranged.map(\.kind) == [.title, .body, .body, .code])
+        try await letGo(at: top)
+        #expect(outline == ["title Three", "body " + before[0].dropFirst(6), "body Two", "code four"])
+        try expectViewsToMatch()
+        undo()
+        #expect(outline == before)
+        try await Task.sleep(for: .milliseconds(500))
+        try expectViewsToMatch()
+
+        // Held there, then taken away again.
+        let bottom = try frame(3).maxY
+        try await pickUp(1, holdAt: top)
+        for y in [top, bottom] { try mouse(.leftMouseDragged, editor.viewport.minX - 21, y) }
+        try await Task.sleep(for: .milliseconds(300))
+        try await letGo(at: bottom)
+        #expect(outline == [before[0], before[2], before[3], before[1]])
+        try expectViewsToMatch()
+    }
+
+    @Test func anEmptyTitleGivesItsPlaceToTheLineBelow() async throws {
+        defer { window.close() }
+        type("One\nTwo\n```x")
+        try await settle()
+        press(.up, .up)
+        for _ in 0..<3 { press(.left) }
+        press(.enter)
+        #expect(outline == ["title ", "body One", "body Two", "code x"] && editor.page.index == 1)
+        try await Task.sleep(for: .milliseconds(400))
+        press(.up)
+        press(.backspace)
+        #expect(outline == ["title One", "body Two", "code x"] && editor.page.selection == 0..<0)
+        try await settle()
+        try expectViewsToMatch()
+        type("!")
+        #expect(outline.first == "title !One")
     }
 
     /// Held near the bottom of a page that doesn't fit, a block goes on to the end of it.
@@ -512,7 +563,7 @@ struct TypingTests {
         switch way {
         case .topOfCard:
             try await click(400, editor.viewport.minY - 40)
-            #expect(outline == ["body "] + lines && editor.page.index == 0)
+            #expect(outline == lines && editor.page.index == 0)
         case .bottomOfCard:
             try await click(400, editor.viewport.maxY + 20)
             #expect(outline == lines + ["body "] && editor.page.index == 3)
@@ -563,7 +614,7 @@ struct TypingTests {
     }
 
     @Test(arguments: [0, 40])
-    func clickAtEitherEndOfTheCardStartsALineThere(lines: Int) async throws {
+    func clickAtTheTopIsOnTheTitleAndAtTheBottomStartsALine(lines: Int) async throws {
         defer { window.close() }
         type("One" + String(repeating: "\nMore", count: lines))
         try await getReadyToClick()
@@ -571,10 +622,8 @@ struct TypingTests {
         // On the word "Question", between it and the text, and right at the edge.
         for (part, y) in [editor.viewport.minY - 40, editor.viewport.minY - 16, editor.viewport.minY - 56].enumerated() {
             try await click(editor.viewport.minX + 90, y)
-            #expect(editor.page.blocks.count == count + 1 && editor.page.index == 0, "click \(part)")
+            #expect(editor.page.blocks.count == count && editor.page.index == 0 && editor.page.selection == 3..<3, "click \(part)")
             try expectViewsToMatch()
-            undo()
-            try await Task.sleep(for: .milliseconds(500))
         }
         try await click(400, editor.viewport.maxY + 20)
         #expect(editor.page.blocks.count == count + 1 && editor.page.index == count)

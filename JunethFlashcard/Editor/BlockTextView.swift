@@ -193,6 +193,10 @@ final class BlockTextView: NSTextView {
         }
     }
 
+    func correct(_ text: RichText) {
+        if !hasMarkedText(), text != written { setText(text) }
+    }
+
     func adopt(_ text: RichText, selection: Range<Int>, typing: InlineStyles?) {
         guard !hasMarkedText() else { return }
         if text != written { setText(text) }

@@ -69,8 +69,8 @@ struct Flashcard: View {
                     } else {
                         // Scrolls only when the text is taller than the stage.
                         ViewThatFits(in: .vertical) {
-                            page(card[side], prompt: unwritten)
-                            ScrollView { page(card[side], prompt: unwritten) }
+                            page(card[side], prompt: card[side].isBlank ? unwritten : label)
+                            ScrollView { page(card[side], prompt: card[side].isBlank ? unwritten : label) }
                         }
                         .transition(.identity)
                     }

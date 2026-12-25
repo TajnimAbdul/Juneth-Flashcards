@@ -8,7 +8,7 @@ struct PageView: View {
     var editor: PageEditor?
     let palette: CardPalette
     let face: Typeface
-    /// Shown faintly on a page with nothing on it.
+    /// Shown faintly in an empty title.
     let prompt: String
 
     var body: some View {
@@ -39,7 +39,7 @@ struct PageView: View {
                     palette: palette,
                     face: face,
                     tuning: tuning,
-                    prompt: blocks.count == 1 && block.text.isEmpty ? prompt : nil
+                    prompt: index == 0 && block.text.isEmpty ? prompt : nil
                 )
                 .background {
                     if index == lifted {
@@ -49,7 +49,7 @@ struct PageView: View {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if let editor, blocks.count > 1 {
+                    if let editor, index > 0 || index == lifted {
                         BlockHandle(id: block.id, editor: editor, palette: palette)
                             .offset(x: -Self.margin.width + 6, y: firstLine(block, tuning) - BlockHandle.size.height / 2)
                     }

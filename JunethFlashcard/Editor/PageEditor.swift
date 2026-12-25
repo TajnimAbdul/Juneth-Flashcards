@@ -43,6 +43,8 @@ final class PageEditor: Identifiable {
 
     @ObservationIgnored let undoManager = UndoManager()
     @ObservationIgnored private var views: [Block.ID: Weak] = [:]
+    /// The block that had the caret when the text views were last brought into line.
+    @ObservationIgnored private var settled: Block.ID?
     @ObservationIgnored private var lastStep = Step.own
     /// The page just after a typed shortcut took effect, when Backspace takes it back.
     @ObservationIgnored private var expanded: Page?
@@ -77,6 +79,11 @@ final class PageEditor: Identifiable {
 
     /// Brings the focused text view, if it's there yet, into line with the page.
     private func settle() {
+        // Typing can be quicker than SwiftUI, which then sees no change to tell the line it leaves about.
+        if let left = settled, left != page.focus, let block = page.blocks.first(where: { $0.id == left }) {
+            views[left]?.view?.correct(block.text)
+        }
+        settled = page.focus
         guard let view = views[page.focus]?.view, view.window != nil else { return }
         view.adopt(page.block.text, selection: page.selection, typing: page.typing)
         for (id, other) in views where id != page.focus { other.view?.dropSelection() }
@@ -188,14 +195,20 @@ final class PageEditor: Identifiable {
         if let menu, range.lowerBound <= menu.start || !range.isEmpty { closeMenu() } else if menu != nil { filterMenu() }
     }
 
-    /// Takes a click on the card outside its text, in global coordinates. At the top or bottom of the card, or
-    /// beside the gap between two lines, it starts a new line. Anywhere else, the caret goes in the nearest one.
+    /// Takes a click on the card outside its text, in global coordinates. At the bottom of the card, or beside the
+    /// gap between two lines, it starts a new line. Anywhere else, the caret goes in the nearest one.
     func click(at point: CGPoint) {
+        if point.y < viewport.minY { return clickTitle(column: point.x) }
         if let gap = gap(at: point) { return openLine(at: gap) }
         let nearest = page.blocks.min { distance(from: point, to: $0.id) < distance(from: point, to: $1.id) }
         if let nearest, nearest.kind == .separator { return select(below: nearest.id) }
         guard let nearest, let view = views[nearest.id]?.view, let frame = frames[nearest.id] else { return }
         moveCaret(to: view, at: view.offset(y: point.y - frame.minY, column: point.x))
+    }
+
+    /// Nothing goes above the title, so a click there is one on it.
+    private func clickTitle(column: CGFloat) {
+        if let title = views[page.blocks[0].id]?.view { moveCaret(to: title, isAtTop: true, column: column) }
     }
 
     private func openLine(at gap: Int) {
@@ -256,8 +269,7 @@ final class PageEditor: Identifiable {
     /// Where on the page a click starts a new line, if it does.
     private func gap(at point: CGPoint) -> Int? {
         let count = page.blocks.count
-        // A long page can go on out of sight past either end of the card.
-        if point.y < viewport.minY { return 0 }
+        // A long page can go on out of sight past the end of the card.
         if point.y > viewport.maxY { return count }
         let edges = page.blocks.indices.compactMap(edges)
         guard edges.count == count, let last = edges.last else { return nil }
@@ -320,10 +332,15 @@ final class PageEditor: Identifiable {
 
     /// - Parameter y: How far down the window the pointer is.
     func pickUp(_ id: Block.ID, at y: CGFloat) {
-        guard page.blocks.count > 1, let index = page.blocks.firstIndex(where: { $0.id == id }),
+        // The title stays where it is.
+        guard let index = page.blocks.firstIndex(where: { $0.id == id }), index > 0,
               let row = row(page.blocks[index]) else { return }
         closeMenu()
-        drag = BlockDrag(id: id, grip: y - row.lowerBound, pageTop: top, pointer: y, index: index)
+        let heights = page.blocks.map { block in (block.id, self.row(block).map { $0.upperBound - $0.lowerBound } ?? 0) }
+        drag = BlockDrag(
+            id: id, grip: y - row.lowerBound, pageTop: top, heights: Dictionary(uniqueKeysWithValues: heights),
+            pointer: y, index: index
+        )
     }
 
     func carry(to y: CGFloat) {
@@ -340,14 +357,15 @@ final class PageEditor: Identifiable {
         let held = drag.pointer - drag.grip - (fits ? drag.pageTop : top)
         let others = page.blocks.filter { $0.id != drag.id }
         let tuning = Tuning.shared.values
-        // Worked out from the blocks' heights, as where they are now changes while they make room.
-        let distances = (0...others.count).map { index in
+        // Worked out from the blocks as they were, as they move and change size while they make room.
+        let places = (block.kind.canBeTitle ? 0 : 1)...others.count
+        let distances = places.map { index in
             var blocks = others
             blocks.insert(block, at: index)
-            let heights = blocks.map { row($0).map { $0.upperBound - $0.lowerBound } ?? 0 }
-            return abs(PageMetrics(blocks, tuning).rows(heights)[index].lowerBound - held)
+            let rows = PageMetrics(blocks, tuning).rows(blocks.map { drag.heights[$0.id] ?? 0 })
+            return (index: index, distance: abs(rows[index].lowerBound - held))
         }
-        guard let index = distances.indices.min(by: { distances[$0] < distances[$1] }), index != drag.index else { return }
+        guard let index = distances.min(by: { $0.distance < $1.distance })?.index, index != drag.index else { return }
         withAnimation(Self.spring) { self.drag?.index = index }
     }
 
@@ -484,7 +502,7 @@ final class PageEditor: Identifiable {
               !page.block.text.styles(before: start + 1).contains(.code) else { return }
         // A new block's text view says where it is when it arrives.
         let anchor = views[page.focus]?.view?.frameInHost(of: start) ?? .zero
-        withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.allCases) }
+        withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.offered(inTitle: page.isInTitle)) }
     }
 
     /// Narrows the menu to what's typed after the `/`, and closes it when nothing is left.
@@ -493,7 +511,7 @@ final class PageEditor: Identifiable {
         let caret = page.selection.lowerBound
         guard caret > menu.start, page.block.text.length > menu.start,
               page.block.text[menu.start..<menu.start + 1].string == "/" else { return closeMenu() }
-        let commands = EditorCommand.matching(page.block.text[menu.start + 1..<caret].string)
+        let commands = EditorCommand.matching(page.block.text[menu.start + 1..<caret].string, inTitle: page.isInTitle)
         guard !commands.isEmpty else { return closeMenu() }
         guard commands != menu.commands else { return }
         self.menu?.commands = commands

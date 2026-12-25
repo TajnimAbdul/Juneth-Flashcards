@@ -7,6 +7,8 @@ struct BlockDrag: Equatable {
     let grip: CGFloat
     /// Where the page started when it was picked up.
     let pageTop: CGFloat
+    /// How tall each block was then. The ones that go in and out of the title's place change.
+    let heights: [Block.ID: CGFloat]
     /// How far down the window the pointer is.
     var pointer: CGFloat
     /// The block's place on the page if it were dropped now.
