@@ -88,7 +88,7 @@ Strong and bold are different. Strong is a style for a whole line, and bold is f
 
 It is one flat list. Craft uses submenus because it has far more commands.
 
-**Look:** a sheet of the app's glass, about 245 wide with rows 32 high. It fits about eight rows, then scrolls. Each row has a small symbol and a name, and text styles are shown in their own weight.
+**Look:** two layers, as in Craft. Outside is a 4-point ring of clear glass. Inside it is a sheet of frosted glass in the card's own colour, nearly solid, with a thin bright edge. The commands are on the sheet, in the card's text colours. It's about 245 wide with rows 32 high. It fits about eight rows, then scrolls. Each row has a small symbol and a name, and text styles are shown in their own weight.
 
 **Place:** beside the cursor, above or below the line, wherever there is room. As the list gets shorter, it shrinks towards the line you're typing on. It may reach past the card's edge.
 

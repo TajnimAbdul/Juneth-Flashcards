@@ -16,8 +16,15 @@ struct SlashMenuView: View {
     private static let row: CGFloat = 32
     private static let visibleRows = 8
     private static let padding: CGFloat = 6
+    /// The clear glass that shows around the sheet the commands are on.
+    private static let rim: CGFloat = 4
     private static let gap: CGFloat = 6
     private static let margin: CGFloat = 12
+
+    // Measured in Craft. It opens from a little under its size, grows a little too big, then springs back.
+    private static let smallest: CGFloat = 0.95
+    private static let spring = Animation.spring(duration: 0.25, bounce: 0.5)
+    private static let fade = Animation.easeInOut(duration: 0.1)
 
     init(menu: SlashMenu, editor: PageEditor, palette: StudyPalette, window: CGSize) {
         self.menu = menu
@@ -38,7 +45,7 @@ struct SlashMenuView: View {
     private static func height(_ rows: Int) -> CGFloat {
         // Half a row more shows there is something to scroll to.
         let shown = rows > visibleRows ? CGFloat(visibleRows) + 0.5 : CGFloat(rows)
-        return shown * row + 2 * padding
+        return shown * row + 2 * (padding + rim)
     }
 
     var body: some View {
@@ -47,10 +54,15 @@ struct SlashMenuView: View {
         // The edge nearest the line, which stays still as the menu's height changes.
         let edge = isAbove ? line.minY - Self.gap : line.maxY + Self.gap
         rows
+            .clipShape(sheet)
+            .background(palette.menuSheet, in: sheet)
+            .overlay(sheet.strokeBorder(palette.menuEdge, lineWidth: 0.5))
+            // A tint can't make glass solid enough to keep the card's colour outside the card.
+            .glassEffect(.regular, in: sheet)
+            .padding(Self.rim)
             .frame(width: Self.width, height: Self.height(menu.commands.count), alignment: .top)
-            .clipShape(shape)
-            .contentShape(shape)
-            .glassEffect(.regular.tint(palette.sheet), in: shape)
+            .contentShape(glass)
+            .glassEffect(.clear, in: glass)
             .environment(\.colorScheme, palette.sheetScheme)
             .animation(PageEditor.spring, value: menu.commands)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
@@ -67,22 +79,20 @@ struct SlashMenuView: View {
 
     /// Springs out of the middle of its edge nearest the line, and shrinks back into it.
     private func transition(from point: CGPoint) -> AnyTransition {
-        let tuning = Tuning.shared.values
-        let fadeIn = Animation.easeInOut(duration: tuning.menuOpenFade * tuning.slowMotion)
-        let fadeOut = Animation.easeInOut(duration: tuning.menuCloseFade * tuning.slowMotion)
-        guard !reduceMotion else {
-            return .asymmetric(insertion: .opacity.animation(fadeIn), removal: .opacity.animation(fadeOut))
-        }
+        let speed = 1 / Tuning.shared.values.slowMotion
+        let fade = Self.fade.speed(speed)
+        guard !reduceMotion else { return .opacity.animation(fade) }
         // A transition is for the whole view, which is as big as the window, so the point is a place in that.
         let anchor = UnitPoint(x: point.x / max(window.width, 1), y: point.y / max(window.height, 1))
-        let scale = AnyTransition.scale(scale: tuning.menuOpenScale, anchor: anchor)
+        let scale = AnyTransition.scale(scale: Self.smallest, anchor: anchor)
         return .asymmetric(
-            insertion: scale.animation(tuning.menuSpring).combined(with: .opacity.animation(fadeIn)),
-            removal: scale.combined(with: .opacity).animation(fadeOut)
+            insertion: scale.animation(Self.spring.speed(speed)).combined(with: .opacity.animation(fade)),
+            removal: scale.combined(with: .opacity).animation(fade)
         )
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.tile) }
+    private var sheet: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.tile) }
+    private var glass: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.tile + Self.rim) }
 
     private var rows: some View {
         ScrollViewReader { scroll in
@@ -117,10 +127,10 @@ struct SlashMenuView: View {
                         Image(systemName: command.symbol).font(.system(size: 13, weight: .medium))
                     }
                 }
-                    .foregroundStyle(palette.muted)
+                    .foregroundStyle(palette.card.muted)
                     .frame(width: 24)
                     .accessibilityHidden(true)
-                Text(command.name).textStyle(command.style).foregroundStyle(palette.text).italic(command == .italic)
+                Text(command.name).textStyle(command.style).foregroundStyle(palette.card.ink).italic(command == .italic)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, Spacing.sm)
