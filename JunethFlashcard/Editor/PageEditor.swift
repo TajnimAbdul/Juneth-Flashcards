@@ -201,7 +201,6 @@ final class PageEditor: Identifiable {
         if point.y < viewport.minY { return clickTitle(column: point.x) }
         if let gap = gap(at: point) { return openLine(at: gap) }
         let nearest = page.blocks.min { distance(from: point, to: $0.id) < distance(from: point, to: $1.id) }
-        if let nearest, nearest.kind == .separator { return select(below: nearest.id) }
         guard let nearest, let view = views[nearest.id]?.view, let frame = frames[nearest.id] else { return }
         moveCaret(to: view, at: view.offset(y: point.y - frame.minY, column: point.x))
     }
@@ -216,12 +215,6 @@ final class PageEditor: Identifiable {
         if page.focus == opened, page.block.isBlank, page.index == gap || page.index == gap - 1 { return }
         let below = page.blocks.indices.contains(gap) ? page.blocks[gap].id : nil
         makeLine { page in page.openLine(at: page.blocks.firstIndex { $0.id == below } ?? page.blocks.count) }
-    }
-
-    private func select(below separator: Block.ID) {
-        makeLine { page in
-            if let index = page.blocks.firstIndex(where: { $0.id == separator }) { page.select(below: index) }
-        }
     }
 
     /// Moves the caret in a way that may need a new line for it.
@@ -282,10 +275,11 @@ final class PageEditor: Identifiable {
             .index
     }
 
-    /// The top and bottom of a block, with any box it's in.
+    /// The top and bottom of a block, with any box it's in. A separator is too thin to hit by itself.
     private func edges(_ index: Int) -> (top: CGFloat, bottom: CGFloat)? {
         let blocks = page.blocks, block = blocks[index], tuning = Tuning.shared.values
         guard let row = row(block) else { return nil }
+        if block.kind == .separator { return (row.lowerBound - SeparatorLine.reach, row.upperBound + SeparatorLine.reach) }
         guard block.decoration == .block else { return (row.lowerBound, row.upperBound) }
         let startsBox = index == 0 || blocks[index - 1].decoration != .block
         let endsBox = index + 1 == blocks.count || blocks[index + 1].decoration != .block
@@ -413,11 +407,11 @@ final class PageEditor: Identifiable {
     }
 
     private func neighbour(_ step: Int) -> BlockTextView? {
-        page.line(step, from: page.index).flatMap { views[page.blocks[$0].id]?.view }
+        let index = page.index + step
+        return page.blocks.indices.contains(index) ? views[page.blocks[index].id]?.view : nil
     }
 
-    private func moveToEdge(of index: Int?, isStart: Bool) {
-        guard let index else { return }
+    private func moveToEdge(of index: Int, isStart: Bool) {
         let block = page.blocks[index], offset = isStart ? 0 : block.text.length
         var new = page
         new.select(offset..<offset, in: block.id)
@@ -436,8 +430,7 @@ final class PageEditor: Identifiable {
         case #selector(NSResponder.insertNewline(_:)):
             change { $0.pressReturn() }
         case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-            if isStale { return true }
-            view.breakLine()
+            if block.kind == .separator { change { $0.pressReturn() } } else if !isStale { view.breakLine() }
         case #selector(NSResponder.insertTab(_:)):
             change { $0.pressTab(isBackwards: false) }
         case #selector(NSResponder.insertBacktab(_:)):
@@ -464,28 +457,25 @@ final class PageEditor: Identifiable {
             let column = column ?? view.caretColumn
             if let below = neighbour(1) {
                 moveCaret(to: below, isAtTop: true, column: column)
-            } else if page.index + 1 < page.blocks.count {
-                // Only separators are left, with nowhere to write under them.
-                select(below: page.blocks[page.index + 1].id)
             } else {
                 return false
             }
             self.column = column
-        case #selector(NSResponder.moveLeft(_:)) where selection == 0..<0 && page.line(-1, from: page.index) != nil:
-            moveToEdge(of: page.line(-1, from: page.index), isStart: false)
+        case #selector(NSResponder.moveLeft(_:)) where selection == 0..<0 && page.index > 0:
+            moveToEdge(of: page.index - 1, isStart: false)
         case #selector(NSResponder.moveRight(_:)) where selection.isEmpty:
             var new = page
             if new.leaveInlineCode() {
                 show(new)
-            } else if selection.lowerBound == block.text.length, let below = page.line(1, from: page.index) {
-                moveToEdge(of: below, isStart: true)
+            } else if selection.lowerBound == block.text.length, page.index + 1 < page.blocks.count {
+                moveToEdge(of: page.index + 1, isStart: true)
             } else {
                 return isStale
             }
         case #selector(NSResponder.moveToBeginningOfDocument(_:)):
-            moveToEdge(of: page.line(1, from: -1), isStart: true)
+            moveToEdge(of: 0, isStart: true)
         case #selector(NSResponder.moveToEndOfDocument(_:)):
-            moveToEdge(of: page.line(-1, from: page.blocks.count), isStart: false)
+            moveToEdge(of: page.blocks.count - 1, isStart: false)
         case #selector(NSResponder.cancelOperation(_:)):
             finish()
         default:

@@ -51,7 +51,9 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 | Regular | A line 1 thick |
 | Heavy | A line 2 thick |
 
-They have 16 of space on both sides, and that wins over a heading's own space. Craft draws them in the text colour. Here they're a darker shade of the card itself, so they look pressed into it. Only a card that's nearly black gets a lighter shade, as nothing darker would show.
+They have 16 of space on both sides, and that wins over a heading's own space. As in Craft, they're in the text colour.
+
+A separator has no text for the cursor to go in, so it's selected whole, with the same darker background as the block with the cursor. That happens when it's added, when it's clicked, and when the arrows come to it. Typing on one starts a new Body line below it.
 
 ## Focus and block
 
@@ -104,7 +106,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 
 - A text style, bullet or decoration changes the current line. Choosing a decoration the line already has removes it.
 - A code or equation block replaces an empty line, or goes below a line with text in it.
-- A separator replaces an empty line, or goes below a line with text in it. You carry on typing under it.
+- A separator replaces an empty line, or goes below a line with text in it. At the very start of that line, it goes above. It's then selected, and no line is added under it.
 - Bold and italic apply to what you type next. Inline code and equations open an empty one with the cursor inside.
 
 ## Keys
@@ -121,11 +123,14 @@ It is one flat list. Craft uses submenus because it has far more commands.
 | Shift-Return | Any text | New line inside the same block |
 | Backspace | Start of a heading or bullet | Turns it into Body |
 | Backspace | Start of a Body line | Joins it to the line above |
-| Backspace | Start of a Body line under a separator | Removes the separator |
+| Return | Separator | New Body line below |
+| Backspace, Delete | Separator | Removes it. Backspace goes to the end of the line above, and Delete to the start of the one below |
+| Backspace | Empty Body line under a separator | Removes the line and selects the separator |
+| Backspace | Start of a Body line with text, under a separator | Removes the separator |
 | Backspace | Empty code or equation block | Removes it |
 | Tab, Shift-Tab | Bullet | Indents or outdents |
 | Tab | Code block | Inserts four spaces |
-| Up, Down | Edge of any block | Moves to the next block with text, keeping its place across the line |
+| Up, Down | Edge of any block | Moves to the next block, keeping its place across the line |
 | Escape | Menu open | Closes the menu |
 | Escape | Otherwise | Finishes editing, as now |
 
@@ -139,6 +144,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 | Bottom of the card, below the last line | New Body line at the bottom |
 | Beside the text, level with the gap between two lines | New Body line in the gap. Between two bullets it's a bullet, and inside a Focus or Block it's part of it |
 | Beside a line | The cursor goes in that line, at the end nearest the click |
+| On a separator, or within 10 above or below it | Selects the separator |
 | In the gap itself, between two lines | The cursor goes in the nearest one |
 
 A line made by a click goes away again if the cursor leaves it with nothing on it, or editing ends. Pressing Return on it keeps it, and so does writing on it. Blank lines made with Return stay.
@@ -159,7 +165,7 @@ The first line of each side is its title: the question on the front, and the ans
 
 ## The block with the cursor
 
-It has a darker shade of the card behind it, which goes with the cursor to another block at once. On a card too dark for that, it's lighter. The "Caret shade" slider sets how much.
+It, or a selected separator, has a darker shade of the card behind it, which goes with the cursor to another block at once. On a card too dark for that, it's lighter. The "Caret shade" slider sets how much.
 
 ## Dragging blocks
 

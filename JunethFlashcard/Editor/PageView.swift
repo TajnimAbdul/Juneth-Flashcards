@@ -115,7 +115,7 @@ private struct BlockPlate: View {
         switch (block.kind, block.decoration) {
         case (.code, _): RoundedRectangle(cornerRadius: Radius.field).fill(color)
         case (_, .block): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, Spacing.xs).padding(.vertical, -Spacing.xs)
-        case (.separator, _): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -10)
+        case (.separator, _): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -SeparatorLine.reach)
         default: RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -Spacing.xs)
         }
     }
@@ -199,13 +199,19 @@ private struct BlockView: View {
 
     @State private var codeWidth: CGFloat = 0
 
-    /// Fills the page's width.
+    /// Fills the page's width. The page takes the clicks on it, along with those near it.
     private func separator(_ weight: Block.Weight) -> some View {
         SeparatorLine(weight: weight)
-            .foregroundStyle(palette.shaded(tuning.separatorShade).color())
+            .foregroundStyle(palette.ink)
+            .overlay(alignment: .leading) {
+                if let editor {
+                    BlockTextEditor(block: block, editor: editor, look: look, label: label).frame(width: 0, height: 0)
+                }
+            }
+            .allowsHitTesting(false)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor?.frames[block.id] = $0 }
             .accessibilityElement()
-            .accessibilityLabel("Separator")
+            .accessibilityLabel(label)
     }
 
     private var style: TextStyle { tuning.style(block.kind, face) }
@@ -301,6 +307,8 @@ struct SeparatorLine: View {
 
     /// The same for every weight, so that changing it moves nothing.
     static let height: CGFloat = 4
+    /// How far past it a click still selects it, and its background goes.
+    static let reach: CGFloat = 10
 
     var body: some View {
         Group {

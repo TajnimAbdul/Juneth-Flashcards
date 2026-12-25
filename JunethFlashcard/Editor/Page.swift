@@ -7,7 +7,7 @@ import Foundation
 /// and separators, which stay under it.
 nonisolated struct Page: Equatable, Sendable {
     private(set) var blocks: [Block]
-    /// The block the caret is in.
+    /// The block the caret is in. A separator has no text for one, so it's selected whole instead.
     private(set) var focus: Block.ID
     /// What's selected in that block. Empty for a plain caret.
     private(set) var selection: Range<Int>
@@ -37,23 +37,6 @@ nonisolated struct Page: Equatable, Sendable {
 
     // MARK: Caret
 
-    /// The nearest block above or below another that the caret can go in. Separators have no text.
-    func line(_ step: Int, from index: Int) -> Int? {
-        var index = index + step
-        while blocks.indices.contains(index) {
-            if blocks[index].kind != .separator { return index }
-            index += step
-        }
-        return nil
-    }
-
-    /// Puts the caret on the line below a separator, making one if it's the last thing on the page.
-    mutating func select(below separator: Int) {
-        if let below = line(1, from: separator) { return putCaret(in: below, at: 0) }
-        blocks.append(Block(.body))
-        putCaret(in: blocks.count - 1, at: 0)
-    }
-
     /// Puts the caret on a new line above the block at `index`, or at the end of the page. A blank line that's
     /// already there will do. Nothing goes above the title.
     mutating func openLine(at index: Int) {
@@ -78,9 +61,7 @@ nonisolated struct Page: Equatable, Sendable {
     /// Takes away a line with nothing on it, but never the title. A caret in it goes to the line above.
     mutating func removeBlank(_ id: Block.ID) {
         guard let index = blocks.firstIndex(where: { $0.id == id }), index > 0, blocks[index].isBlank else { return }
-        if focus == id {
-            if let above = line(-1, from: index) { moveToEnd(of: above) }
-        }
+        if focus == id { moveToEnd(of: index - 1) }
         blocks.remove(at: index)
     }
 
@@ -128,8 +109,10 @@ nonisolated struct Page: Equatable, Sendable {
         typing = nil
     }
 
-    /// Types text at the caret. Each line of it becomes a block, except in code.
+    /// Types text at the caret. Each line of it becomes a block, except in code. On a separator, it goes on a new
+    /// line below.
     mutating func insert(_ string: String) {
+        if block.kind == .separator { leaveBlock() }
         let lines = block.kind == .code ? [string] : string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         for (number, line) in lines.enumerated() {
             if number > 0 { pressReturn() }
@@ -149,6 +132,7 @@ nonisolated struct Page: Equatable, Sendable {
 
     mutating func pressReturn() {
         if block.kind == .code { return insert("\n") }
+        if block.kind == .separator { return leaveBlock() }
         if !selection.isEmpty { delete(selection) }
         if block.text.isEmpty {
             if block.kind == .bullet {
@@ -180,7 +164,7 @@ nonisolated struct Page: Equatable, Sendable {
         putCaret(in: index + 1, at: 0)
     }
 
-    /// Leaves a block that keeps Return for itself, for a new line below it.
+    /// Goes on to a new line below the block, leaving the block itself as it is.
     mutating func leaveBlock() {
         blocks.insert(Block(.body), at: index + 1)
         putCaret(in: index + 1, at: 0)
@@ -192,8 +176,11 @@ nonisolated struct Page: Equatable, Sendable {
         if isInTitle {
             // An empty title gives its place to the line below.
             if block.text.isEmpty, blocks.count > 1, blocks[1].kind.canBeTitle { removeTitle() } else { self.block.decoration = nil }
+        } else if block.kind == .separator {
+            blocks.remove(at: index)
+            moveToEnd(of: index - 1)
         } else if block.kind == .code {
-            if block.text.isEmpty { self.block.kind = .body } else if let above = line(-1, from: index) { moveToEnd(of: above) }
+            if block.text.isEmpty { self.block.kind = .body } else { moveToEnd(of: index - 1) }
         } else if block.kind != .body {
             self.block.kind = .body
             self.block.level = 0
@@ -203,6 +190,10 @@ nonisolated struct Page: Equatable, Sendable {
             let above = blocks[index - 1]
             if index == 1, above.text.isEmpty {
                 removeTitle()
+            } else if above.kind == .separator, block.text.isEmpty {
+                // Takes back the Return that made the line.
+                blocks.remove(at: index)
+                putCaret(in: index - 1, at: 0)
             } else if above.text.isEmpty {
                 // This also takes away a separator.
                 blocks.remove(at: index - 1)
@@ -226,6 +217,10 @@ nonisolated struct Page: Equatable, Sendable {
     /// Forward delete where the text view has nothing of its own to delete.
     mutating func pressDeleteAtEnd() {
         let index = index
+        if block.kind == .separator {
+            blocks.remove(at: index)
+            return index < blocks.count ? putCaret(in: index, at: 0) : moveToEnd(of: index - 1)
+        }
         guard index + 1 < blocks.count else { return }
         let below = blocks[index + 1]
         if below.kind == .separator {
@@ -274,23 +269,20 @@ nonisolated struct Page: Equatable, Sendable {
         }
     }
 
-    /// Puts a separator in place of an empty line, or below a line with text in it, and goes on under it.
+    /// Puts a separator in place of an empty line, below a line with text in it, or above one from its very start.
+    /// The separator is then selected.
     mutating func insertSeparator(_ weight: Block.Weight) {
-        let separator = Block.separator(weight)
+        let index = index, separator = Block.separator(weight)
         if isInTitle {
             blocks.insert(separator, at: 1)
         } else if block.text.isEmpty {
             blocks[index] = separator
-        } else if selection.lowerBound == 0 {
-            // The line itself is what's under it.
-            blocks.insert(separator, at: index)
-            return
         } else {
-            blocks.insert(separator, at: index + 1)
+            blocks.insert(separator, at: selection.lowerBound == 0 ? index : index + 1)
         }
-        let place = blocks.firstIndex { $0.id == separator.id } ?? 0
-        if place + 1 == blocks.count || !blocks[place + 1].isBlank { blocks.insert(Block(.body), at: place + 1) }
-        putCaret(in: place + 1, at: 0)
+        focus = separator.id
+        selection = 0..<0
+        typing = nil
     }
 
     mutating func toggle(_ decoration: Block.Decoration) {
@@ -300,7 +292,7 @@ nonisolated struct Page: Equatable, Sendable {
 
     /// Changes the selected words, or what's typed next when nothing is selected.
     mutating func toggle(_ style: InlineStyles) {
-        guard block.kind != .code else { return }
+        guard block.kind != .code, block.kind != .separator else { return }
         if selection.isEmpty {
             typing = typingStyles.symmetricDifference(style)
         } else {

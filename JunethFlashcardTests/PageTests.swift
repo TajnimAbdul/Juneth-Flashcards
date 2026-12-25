@@ -362,7 +362,7 @@ struct PageTests {
         #expect(outline(code) == ["title ", "code "] && code.index == 1)
         var line = page(Block(.title, "One"), caret: 0)
         line.insertSeparator(.regular)
-        #expect(outline(line) == ["title One", "separator ", "body "] && line.index == 2)
+        #expect(outline(line) == ["title One", "separator "] && line.index == 1)
     }
 
     @Test func everySideGetsOneTitle() {
@@ -382,25 +382,57 @@ struct PageTests {
 
     // MARK: Separators
 
-    @Test func aSeparatorTakesOverAnEmptyLineAndTypingGoesOnUnderIt() {
+    @Test func aSeparatorTakesOverAnEmptyLineAndIsSelected() {
         var page = page(Block(.title, "One"))
         page.pressReturn()
         page.insertSeparator(.heavy)
-        #expect(outline(page) == ["title One", "separator ", "body "])
-        #expect(page.blocks[1].weight == .heavy && page.index == 2)
+        #expect(outline(page) == ["title One", "separator "])
+        #expect(page.blocks[1].weight == .heavy && page.index == 1 && page.selection == 0..<0)
+        page.pressReturn()
+        #expect(outline(page) == ["title One", "separator ", "body "] && page.index == 2)
+        // Backspace takes back the line, then the separator.
         page.pressBackspaceAtStart()
-        #expect(outline(page) == ["title One", "body "])
-        #expect(page.index == 1)
+        #expect(outline(page) == ["title One", "separator "] && page.index == 1)
+        page.pressBackspaceAtStart()
+        #expect(outline(page) == ["title One"] && page.selection == 3..<3)
+    }
+
+    @Test func writingOnASeparatorGoesUnderIt() {
+        var page = under(Block(.body))
+        page.insertSeparator(.light)
+        page.toggle(.bold)
+        page.insert("One\nTwo")
+        #expect(outline(page) == ["title Q", "separator ", "body One", "body Two"])
+        #expect(page.blocks.allSatisfy { $0.text.runs.allSatisfy { $0.styles.isEmpty } })
+    }
+
+    @Test func deleteOnASeparatorGoesToTheLineBelow() {
+        let line = Block.separator(.regular)
+        var page = page(Block(.title, "One"), line, Block(.body, "Two"))
+        page.select(0..<0, in: line.id)
+        page.pressDeleteAtEnd()
+        #expect(outline(page) == ["title One", "body Two"] && page.index == 1 && page.selection == 0..<0)
+        var last = self.page(Block(.title, "One"), line)
+        last.select(0..<0, in: line.id)
+        last.pressDeleteAtEnd()
+        #expect(outline(last) == ["title One"] && last.selection == 3..<3)
+    }
+
+    @Test func backspaceUnderASeparatorKeepsTheTextThere() {
+        let two = Block(.body, "Two")
+        var page = page(Block(.title, "One"), .separator(.regular), two)
+        page.select(0..<0, in: two.id)
+        page.pressBackspaceAtStart()
+        #expect(outline(page) == ["title One", "body Two"] && page.index == 1)
     }
 
     @Test func aSeparatorGoesBelowALineOrAboveItFromItsStart() {
         var below = under(Block(.body, "One"), Block(.body, "Two"))
         below.insertSeparator(.light)
-        #expect(outline(below) == ["title Q", "body One", "separator ", "body ", "body Two"])
+        #expect(outline(below) == ["title Q", "body One", "separator ", "body Two"] && below.index == 2)
         var above = under(Block(.body, "One"), caret: 0)
         above.insertSeparator(.light)
-        #expect(outline(above) == ["title Q", "separator ", "body One"])
-        #expect(above.index == 2)
+        #expect(outline(above) == ["title Q", "separator ", "body One"] && above.index == 1)
     }
 
     @Test func deleteTakesAwayASeparatorBelow() {
@@ -413,14 +445,7 @@ struct PageTests {
     func dashesMakeASeparator(typed: String) {
         var page = under(Block(.body))
         type(typed, into: &page)
-        #expect(outline(page) == ["title Q", "separator ", "body "])
-    }
-
-    @Test func theCaretAlwaysHasALineToBeIn() {
-        var page = page(.separator(.regular))
-        #expect(outline(page) == ["title ", "separator "] && page.index == 0 && page.line(1, from: 0) == nil)
-        page.select(below: 1)
-        #expect(outline(page) == ["title ", "separator ", "body "] && page.index == 2)
+        #expect(outline(page) == ["title Q", "separator "] && page.index == 1)
     }
 
     // MARK: Menu
@@ -520,7 +545,7 @@ struct TypesetTests {
             let mixed = RichText(text) + RichText(text.isEmpty ? "" : "code", .code)
             for text in [RichText(text), mixed] {
                 let typeset = Typeset.text(text, look, width: 504)
-                let view = BlockTextView(id: UUID(), editor: PageEditor(Card(dueOn: .now), side: .front), isCode: false)
+                let view = BlockTextView(id: UUID(), editor: PageEditor(Card(dueOn: .now), side: .front), kind: .body)
                 view.show(text, look)
                 #expect(view.written == text)
                 view.frame = CGRect(x: 0, y: 0, width: 504, height: typeset.size.height)
