@@ -60,6 +60,71 @@ struct StudySessionTests {
         #expect(thrownRight == Set(ids))
     }
 
+    @Test func undoingBringsTheCardBackToBeRatedAgain() {
+        let session = StudySession(cards: ids)
+        #expect(!session.canUndo(ids[0]))
+        session.rate(.easy)
+        session.rate(.again)
+        // The first was rated a while ago, and another card is up.
+        #expect(session.activeID == ids[2])
+        session.undo(ids[0])
+        #expect(session.activeID == ids[0])
+        #expect(session.isFlipped)
+        #expect(session.queue == [ids[0], ids[2], ids[1]])
+        #expect(session.reviewed.isEmpty)
+        #expect(!session.canUndo(ids[0]))
+        #expect(session.canUndo(ids[1]))
+        session.rate(.good)
+        #expect(session.activeID == ids[2])
+        #expect(session.reviewed == [ids[0]])
+    }
+
+    @Test func undoingTheLastCardReopensTheSession() {
+        let session = StudySession(cards: [ids[0]])
+        session.rate(.good)
+        #expect(session.isComplete)
+        session.undo(ids[0])
+        #expect(session.activeID == ids[0])
+        #expect(session.queue == [ids[0]])
+    }
+
+    @Test func undoingHardForgetsItWasGiven() {
+        let session = StudySession(cards: [ids[0]])
+        session.rate(.hard)
+        session.undo(ids[0])
+        #expect(session.rate(.hard) == .requeued)
+        #expect(session.rate(.hard) == .reviewed)
+        // Only the second is taken back.
+        session.undo(ids[0])
+        #expect(session.rate(.hard) == .reviewed)
+    }
+
+    @Test func undoingARevisitLeavesTheCardReviewed() {
+        let session = StudySession(cards: ids)
+        session.rate(.good)
+        session.select(ids[0])
+        session.rate(.again)
+        session.undo(ids[0])
+        #expect(session.reviewed == [ids[0]])
+        #expect(session.queue == [ids[1], ids[2]])
+        #expect(session.activeID == ids[0])
+        session.undo(ids[0])
+        #expect(session.reviewed.isEmpty)
+        #expect(session.queue == ids)
+    }
+
+    @Test func nothingIsLeftToUndoAfterARestartOrADeletion() {
+        let session = StudySession(cards: ids)
+        session.rate(.good)
+        session.rate(.good)
+        session.delete(ids[0])
+        #expect(!session.canUndo(ids[0]))
+        session.restart()
+        #expect(!session.canUndo(ids[1]))
+        session.undo(ids[1])
+        #expect(session.queue == [ids[1], ids[2]])
+    }
+
     @Test func revisitedCardIsNeverInBothLists() {
         let session = StudySession(cards: ids)
         session.rate(.good)

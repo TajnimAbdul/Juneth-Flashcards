@@ -13,6 +13,7 @@ struct StudyQueuePanel: View {
     let trash: TrashState
     /// Where the trash is, in global coordinates.
     @Binding var trashFrame: CGRect
+    let undoRating: (Card.ID) -> Void
     let delete: (Card.ID) -> Void
 
     @Environment(LibraryStore.self) private var store
@@ -336,7 +337,12 @@ struct StudyQueuePanel: View {
 
             VStack(spacing: QueueSlots.spacing) {
                 ForEach(ids, id: \.self) { id in
-                    QueueRow(id: id, isActive: id == session.activeID, palette: palette) {
+                    QueueRow(
+                        id: id,
+                        isActive: id == session.activeID,
+                        palette: palette,
+                        undoRating: session.reviewed.contains(id) && session.canUndo(id) ? { undoRating(id) } : nil
+                    ) {
                         withAnimation(Motion.flip(reduced: false)) { session.select(id) }
                     }
                     .opacity(id == risingID || id == drag?.card.id ? 0 : 1)
@@ -506,11 +512,15 @@ private struct QueueRow: View {
     let id: Card.ID
     let isActive: Bool
     let palette: StudyPalette
+    /// Offered under the pointer on a reviewed card.
+    let undoRating: (() -> Void)?
     let select: () -> Void
+
+    @State private var isHovered = false
 
     var body: some View {
         Button(action: select) {
-            QueueRowLabel(id: id, palette: palette)
+            QueueRowLabel(id: id, palette: palette, hasButton: isUndoShown)
                 .lightsUp(in: .rect(cornerRadius: Radius.tile), palette.hoverLight)
                 .background(palette.row(isActive: isActive), in: .rect(cornerRadius: Radius.tile))
                 .overlay(RoundedRectangle(cornerRadius: Radius.tile).strokeBorder(palette.rowBorder(isActive: isActive)))
@@ -518,18 +528,43 @@ private struct QueueRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? .isSelected : [])
+        // Beside the row's own button, as one inside another can't be clicked.
+        .overlay(alignment: .bottomTrailing) {
+            if isUndoShown, let undoRating {
+                Button(action: undoRating) {
+                    Label("Undo rating", systemImage: "arrow.uturn.backward")
+                        .textStyle(.labelSmall)
+                        .foregroundStyle(palette.text)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .lightsUp(in: .capsule, palette.hoverLight)
+                        .background(palette.fontButton(isActive: true), in: .capsule)
+                        .overlay(Capsule().strokeBorder(palette.rowBorder(isActive: true)))
+                }
+                .buttonStyle(.plain)
+                .padding(10)
+                .transition(.opacity)
+            }
+        }
+        .onHover { hovering in withAnimation(Motion.state) { isHovered = hovering } }
+        .accessibilityActions {
+            if let undoRating { Button("Undo rating", action: undoRating) }
+        }
     }
+
+    private var isUndoShown: Bool { isHovered && undoRating != nil }
 }
 
 private struct QueueRowLabel: View {
     let id: Card.ID
     let palette: StudyPalette
+    var hasButton = false
 
     @Environment(LibraryStore.self) private var store
 
     var body: some View {
         if let card = store.card(id) {
-            QueueRowText(card: card, deckTitle: store.deck(containing: id)?.title ?? "", palette: palette)
+            QueueRowText(card: card, deckTitle: store.deck(containing: id)?.title ?? "", palette: palette, hasButton: hasButton)
         }
     }
 }
@@ -538,6 +573,8 @@ private struct QueueRowText: View {
     let card: Card
     let deckTitle: String
     let palette: StudyPalette
+    /// Makes room for a button in the bottom corner, where the percentage is.
+    var hasButton = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -545,7 +582,10 @@ private struct QueueRowText: View {
             HStack {
                 Text(deckTitle).textStyle(.bodySmall)
                 Spacer()
-                Text(card.mastery.progress.percentText).textStyle(.mono)
+                Text(card.mastery.progress.percentText)
+                    .textStyle(.mono)
+                    .opacity(hasButton ? 0 : 1)
+                    .frame(minWidth: hasButton ? 112 : nil, alignment: .trailing)
             }
             .foregroundStyle(palette.muted)
         }

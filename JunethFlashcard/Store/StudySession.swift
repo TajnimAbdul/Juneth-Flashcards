@@ -22,6 +22,14 @@ final class StudySession: Identifiable {
     var isFlipped = false
 
     private var hardCounts: [Card.ID: Int] = [:]
+    /// How each card stood before its ratings, oldest first.
+    private var past: [Card.ID: [Standing]] = [:]
+
+    private struct Standing {
+        let hardCount: Int
+        /// True if the learner went back to a card they were done with.
+        let isReviewed: Bool
+    }
 
     /// Starts at `first` when given, keeping the rest in order behind it.
     init(cards: [Card.ID], startingAt first: Card.ID? = nil, deckID: Deck.ID? = nil) {
@@ -58,6 +66,7 @@ final class StudySession: Identifiable {
         queue.removeAll { $0 == id }
         reviewed.removeAll { $0 == id }
         hardCounts[id] = nil
+        past[id] = nil
     }
 
     /// Puts the queue in the learner's own order after they've moved a card. It has the same place after a
@@ -83,6 +92,7 @@ final class StudySession: Identifiable {
     @discardableResult
     func rate(_ rating: Rating) -> Outcome? {
         guard let id = activeID else { return nil }
+        past[id, default: []].append(Standing(hardCount: hardCounts[id, default: 0], isReviewed: reviewed.contains(id)))
 
         var outcome = Outcome.reviewed
         switch rating {
@@ -112,10 +122,31 @@ final class StudySession: Identifiable {
         return outcome
     }
 
+    /// Whether a card has been rated in this session.
+    func canUndo(_ id: Card.ID) -> Bool { past[id]?.isEmpty == false }
+
+    /// Takes back a card's last rating and brings it up with its answer showing, to be rated again. It goes to the
+    /// front of the queue, unless it had been reviewed before that rating too.
+    func undo(_ id: Card.ID) {
+        guard let standing = past[id]?.popLast() else { return }
+        hardCounts[id] = standing.hardCount
+        queue.removeAll { $0 == id }
+        if standing.isReviewed {
+            if !reviewed.contains(id) { reviewed.append(id) }
+        } else {
+            reviewed.removeAll { $0 == id }
+            queue.insert(id, at: 0)
+        }
+        activeID = id
+        isFlipped = true
+        turn += 1
+    }
+
     func restart() {
         queue = allCards
         reviewed = []
         hardCounts = [:]
+        past = [:]
         activeID = queue.first
         isFlipped = false
         turn += 1

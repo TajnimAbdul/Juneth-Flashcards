@@ -7,6 +7,8 @@ import OSLog
 final class LibraryStore {
     private(set) var library: Library
 
+    /// What each card's schedule was before its latest ratings, oldest first. Lasts until the app quits.
+    @ObservationIgnored private var pastSchedules: [Card.ID: [Card.Schedule]] = [:]
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let calendar = Calendar.current
@@ -96,10 +98,26 @@ final class LibraryStore {
     /// it does. FSRS decides when any other is due.
     func recordReview(of id: Card.ID, rating: Rating, comesBack: Bool) {
         updateCards { card in
-            if card.id == id { card.review(rating, comesBack: comesBack, at: now(), calendar: calendar) }
+            guard card.id == id else { return }
+            pastSchedules[id, default: []].append(card.schedule)
+            card.review(rating, comesBack: comesBack, at: now(), calendar: calendar)
         }
         library.log.studiedDays.insert(key(for: today))
         save()
+    }
+
+    /// Takes back a card's last rating, as if it had never been given. The day still counts as studied.
+    func undoReview(of id: Card.ID) {
+        guard let schedule = pastSchedules[id]?.popLast() else { return }
+        updateCards { card in
+            if card.id == id { card.schedule = schedule }
+        }
+        save()
+    }
+
+    /// How many days until a card is due. Zero or less if it already is.
+    func daysUntilDue(_ id: Card.ID) -> Int? {
+        card(id).flatMap { calendar.dateComponents([.day], from: today, to: $0.dueOn).day }
     }
 
     func addStudyTime(_ seconds: TimeInterval) {

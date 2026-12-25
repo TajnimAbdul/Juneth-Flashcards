@@ -100,6 +100,27 @@ struct LibraryStoreTests {
         #expect(try wait(for: forgotten) == 1)
     }
 
+    @Test func anUndoneRatingNeverHappened() throws {
+        let store = makeStore()
+        let card = store.dueCards[0]
+        store.recordReview(of: card.id, rating: .again, comesBack: true)
+        let once = store.card(card.id)
+        #expect(store.daysUntilDue(card.id) == 0)
+        store.recordReview(of: card.id, rating: .easy, comesBack: false)
+        #expect(try #require(store.daysUntilDue(card.id)) >= 1)
+        // What was written since the rating is kept.
+        store.write([Block(.title, "Rewritten")], on: .front, of: card.id)
+
+        store.undoReview(of: card.id)
+        #expect(store.card(card.id)?.schedule == once?.schedule)
+        #expect(store.card(card.id)?.front.map(\.text.string) == ["Rewritten"])
+        store.undoReview(of: card.id)
+        #expect(store.card(card.id)?.schedule == card.schedule)
+        let library = store.library
+        store.undoReview(of: card.id)
+        #expect(store.library == library)
+    }
+
     @Test func aDayWithNothingDueHasNoReviewToRestore() throws {
         let store = makeStore()
         for card in store.decks.flatMap(\.cards) { store.recordReview(of: card.id, rating: .easy, comesBack: false) }

@@ -47,6 +47,20 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
 }
 
 nonisolated extension Card {
+    /// Everything a rating changes, so that it can be taken back.
+    struct Schedule: Hashable, Sendable {
+        var mastery: Mastery
+        var dueOn: Date
+        var reviewedOn: Date?
+        var memory: Memory?
+        var reviews: [Review]
+    }
+
+    var schedule: Schedule {
+        get { Schedule(mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn, memory: memory, reviews: reviews) }
+        set { (mastery, dueOn, reviewedOn, memory, reviews) = (newValue.mastery, newValue.dueOn, newValue.reviewedOn, newValue.memory, newValue.reviews) }
+    }
+
     /// The most days a card is put off for, so that none goes unseen for most of a university year.
     private static let longestWait = 60.0
     /// The same for a new card's first rating.

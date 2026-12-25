@@ -47,6 +47,8 @@ struct StudyView: View {
     @State private var cardSize = CGSize.zero
     /// The last card to leave the stage, on its way out.
     @State private var thrown: Toss?
+    /// Says how the last card was rated, until it leaves or the rating is undone. Any before it are on their way out.
+    @State private var notes: [RatingNote] = []
     @State private var clock = Date.now
     /// The last card shown. It stays behind the "queue complete" message.
     @State private var stagedID: Card.ID?
@@ -127,6 +129,9 @@ struct StudyView: View {
             stagedID = id
             deleteIfBlank(last)
         }
+        .onChange(of: isNoteStale) { _, isStale in
+            if isStale { dismissNote() }
+        }
         .onChange(of: activeProgress) { _, value in
             withAnimation(Motion.dissolve) { progress = value }
         }
@@ -173,8 +178,12 @@ struct StudyView: View {
                 center: CGPoint(x: stage.midX + paintingDrag.width, y: stage.midY + paintingDrag.height)
             ) {
                 cards(card, deck, in: stage, window: window)
+                ratingNotes(deck, in: stage, window: window)
             } silhouettes: {
                 silhouettes(deck, in: stage, window: window)
+                ForEach(notes) { note in
+                    RatingNoteView.silhouette(of: note).notePlace(note, noteFrame(in: stage), in: window)
+                }
             }
 
             controls(card, deck, palette, stage: stage)
@@ -301,6 +310,34 @@ struct StudyView: View {
         }
     }
 
+    /// Slides under the frost as it comes and goes, so it's down here with the cards and not among the controls.
+    private func ratingNotes(_ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
+        ForEach(notes) { note in
+            RatingNoteView(
+                note: note,
+                typeface: deck.style.typeface ?? .cardDefault,
+                undo: { if note.id == shownNote?.id { undoRating(of: note.cardID) } },
+                leave: { if note.id == shownNote?.id { dismissNote() } }
+            )
+            .notePlace(note, noteFrame(in: stage), in: window)
+            .onAppear {
+                guard let index = notes.firstIndex(where: { $0.id == note.id && $0.place == .below }) else { return }
+                withAnimation(Motion.rise(reduced: reduceMotion)) { notes[index].place = .shown }
+            }
+        }
+    }
+
+    /// The bottom right corner of the stage. In a small window, where the dock reaches that far, it's above the dock.
+    private func noteFrame(in stage: CGRect) -> CGRect {
+        let size = RatingNoteView.size
+        let x = stage.maxX - Spacing.md - size.width
+        let isBesideDock = x > stage.midX + Self.dockAllowance / 2
+        return CGRect(
+            origin: CGPoint(x: x, y: stage.maxY - (isBesideDock ? Spacing.md : Self.dockHeight) - size.height),
+            size: size
+        )
+    }
+
     private func silhouette(in deck: Deck, size: CGSize) -> some View {
         RoundedRectangle(cornerRadius: Radius.card)
             .fill(CardPalette(deck.style, colorScheme).background)
@@ -337,6 +374,7 @@ struct StudyView: View {
                     addCard: session.deckID == nil ? nil : { addCard() },
                     trash: trash,
                     trashFrame: $trashFrame,
+                    undoRating: { undoRating(of: $0) },
                     delete: { delete($0) }
                 )
                     .frame(width: Self.panelWidth)
@@ -504,7 +542,14 @@ struct StudyView: View {
             if session.isFlipped {
                 ForEach(Rating.allCases) { rating in
                     if rating != Rating.allCases.first { DockDivider() }
-                    Button { rate(rating) } label: { Text(rating.label).textStyle(.label.face(typeface)) }
+                    Button { rate(rating) } label: {
+                        ShortcutLabel(shortcut: String(rating.key), color: palette.muted) {
+                            Text(rating.label).textStyle(.label.face(typeface)).padding(.horizontal, Spacing.md)
+                        }
+                    }
+                    .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
+                    // While editing, they're letters like any other.
+                    .keyboardShortcut(editor == nil ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
                 }
             } else {
                 Button { setFlipped(true) } label: { Text("Show answer").textStyle(.labelLarge.face(typeface)) }
@@ -706,7 +751,8 @@ struct StudyView: View {
 
     private func rate(_ rating: Rating) {
         finishEditing()
-        guard let id = session.activeID, let card = store.card(id), let deck = store.deck(containing: id) else { return }
+        guard session.isFlipped, let id = session.activeID, let card = store.card(id),
+              let deck = store.deck(containing: id) else { return }
         let offset = drag
         let outcome = withAnimation(Motion.queue) { session.rate(rating) }
         drag = .zero
@@ -720,8 +766,42 @@ struct StudyView: View {
             size: cardSize
         )
         store.recordReview(of: id, rating: rating, comesBack: outcome == .requeued)
+        showNote(RatingNote(cardID: id, rating: rating, days: outcome == .requeued ? nil : store.daysUntilDue(id)))
         logStudyTime()
     }
+
+    /// Takes back a card's last rating and brings it up to be rated again.
+    private func undoRating(of id: Card.ID) {
+        finishEditing()
+        guard session.canUndo(id), store.card(id) != nil else { return }
+        if thrown?.card.id == id { thrown = nil }
+        drag = .zero
+        paintingDrag = .zero
+        withAnimation(Motion.queue) { session.undo(id) }
+        store.undoReview(of: id)
+        if shownNote?.cardID == id { dismissNote() }
+    }
+
+    private var shownNote: RatingNote? { notes.last { $0.place != .gone } }
+
+    /// The one before it leaves as this one comes up.
+    private func showNote(_ note: RatingNote) {
+        dismissNote()
+        notes.append(note)
+    }
+
+    private func dismissNote() {
+        guard let index = notes.lastIndex(where: { $0.place != .gone }) else { return }
+        let id = notes[index].id
+        withAnimation(Motion.leave(reduced: reduceMotion), completionCriteria: .logicallyComplete) {
+            notes[index].place = .gone
+        } completion: {
+            notes.removeAll { $0.id == id }
+        }
+    }
+
+    /// True once there's nothing left to undo, as after a restart or when the card is deleted.
+    private var isNoteStale: Bool { shownNote.map { !session.canUndo($0.cardID) } ?? false }
 
     private func restart() {
         withAnimation(Motion.queue) { session.restart() }
