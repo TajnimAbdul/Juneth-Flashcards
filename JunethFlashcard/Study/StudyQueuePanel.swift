@@ -341,7 +341,7 @@ struct StudyQueuePanel: View {
                         id: id,
                         isActive: id == session.activeID,
                         palette: palette,
-                        undoRating: session.reviewed.contains(id) && session.canUndo(id) ? { undoRating(id) } : nil
+                        undoRating: session.canUndo(id) ? { undoRating(id) } : nil
                     ) {
                         withAnimation(Motion.flip(reduced: false)) { session.select(id) }
                     }
@@ -512,7 +512,7 @@ private struct QueueRow: View {
     let id: Card.ID
     let isActive: Bool
     let palette: StudyPalette
-    /// Offered under the pointer on a reviewed card.
+    /// Offered under the pointer on a card that's been rated in this session, whether it's done or coming back.
     let undoRating: (() -> Void)?
     let select: () -> Void
 

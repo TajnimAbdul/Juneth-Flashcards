@@ -99,6 +99,29 @@ struct StudySessionTests {
         #expect(session.rate(.hard) == .reviewed)
     }
 
+    @Test func eachUndoTakesBackOneRating() {
+        let store = LibraryStore(fileURL: nil)
+        let id = store.dueCards[0].id
+        let session = StudySession(cards: store.dueCards.map(\.id))
+        var schedules: [Card.Schedule?] = []
+        for _ in 1...4 {
+            schedules.append(store.card(id)?.schedule)
+            session.select(id)
+            session.rate(.again)
+            store.recordReview(of: id, rating: .again, comesBack: true)
+        }
+        // Back to the third Again, then the second, the first, and none.
+        for left in (0..<4).reversed() {
+            #expect(session.canUndo(id))
+            session.undo(id)
+            store.undoReview(of: id)
+            #expect(store.card(id)?.reviews.count == left)
+            #expect(store.card(id)?.schedule == schedules[left])
+            #expect(session.activeID == id && session.isFlipped)
+        }
+        #expect(!session.canUndo(id))
+    }
+
     @Test func undoingARevisitLeavesTheCardReviewed() {
         let session = StudySession(cards: ids)
         session.rate(.good)
