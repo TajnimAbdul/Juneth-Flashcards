@@ -82,7 +82,44 @@ final class LibraryStore {
         withMutation(keyPath: \.today) { knownDay = day }
     }
 
-    var dueCards: [Card] { decks.flatMap(\.cards).filter { $0.dueOn <= today } }
+    /// Today's review: every started card that's due, then new ones, oldest first, up to the day's limit.
+    var dueCards: [Card] {
+        let due = decks.flatMap(\.cards).filter { $0.dueOn <= today }
+        return due.filter { !$0.isNew } + dueNewCards.prefix(newCardsLeft)
+    }
+
+    /// How many new cards are over the day's limit, and wait for another day.
+    var heldBackCount: Int { max(0, dueNewCards.count - newCardsLeft) }
+
+    /// Oldest first, so one big deck doesn't hold up the others. Those as old as each other stay in the learner's order.
+    private var dueNewCards: [Card] {
+        decks.flatMap(\.cards).filter { $0.isNew && $0.dueOn <= today }.sorted { $0.age < $1.age }
+    }
+
+    /// Every new card started today counts, in a review or a deck, and even if it's been deleted since.
+    private var newCardsLeft: Int {
+        let started = (decks.flatMap(\.cards) + library.bin.flatMap(\.cards)).count { card in
+            card.startedOn.map { calendar.studyDay(for: $0) == today } ?? false
+        }
+        return newCardLimit.left(afterStarting: started)
+    }
+
+    var newCardLimit: NewCardLimit {
+        get { library.newCardLimit }
+        set {
+            library.newCardLimit = newValue
+            save()
+        }
+    }
+
+    /// What Resume study goes through: what's due, or every card that's been started when nothing is left. If none
+    /// has been, it's every card there is.
+    var cardsToResume: [Card] {
+        let due = dueCards
+        guard due.isEmpty else { return due }
+        let cards = decks.flatMap(\.cards), started = cards.filter { !$0.isNew }
+        return started.isEmpty ? cards : started
+    }
 
     private var reviewedToday: [Card] {
         decks.flatMap(\.cards).filter { card in card.reviewedOn.map { calendar.studyDay(for: $0) == today } ?? false }
@@ -289,7 +326,7 @@ final class LibraryStore {
     /// Adds a card with nothing on it yet, to be written on the study screen. `nil` if the deck is gone.
     func addBlankCard(toDeck id: Deck.ID) -> Card.ID? {
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return nil }
-        let card = Card(dueOn: today)
+        let card = Card(dueOn: today, createdOn: now())
         library.decks[index].cards.append(card)
         save()
         return card.id

@@ -95,6 +95,31 @@ struct HomeMenuTests {
         }
     }
 
+    @Test func theSettingsMenuChangesTheLimitOnNewCards() async throws {
+        defer { window.close() }
+        // Opening a menu waits for it to close, so it's read as it opens, then closed.
+        var choices: [String] = [], ticked: [String] = []
+        let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
+            MainActor.assumeIsolated {
+                guard let menu = note.object as? NSMenu else { return }
+                menu.delegate?.menuNeedsUpdate?(menu)
+                if let submenu = menu.items.first(where: { $0.title == "New cards a day" })?.submenu {
+                    submenu.delegate?.menuNeedsUpdate?(submenu)
+                    choices = submenu.items.map(\.title)
+                    ticked = submenu.items.filter { $0.state == .on }.map(\.title)
+                    if let index = choices.firstIndex(of: "5") { submenu.performActionForItem(at: index) }
+                }
+                // It isn't ready to be closed until it has started taking events.
+                menu.perform(#selector(NSMenu.cancelTrackingWithoutAnimation), with: nil, afterDelay: 0.1, inModes: [.eventTracking])
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        try await click(CGPoint(x: 44, y: window.frame.height - 44))
+        #expect(choices == ["None", "5", "10", "15", "20", "30", "40", "50", "No limit"])
+        #expect(ticked == ["20"])
+        #expect(store.newCardLimit == .cards(5))
+    }
+
     @Test func choosingMakesOneAndNamesIt() async throws {
         defer { window.close() }
         let (decks, folders) = (store.decks.count, store.folders.count)

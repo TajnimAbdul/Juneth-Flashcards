@@ -353,6 +353,11 @@ private struct ReviewGreeting: View {
     }
 
     private var caption: String {
+        let held = store.heldBackCount
+        return held == 0 ? summary : "\(summary), with \(counted(held, "new card")) saved for later"
+    }
+
+    private var summary: String {
         if store.isReviewFinished {
             let count = store.todaysCards.count
             return count == 0 ? "Nothing is due today" : "You've finished today's review of \(counted(count, "card"))"
@@ -382,6 +387,7 @@ private struct SettingsMenu: View {
             } else {
                 Button("Finish review", systemImage: "checkmark.circle", action: store.finishReview)
             }
+            NewCardLimitPicker(store: store)
         } label: {
             Image(systemName: "gearshape")
                 .font(.system(size: 16, weight: .medium))

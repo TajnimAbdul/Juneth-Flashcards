@@ -25,6 +25,10 @@ nonisolated struct BinnedItem: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
+    var cards: [Card] {
+        if case .card(let card, _) = content { [card] } else { decks.flatMap(\.cards) }
+    }
+
     /// The decks whose looks it's shown in.
     var decks: [Deck] {
         switch content {

@@ -42,6 +42,7 @@ struct AppCommands: Commands {
             } else {
                 Button("Finish Review", action: store.finishReview).disabled(home == nil)
             }
+            NewCardLimitPicker(store: store).labelStyle(.titleOnly)
         }
         CommandGroup(before: .toolbar) {
             Button(study?.isFocused == true ? "Exit Focus Mode" : "Enter Focus Mode") { study?.toggleFocus() }

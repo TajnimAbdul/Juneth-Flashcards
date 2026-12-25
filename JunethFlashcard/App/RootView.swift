@@ -22,10 +22,8 @@ struct RootView: View {
         .task { await store.followDays() }
     }
 
-    /// Studies what's due today, or every card when nothing is left.
     private func studyToday(startingAt card: Card.ID?) {
-        let due = store.dueCards
-        let cards = (due.isEmpty ? store.decks.flatMap(\.cards) : due).map(\.id)
+        let cards = store.cardsToResume.map(\.id)
         guard !cards.isEmpty else { return }
         session = StudySession(cards: cards, startingAt: card)
     }

@@ -29,10 +29,20 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     var memory: Memory?
     /// Every rating it's been given, oldest first.
     var reviews: [Review] = []
+    /// When it was made. Cards from before this was saved have none.
+    var createdOn: Date?
+    /// When it was given its first ever rating. Cards rated before this was saved have none.
+    var startedOn: Date?
 
     var title: String {
         name ?? front.lazy.map { $0.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "New card"
     }
+
+    /// True until its first rating. Cards rated before FSRS have no log of it, but their mastery or date shows it.
+    var isNew: Bool { startedOn == nil && reviews.isEmpty && reviewedOn == nil && mastery.level == 0 }
+
+    /// Sorts new cards by age. One with no date was first due on the day it was made.
+    var age: Date { createdOn ?? dueOn }
 
     /// True until something is written on either side.
     var isBlank: Bool { (name ?? "").isEmpty && front.isBlank && back.isBlank }
@@ -54,11 +64,15 @@ nonisolated extension Card {
         var reviewedOn: Date?
         var memory: Memory?
         var reviews: [Review]
+        var startedOn: Date?
     }
 
     var schedule: Schedule {
-        get { Schedule(mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn, memory: memory, reviews: reviews) }
-        set { (mastery, dueOn, reviewedOn, memory, reviews) = (newValue.mastery, newValue.dueOn, newValue.reviewedOn, newValue.memory, newValue.reviews) }
+        get { Schedule(mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn, memory: memory, reviews: reviews, startedOn: startedOn) }
+        set {
+            (mastery, dueOn, reviewedOn) = (newValue.mastery, newValue.dueOn, newValue.reviewedOn)
+            (memory, reviews, startedOn) = (newValue.memory, newValue.reviews, newValue.startedOn)
+        }
     }
 
     /// The most days a card is put off for, so that none goes unseen for most of a university year.
@@ -70,6 +84,7 @@ nonisolated extension Card {
     /// session, and otherwise tomorrow at the soonest. A new card found easy waits `longestFirstWait` at most, as
     /// one hasty press would hide it for 54 days.
     mutating func review(_ rating: Rating, comesBack: Bool, at now: Date, calendar: Calendar) {
+        if isNew { startedOn = now }
         let last = reviews.last?.date ?? reviewedOn
         let days = last.map { now.timeIntervalSince($0) / 86_400 } ?? 1
         let previous = memory ?? mastery.memory
@@ -111,6 +126,8 @@ nonisolated extension Card {
             // Cards reviewed before FSRS have neither.
             memory = try container.decodeIfPresent(Memory.self, forKey: .memory)
             reviews = try container.decodeIfPresent([Review].self, forKey: .reviews) ?? []
+            createdOn = try container.decodeIfPresent(Date.self, forKey: .createdOn)
+            startedOn = try container.decodeIfPresent(Date.self, forKey: .startedOn)
         } else {
             let old = try decoder.container(keyedBy: OldKeys.self)
             self.init(
@@ -203,6 +220,7 @@ nonisolated struct Library: Codable, Hashable, Sendable {
     var order: [UUID] = []
     /// What was deleted lately, newest first.
     var bin: [BinnedItem] = []
+    var newCardLimit = NewCardLimit.standard
 
     /// Leaves out anything that's gone, and puts what's missing at the end.
     mutating func tidyOrder() {
@@ -222,6 +240,7 @@ nonisolated extension Library {
         order = try container.decodeIfPresent([UUID].self, forKey: .order) ?? []
         // Deleting used to be for good.
         bin = try container.decodeIfPresent([BinnedItem].self, forKey: .bin) ?? []
+        newCardLimit = try container.decodeIfPresent(NewCardLimit.self, forKey: .newCardLimit) ?? .standard
     }
 }
 
