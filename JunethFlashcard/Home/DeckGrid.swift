@@ -5,6 +5,8 @@ struct DeckGrid: View {
     /// The open folder, or `nil` on the home screen.
     let folder: Folder.ID?
     @Binding var naming: Naming?
+    /// Goes in every tile's menu, along with its own choices.
+    let createMenu: CreateMenu
     let open: (LibraryItem) -> Void
     let finishNaming: () -> Void
     let cancelNaming: () -> Void
@@ -31,7 +33,7 @@ struct DeckGrid: View {
                     isLifted: drag?.item.id == item.id || drag?.folder == item.id,
                     isTarget: drag?.folder == item.id
                 )
-                    .contextMenu { if naming?.id != item.id { menu(for: item) } }
+                    .contextMenu { if naming?.id == item.id { createMenu } else { menu(for: item) } }
                     .opacity(drag?.item.id == item.id ? 0 : 1)
                     .id(item.id)
                     .transition(.asymmetric(
@@ -92,6 +94,8 @@ struct DeckGrid: View {
                 withAnimation(Motion.queue) { store.moveDeck(item.id, to: nil) }
             }
         }
+        Divider()
+        createMenu
         Divider()
         Button(isEmpty(item) ? "Delete" : "Delete…", systemImage: "trash", role: .destructive) {
             if isEmpty(item) { delete(item) } else { deleting = item }
