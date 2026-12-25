@@ -42,7 +42,11 @@ struct SlashMenuView: View {
     var body: some View {
         let line = Self.line(menu, editor)
         let tuning = Tuning.shared.values
-        let edge: UnitPoint = isAbove ? .bottomLeading : .topLeading
+        let left = max(Self.margin, min(line.minX - Self.margin, window.width - Self.width - Self.margin))
+        // The edge nearest the line, which stays still as the menu's height changes.
+        let edge = isAbove ? line.minY - Self.gap : line.maxY + Self.gap
+        // A transition is for the whole view, which is as big as the window, so the menu's corner is a place in that.
+        let corner = UnitPoint(x: left / max(window.width, 1), y: edge / max(window.height, 1))
         rows
             .frame(width: Self.width, height: Self.height(menu.commands.count), alignment: .top)
             .clipShape(shape)
@@ -56,14 +60,14 @@ struct SlashMenuView: View {
             }
             .onClickOutside(ignoring: []) { editor.closeMenu() }
             .transition(.asymmetric(
-                insertion: .scale(scale: tuning.menuScale, anchor: edge).combined(with: .opacity)
+                insertion: .scale(scale: tuning.menuScale, anchor: corner).combined(with: .opacity)
                     .animation(.easeOut(duration: tuning.menuFadeIn * tuning.slowMotion)),
-                removal: .scale(scale: tuning.menuScale, anchor: edge).combined(with: .opacity)
+                removal: .scale(scale: tuning.menuScale, anchor: corner).combined(with: .opacity)
                     .animation(.easeOut(duration: tuning.menuFadeOut * tuning.slowMotion))
             ))
-            .padding(.leading, max(Self.margin, min(line.minX - Self.margin, window.width - Self.width - Self.margin)))
-            .padding(.top, isAbove ? 0 : line.maxY + Self.gap)
-            .padding(.bottom, isAbove ? window.height - line.minY + Self.gap : 0)
+            .padding(.leading, left)
+            .padding(.top, isAbove ? 0 : edge)
+            .padding(.bottom, isAbove ? window.height - edge : 0)
             .frame(width: window.width, height: window.height, alignment: isAbove ? .bottomLeading : .topLeading)
     }
 

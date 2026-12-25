@@ -144,6 +144,27 @@ struct TypingTests {
         #expect(outline == ["title One", "title ", "bullet a"])
     }
 
+    /// It grows from the corner nearest the `/`, which stays still. On a full card that's its bottom one.
+    @Test(arguments: [false, true])
+    func menuOpensInPlace(isAbove: Bool) async throws {
+        defer { window.close() }
+        if isAbove {
+            type(String(repeating: "Line\n", count: 25))
+            try await Task.sleep(for: .milliseconds(600))
+        }
+        type("/")
+        var corners: [CGPoint] = []
+        for _ in 0..<60 {
+            try await Task.sleep(for: .milliseconds(4))
+            let frame = editor.menuFrame
+            if frame != .zero { corners.append(CGPoint(x: frame.minX, y: isAbove ? frame.maxY : frame.minY)) }
+        }
+        let last = try #require(corners.last)
+        let line = try #require(editor.frames[editor.page.focus])
+        #expect(isAbove == (editor.menuFrame.minY < line.minY))
+        #expect(corners.allSatisfy { abs($0.x - last.x) < 0.5 && abs($0.y - last.y) < 0.5 }, "\(Set(corners.map(\.debugDescription)))")
+    }
+
     @Test func menuFollowsTheArrowsAndClosesOnEscape() async throws {
         defer { window.close() }
         type("/")
