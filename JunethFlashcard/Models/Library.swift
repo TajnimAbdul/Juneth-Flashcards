@@ -47,12 +47,19 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
 }
 
 nonisolated extension Card {
+    /// The most days a card is put off for, so that none goes unseen for most of a university year.
+    private static let longestWait = 60.0
+    /// The same for a new card's first rating.
+    private static let longestFirstWait = 14.0
+
     /// Takes in a rating and works out from FSRS when the card should come back: today if it `comesBack` in this
-    /// session, and otherwise tomorrow at the soonest.
+    /// session, and otherwise tomorrow at the soonest. A new card found easy waits `longestFirstWait` at most, as
+    /// one hasty press would hide it for 54 days.
     mutating func review(_ rating: Rating, comesBack: Bool, at now: Date, calendar: Calendar) {
         let last = reviews.last?.date ?? reviewedOn
         let days = last.map { now.timeIntervalSince($0) / 86_400 } ?? 1
-        let next = FSRS.memory(after: rating, days: days, from: memory ?? mastery.memory)
+        let previous = memory ?? mastery.memory
+        let next = FSRS.memory(after: rating, days: days, from: previous)
         memory = next
         reviews.append(Review(date: now, rating: rating))
 
@@ -61,7 +68,8 @@ nonisolated extension Card {
             mastery = Mastery(stability: next.stability)
             dueOn = today
         } else {
-            let wait = max(1, FSRS.interval(for: next).rounded())
+            let longest = previous == nil ? Self.longestFirstWait : Self.longestWait
+            let wait = min(longest, max(1, FSRS.interval(for: next).rounded()))
             // Done for the day, so some of the painting shows even if it was forgotten a moment ago.
             mastery = Mastery(stability: max(1, next.stability))
             dueOn = calendar.date(byAdding: .day, value: Int(wait), to: today) ?? today

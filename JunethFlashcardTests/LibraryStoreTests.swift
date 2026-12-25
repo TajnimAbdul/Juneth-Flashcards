@@ -72,6 +72,34 @@ struct LibraryStoreTests {
         #expect(store.dueCards.contains { $0.id == id })
     }
 
+    @Test func waitsAreCappedAndANewCardsFirstOneMore() throws {
+        let store = makeStore()
+        let calendar = Calendar.current
+        func wait(for id: Card.ID) throws -> Int {
+            let due = try #require(store.card(id)?.dueOn)
+            return try #require(calendar.dateComponents([.day], from: calendar.startOfDay(for: clock.now), to: due).day)
+        }
+        let new = store.decks[1].cards[0].id
+        store.recordReview(of: new, rating: .easy, comesBack: false)
+        #expect(try wait(for: new) == 14)
+        // FSRS would now leave it for months.
+        for _ in 1...14 { clock.nextDay() }
+        store.recordReview(of: new, rating: .easy, comesBack: false)
+        #expect(try wait(for: new) == 60)
+
+        // Known since before FSRS, so it isn't new.
+        let known = store.decks[3].cards[0].id
+        store.recordReview(of: known, rating: .easy, comesBack: false)
+        #expect(try wait(for: known) == 60)
+
+        // Forgotten first, so it's back tomorrow.
+        let forgotten = try #require(store.addBlankCard(toDeck: store.decks[0].id))
+        store.recordReview(of: forgotten, rating: .again, comesBack: true)
+        store.recordReview(of: forgotten, rating: .again, comesBack: true)
+        store.recordReview(of: forgotten, rating: .easy, comesBack: false)
+        #expect(try wait(for: forgotten) == 1)
+    }
+
     @Test func aDayWithNothingDueHasNoReviewToRestore() throws {
         let store = makeStore()
         for card in store.decks.flatMap(\.cards) { store.recordReview(of: card.id, rating: .easy, comesBack: false) }
