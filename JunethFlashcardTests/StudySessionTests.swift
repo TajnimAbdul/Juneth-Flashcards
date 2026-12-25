@@ -43,6 +43,23 @@ struct StudySessionTests {
         #expect(session.rate(.hard) == .requeued)
     }
 
+    /// The card is thrown left when it's requeued, and right when it's reviewed.
+    @Test(arguments: [true, false])
+    func onlyCardsThrownLeftComeBack(isReview: Bool) throws {
+        let session = StudySession(cards: ids, deckID: isReview ? nil : UUID())
+        let ratings: [Card.ID: [Rating]] = [ids[0]: [.again, .again, .good], ids[1]: [.easy], ids[2]: [.hard, .hard]]
+        var shown: [Card.ID: Int] = [:]
+        var thrownRight: Set<Card.ID> = []
+        while let id = session.activeID {
+            #expect(!thrownRight.contains(id))
+            let rating = try #require(ratings[id]?[shown[id, default: 0]])
+            shown[id, default: 0] += 1
+            if session.rate(rating) == .reviewed { thrownRight.insert(id) }
+        }
+        #expect(shown == ratings.mapValues(\.count))
+        #expect(thrownRight == Set(ids))
+    }
+
     @Test func revisitedCardIsNeverInBothLists() {
         let session = StudySession(cards: ids)
         session.rate(.good)

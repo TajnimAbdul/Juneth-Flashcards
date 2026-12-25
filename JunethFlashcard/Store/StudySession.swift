@@ -1,28 +1,15 @@
 import Foundation
 import Observation
 
-enum Rating: Int, CaseIterable, Identifiable {
-    case again = -1, hard, good, easy
-
-    var id: Self { self }
-
-    var label: String {
-        switch self {
-        case .again: "Again"
-        case .hard: "Hard"
-        case .good: "Good"
-        case .easy: "Easy"
-        }
-    }
-
-    /// Days of mastery gained or lost.
-    var masteryChange: Int { rawValue }
-}
-
 /// One sitting: which cards are left, which are done, and which is on the stage.
 @Observable
 final class StudySession: Identifiable {
-    enum Outcome { case requeued, reviewed }
+    enum Outcome {
+        /// Comes back later in this session. The card is thrown off to the left.
+        case requeued
+        /// Done with for this session. The card is thrown off to the right.
+        case reviewed
+    }
 
     /// The deck being studied. `nil` for a review, which draws on every deck.
     let deckID: Deck.ID?

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shown once today's review is done. Clicking it throws confetti.
+/// Shown once today's review is done, or when nothing is due. Clicking it throws confetti.
 struct SessionSummary: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -35,11 +35,11 @@ struct SessionSummary: View {
         .frame(width: Self.size.width, height: Self.size.height)
     }
 
-    /// Decks with a card in today's review, best known first.
+    /// Decks with a card in today's review, best known first. All of them on a day with nothing to review.
     private var decks: [Deck] {
         let today = Set(store.todaysCards.map(\.id))
         return store.decks
-            .filter { $0.cards.contains { today.contains($0.id) } }
+            .filter { today.isEmpty ? !$0.cards.isEmpty : $0.cards.contains { today.contains($0.id) } }
             .sorted { $0.progress > $1.progress }
     }
 
@@ -79,7 +79,7 @@ struct SessionSummary: View {
                     .textCase(.uppercase)
                     .tracking(0.6)
                     .foregroundStyle(Color.inkMuted)
-                Text("Session wrapped").textStyle(.display).foregroundStyle(Color.ink)
+                Text(store.todaysCards.isEmpty ? "All caught up" : "Session wrapped").textStyle(.display).foregroundStyle(Color.ink)
             }
             Grid(alignment: .leading, horizontalSpacing: Spacing.md, verticalSpacing: Spacing.sm) {
                 GridRow {

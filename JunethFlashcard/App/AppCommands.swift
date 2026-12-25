@@ -37,7 +37,8 @@ struct AppCommands: Commands {
                 .disabled(home?.addFolder == nil)
             Divider()
             if store.isReviewFinished {
-                Button("Restore Review", action: store.restoreReview).disabled(home == nil)
+                Button("Restore Review", action: store.restoreReview)
+                    .disabled(home == nil || !store.canRestoreReview)
             } else {
                 Button("Finish Review", action: store.finishReview).disabled(home == nil)
             }

@@ -20,9 +20,15 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     /// Both sides always start with a title, and have no other. On a blank one, that's all there is.
     private(set) var front = [Block(.title)]
     private(set) var back = [Block(.title)]
-    var mastery = Mastery(day: 0)
+    var mastery = Mastery(level: 0)
+    /// The start of the day it should be reviewed on.
     var dueOn: Date
+    /// When it was last finished with for the day.
     var reviewedOn: Date?
+    /// `nil` until its first review with FSRS.
+    var memory: Memory?
+    /// Every rating it's been given, oldest first.
+    var reviews: [Review] = []
 
     var title: String {
         name ?? front.lazy.map { $0.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "New card"
@@ -36,6 +42,30 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
         set {
             let blocks = newValue.trimmed.titled
             if side == .front { front = blocks } else { back = blocks }
+        }
+    }
+}
+
+nonisolated extension Card {
+    /// Takes in a rating and works out from FSRS when the card should come back: today if it `comesBack` in this
+    /// session, and otherwise tomorrow at the soonest.
+    mutating func review(_ rating: Rating, comesBack: Bool, at now: Date, calendar: Calendar) {
+        let last = reviews.last?.date ?? reviewedOn
+        let days = last.map { now.timeIntervalSince($0) / 86_400 } ?? 1
+        let next = FSRS.memory(after: rating, days: days, from: memory ?? mastery.memory)
+        memory = next
+        reviews.append(Review(date: now, rating: rating))
+
+        let today = calendar.startOfDay(for: now)
+        if comesBack {
+            mastery = Mastery(stability: next.stability)
+            dueOn = today
+        } else {
+            let wait = max(1, FSRS.interval(for: next).rounded())
+            // Done for the day, so some of the painting shows even if it was forgotten a moment ago.
+            mastery = Mastery(stability: max(1, next.stability))
+            dueOn = calendar.date(byAdding: .day, value: Int(wait), to: today) ?? today
+            reviewedOn = now
         }
     }
 }
@@ -56,6 +86,9 @@ nonisolated extension Card {
             self.init(id: id, name: name, mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn)
             self[.front] = front
             self[.back] = back
+            // Cards reviewed before FSRS have neither.
+            memory = try container.decodeIfPresent(Memory.self, forKey: .memory)
+            reviews = try container.decodeIfPresent([Review].self, forKey: .reviews) ?? []
         } else {
             let old = try decoder.container(keyedBy: OldKeys.self)
             self.init(
@@ -75,7 +108,7 @@ nonisolated extension Card {
         id: UUID = UUID(), name: String? = nil,
         question: String, code: String? = nil, hint: String? = nil,
         answer: String, detail: String? = nil, note: String? = nil,
-        mastery: Mastery = Mastery(day: 0), dueOn: Date, reviewedOn: Date? = nil
+        mastery: Mastery = Mastery(level: 0), dueOn: Date, reviewedOn: Date? = nil
     ) {
         self.init(id: id, name: name, mastery: mastery, dueOn: dueOn, reviewedOn: reviewedOn)
         self[.front] = [Block(.title, question)] + [code.map { Block(.code, $0) }, hint.map { Block(.body, $0) }].compactMap { $0 }

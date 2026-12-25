@@ -15,7 +15,7 @@ nonisolated enum SampleLibrary {
                         answer: "O(1) constant time",
                         detail: "Computing the hash and indexing into the backing array takes constant time. With low collision chains, probing or bucket traversal stays bounded by a small constant.",
                         note: "Worst case degrades to O(n) only if all keys collide into a single bucket.",
-                        mastery: Mastery(day: 2),
+                        mastery: Mastery(level: 2),
                         dueOn: today
                     )
                 ]),
@@ -40,7 +40,7 @@ nonisolated enum SampleLibrary {
                         answer: "SYN, SYN-ACK, ACK",
                         detail: "The client sends SYN with its initial sequence number, the server replies with SYN-ACK acknowledging it and offering its own sequence number, and the client confirms with ACK.",
                         note: "Once ACK is sent, the client enters the ESTABLISHED state and can stream data.",
-                        mastery: Mastery(day: 5),
+                        mastery: Mastery(level: 5),
                         dueOn: today
                     )
                 ]),
@@ -53,7 +53,7 @@ nonisolated enum SampleLibrary {
                         answer: "For range & sorted queries",
                         detail: "B-Trees keep keys in sorted order, making BETWEEN, >, <, and ORDER BY scans fast across contiguous leaf pages. Hash indexes only support exact equality (=) lookups.",
                         note: "PostgreSQL defaults to B-Tree for almost all general-purpose indexes.",
-                        mastery: Mastery(day: 7),
+                        mastery: Mastery(level: 7),
                         dueOn: today
                     )
                 ]),

@@ -719,7 +719,7 @@ struct StudyView: View {
             offset: offset,
             size: cardSize
         )
-        store.recordReview(of: id, masteryChange: rating.masteryChange, isDoneForToday: outcome == .reviewed)
+        store.recordReview(of: id, rating: rating, comesBack: outcome == .requeued)
         logStudyTime()
     }
 

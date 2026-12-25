@@ -375,6 +375,7 @@ private struct SettingsMenu: View {
             }
             if store.isReviewFinished {
                 Button("Restore review", systemImage: "arrow.counterclockwise", action: store.restoreReview)
+                    .disabled(!store.canRestoreReview)
             } else {
                 Button("Finish review", systemImage: "checkmark.circle", action: store.finishReview)
             }

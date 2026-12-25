@@ -29,21 +29,75 @@ struct LibraryStoreTests {
         #expect(!store.isReviewFinished)
     }
 
-    @Test func reviewedCardsComeBackTomorrow() {
+    @Test func reviewedCardsComeBackWhenFSRSSays() throws {
         let store = makeStore()
-        let card = store.dueCards[0]
-        store.recordReview(of: card.id, masteryChange: 1, isDoneForToday: true)
-        #expect(store.card(card.id)?.mastery.day == 3)
+        let id = store.decks[1].cards[0].id
+        func isDue() -> Bool { store.dueCards.contains { $0.id == id } }
+
+        // A new card rated Good is remembered for 4.8 days.
+        store.recordReview(of: id, rating: .good, comesBack: false)
+        #expect(store.card(id)?.mastery.level == 2)
         #expect(store.dueCards.count == 3)
         #expect(store.todaysCards.count == 4)
-
+        for _ in 1...4 {
+            clock.nextDay()
+            #expect(!isDue())
+        }
         clock.nextDay()
-        #expect(store.dueCards.contains { $0.id == card.id })
+        #expect(isDue())
+
+        // Remembered again, it's put off for longer.
+        store.recordReview(of: id, rating: .good, comesBack: false)
+        let card = try #require(store.card(id))
+        #expect(card.dueOn == Calendar.current.date(byAdding: .day, value: 27, to: Calendar.current.startOfDay(for: clock.now)))
+        #expect(card.reviews.map(\.rating) == [.good, .good])
+    }
+
+    @Test func aCardThatComesBackIsDueUntilItsDone() throws {
+        let store = makeStore()
+        let id = store.decks[1].cards[0].id
+        store.recordReview(of: id, rating: .good, comesBack: false)
+        #expect(!store.dueCards.contains { $0.id == id })
+
+        // Forgotten while its deck is studied, and left there.
+        store.recordReview(of: id, rating: .again, comesBack: true)
+        #expect(store.dueCards.contains { $0.id == id })
+
+        // It's hardly remembered for an hour after this, but it's done for today.
+        clock.now += 300
+        store.recordReview(of: id, rating: .good, comesBack: false)
+        #expect(!store.dueCards.contains { $0.id == id })
+        #expect(store.card(id)?.mastery.level == 1)
+        clock.nextDay()
+        #expect(store.dueCards.contains { $0.id == id })
+    }
+
+    @Test func aDayWithNothingDueHasNoReviewToRestore() throws {
+        let store = makeStore()
+        for card in store.decks.flatMap(\.cards) { store.recordReview(of: card.id, rating: .easy, comesBack: false) }
+        #expect(store.canRestoreReview)
+        clock.nextDay()
+        #expect(store.isReviewFinished && !store.canRestoreReview)
+        let library = store.library
+        store.restoreReview()
+        #expect(store.library == library)
+    }
+
+    @Test func schedulesSurviveARelaunch() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/library.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = makeStore(fileURL: url)
+        let id = store.dueCards[0].id
+        store.recordReview(of: id, rating: .hard, comesBack: true)
+        store.recordReview(of: id, rating: .hard, comesBack: false)
+        let saved = try #require(makeStore(fileURL: url).card(id))
+        #expect(saved == store.card(id))
+        #expect(saved.memory != nil && saved.reviews.count == 2)
     }
 
     @Test func reviewEndsWhenNothingIsDueAndCanBeRestored() {
         let store = makeStore()
-        for card in store.dueCards { store.recordReview(of: card.id, masteryChange: 1, isDoneForToday: true) }
+        for card in store.dueCards { store.recordReview(of: card.id, rating: .good, comesBack: false) }
         #expect(store.isReviewFinished)
         store.restoreReview()
         #expect(!store.isReviewFinished)
@@ -62,10 +116,10 @@ struct LibraryStoreTests {
         let store = makeStore()
         let card = store.dueCards[0].id
         #expect(store.streak == 0)
-        store.recordReview(of: card, masteryChange: 0, isDoneForToday: false)
+        store.recordReview(of: card, rating: .again, comesBack: true)
         clock.nextDay()
         #expect(store.streak == 1)
-        store.recordReview(of: card, masteryChange: 0, isDoneForToday: false)
+        store.recordReview(of: card, rating: .again, comesBack: true)
         #expect(store.streak == 2)
         clock.nextDay()
         clock.nextDay()
@@ -137,14 +191,14 @@ struct LibraryStoreTests {
         let store = makeStore()
         let card = store.decks[0].cards[0]
         let others = store.decks[1].cards
-        store.recordReview(of: card.id, masteryChange: 1, isDoneForToday: true)
+        store.recordReview(of: card.id, rating: .good, comesBack: false)
         store.write([Block(.body, " \n"), Block(.title, "What is a hash table?"), Block(.body), Block(.code, "    return 1"), Block(.body)], on: .front, of: card.id)
 
         let saved = try #require(store.card(card.id))
         #expect(saved.front.map(\.text.string) == ["What is a hash table?", "", "    return 1"])
         #expect(saved.back == card.back)
         #expect(saved.name == card.name)
-        #expect(saved.mastery.day == 3)
+        #expect(saved.reviews.map(\.rating) == [.good])
         #expect(store.decks[1].cards == others)
     }
 
@@ -210,7 +264,7 @@ struct LibraryStoreTests {
 
         let store = makeStore(fileURL: url)
         let card = try #require(store.card(id))
-        #expect(card.name == "N" && card.mastery.day == 4)
+        #expect(card.name == "N" && card.mastery.level == 4)
         #expect(card.dueOn == Date(timeIntervalSinceReferenceDate: 12) && card.reviewedOn == Date(timeIntervalSinceReferenceDate: 6))
         #expect(card.front.map(\.kind) == [.title, .code, .body])
         #expect(card.front.map(\.text.string) == ["Q", "  c\nd", "H"])

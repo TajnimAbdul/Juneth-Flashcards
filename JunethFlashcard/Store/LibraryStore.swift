@@ -75,13 +75,16 @@ final class LibraryStore {
         save()
     }
 
+    /// False on a day with nothing to review.
+    var canRestoreReview: Bool { !todaysCards.isEmpty }
+
     /// Reopens today's review. If every card was already done, today's cards become due again.
     func restoreReview() {
         library.log.finishedDay = nil
         if dueCards.isEmpty {
             let ids = Set(reviewedToday.map(\.id))
             updateCards { card in
-                guard ids.isEmpty || ids.contains(card.id) else { return }
+                guard ids.contains(card.id) else { return }
                 card.dueOn = today
                 card.reviewedOn = nil
             }
@@ -89,15 +92,11 @@ final class LibraryStore {
         save()
     }
 
-    /// Records a rating. A card that is done for today comes back tomorrow.
-    func recordReview(of id: Card.ID, masteryChange: Int, isDoneForToday: Bool) {
+    /// Records a rating. A card that `comesBack` in this session stays due today, in case the learner leaves before
+    /// it does. FSRS decides when any other is due.
+    func recordReview(of id: Card.ID, rating: Rating, comesBack: Bool) {
         updateCards { card in
-            guard card.id == id else { return }
-            card.mastery = card.mastery.advanced(by: masteryChange)
-            if isDoneForToday {
-                card.reviewedOn = now()
-                card.dueOn = calendar.date(byAdding: .day, value: 1, to: today) ?? today
-            }
+            if card.id == id { card.review(rating, comesBack: comesBack, at: now(), calendar: calendar) }
         }
         library.log.studiedDays.insert(key(for: today))
         save()
