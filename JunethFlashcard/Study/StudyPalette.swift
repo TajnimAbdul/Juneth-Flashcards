@@ -19,6 +19,11 @@ struct StudyPalette {
 
     var text: Color { isCustom ? card.ink : .ink }
     var muted: Color { isCustom ? card.font.mixed(with: card.card, 0.22).color() : .inkMuted }
+    /// For buttons that delete. Falls back to the text's colour on a card too close to red to read it against.
+    var destructive: Color {
+        let red = sheetScheme == .dark ? RGB(0xFF6961) : RGB(0xC62828)
+        return abs(red.luminance - card.card.luminance) > 0.25 ? red.color() : text
+    }
     var divider: Color { isCustom ? mix(0.14, 0.35) : Color.ink.opacity(0.10) }
 
     func row(isActive: Bool) -> Color {
@@ -56,6 +61,17 @@ struct StudyPalette {
     /// A lighter tint for glass large enough to show the painting through it. It's stronger where the glass
     /// goes against the app's appearance, as the canvas behind works against the text there.
     var sheet: Color { mix(0.05, (sheetScheme == .dark) == isDark ? 0.22 : 0.50) }
+    /// Frosted glass in the card's own colour, just solid enough to read on. A dark card's is a little lighter.
+    var menuSheet: Color { mix(card.isLightOnDark ? 0.09 : 0.02, 0.85) }
+    /// Catches the light along the top and bottom of the menu's sheet.
+    var menuEdge: LinearGradient {
+        let light = Color.white.opacity(card.isLightOnDark ? 0.22 : 0.8), side = Color.white.opacity(card.isLightOnDark ? 0.06 : 0.3)
+        return LinearGradient(
+            stops: [.init(color: light, location: 0), .init(color: side, location: 0.15),
+                    .init(color: side, location: 0.85), .init(color: light, location: 1)],
+            startPoint: .top, endPoint: .bottom
+        )
+    }
     /// Light glass behind dark text and dark glass behind light text. A deck's own colours can call for
     /// the opposite of the app's appearance.
     var sheetScheme: ColorScheme { card.isLightOnDark ? .dark : .light }

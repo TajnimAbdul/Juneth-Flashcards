@@ -10,6 +10,8 @@ struct InspectorPanel: View {
     /// The button that shows and hides the panel, in global coordinates.
     let toggle: CGRect
     let choosePainting: () -> Void
+    /// `nil` when there's no card on the stage to delete.
+    let deleteCard: (() -> Void)?
     let close: () -> Void
 
     @Environment(LibraryStore.self) private var store
@@ -83,6 +85,8 @@ struct InspectorPanel: View {
             colors
             divider
             fonts
+            divider
+            deleteButton
         }
         .padding(Spacing.md)
     }
@@ -210,6 +214,22 @@ struct InspectorPanel: View {
                 }
             }
         }
+    }
+
+    private var deleteButton: some View {
+        Button { deleteCard?() } label: {
+            Label("Delete card", systemImage: "trash")
+                .textStyle(.labelSmall)
+                .foregroundStyle(palette.destructive)
+                .frame(maxWidth: .infinity)
+                .frame(height: 32)
+                .lightsUp(in: .capsule, palette.hoverLight)
+                .background(palette.fontButton(isActive: false), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .disabled(deleteCard == nil)
+        .opacity(deleteCard == nil ? 0.4 : 1)
+        .help("Delete the card that's showing")
     }
 
     private func setTypeface(_ typeface: Typeface) {

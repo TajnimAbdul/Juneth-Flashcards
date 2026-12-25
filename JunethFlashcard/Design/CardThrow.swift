@@ -28,6 +28,30 @@ struct ThrownCard<Content: View>: View {
     }
 }
 
+/// Shrinks a deleted card away to nothing as it moves by `travel`, then calls `onFinish`.
+struct BinnedCard<Content: View>: View {
+    /// How large the card is to begin with.
+    let scale: CGFloat
+    let travel: CGSize
+    let onFinish: () -> Void
+    @ViewBuilder let content: Content
+
+    @State private var isGone = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        content
+            .scaleEffect(isGone ? 0.05 : scale)
+            .opacity(isGone ? 0 : 1)
+            .offset(isGone ? travel : .zero)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onAppear {
+                withAnimation(Motion.bin(reduced: reduceMotion)) { isGone = true } completion: { onFinish() }
+            }
+    }
+}
+
 private struct ThrowArc: ViewModifier, Animatable {
     var progress: Double
     let direction: CGFloat

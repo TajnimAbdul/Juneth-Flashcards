@@ -131,10 +131,10 @@ final class LibraryStore {
 
     // MARK: Editing
 
-    /// Saves the text of an edited copy of a card. Everything else about the card stays as it is.
-    func saveText(of draft: Card) {
+    /// Saves what's written on one side of a card, without any blank lines at its ends.
+    func write(_ blocks: [Block], on side: Card.Side, of id: Card.ID) {
         updateCards { card in
-            if card.id == draft.id { card.takeText(from: draft) }
+            if card.id == id { card[side] = blocks }
         }
         save()
     }
@@ -236,10 +236,22 @@ final class LibraryStore {
     /// Adds a card with nothing on it yet, to be written on the study screen. `nil` if the deck is gone.
     func addBlankCard(toDeck id: Deck.ID) -> Card.ID? {
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return nil }
-        let card = Card(question: "", answer: "", dueOn: today)
+        let card = Card(dueOn: today)
         library.decks[index].cards.append(card)
         save()
         return card.id
+    }
+
+    /// Moves a card within its deck, to where it was put in the study queue. The queue can be missing cards that
+    /// were reviewed, and rating changes its order, so only this card is moved.
+    func moveCard(_ id: Card.ID, asIn queue: [Card.ID]) {
+        guard let index = library.decks.firstIndex(where: { $0.cards.contains { $0.id == id } }) else { return }
+        let cards = library.decks[index].cards
+        let order = cards.map(\.id).moving(id, asIn: queue)
+        guard order != cards.map(\.id) else { return }
+        let byID = Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0) })
+        library.decks[index].cards = order.compactMap { byID[$0] }
+        save()
     }
 
     func deleteCard(_ id: Card.ID) {
@@ -258,13 +270,22 @@ final class LibraryStore {
     private static func load(from url: URL?) -> Library? {
         guard let url, let data = try? Data(contentsOf: url) else { return nil }
         do {
-            return try JSONDecoder().decode(Library.self, from: data)
+            let library = try JSONDecoder().decode(Library.self, from: data)
+            if Card.areOld(in: data) { keepCopy(of: url) }
+            return library
         } catch {
             // Keep a file we can't read instead of overwriting it with the sample decks.
             let backup = url.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date.now.timeIntervalSince1970)).json")
             try? FileManager.default.moveItem(at: url, to: backup)
             return nil
         }
+    }
+
+    /// Reading cards in their old form converts them, and the next save writes over the file. This keeps the
+    /// original beside it.
+    private static func keepCopy(of url: URL) {
+        let copy = url.deletingPathExtension().appendingPathExtension("before-pages.json")
+        try? FileManager.default.copyItem(at: url, to: copy)
     }
 
     private func save() {

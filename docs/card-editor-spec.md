@@ -1,0 +1,214 @@
+# Card editor spec
+
+Built into the app's edit mode, apart from equations. The sizes, gaps and movement are still to be tuned there by eye.
+
+**The idea:** each side of a card is a small page you write freely, line by line. Type `/` to choose what a line is. It should look and behave like Craft, scaled to fit a card.
+
+**Where the numbers come from:** Craft 3.7.4, measured on 23 December 2026 from a test page in its plain style, and from five screen recordings for the movement. Sizes are in points. The card values are my proposals, to be tuned by eye with the sliders in edit mode.
+
+## Please check these first
+
+These are my choices rather than yours. Change any of them.
+
+1. **Three heading levels, not five.** In Craft, Title, Subtitle and Heading *are* H1, H2 and H3. Typing `/h1`, `/h2` or `/h3` finds them too.
+2. **The title is a little bigger than Craft's** (26, not 23). A card often holds only one question, which needs more presence than a title on a long page.
+3. **A new card's front starts as a Title, and its back as a Subtitle (for the one sentence hero answer).** You can type a quick question and answer without touching `/`. The title font should cover one sentence and pressing Returns goes to a new line and the font is Body.
+4. **Code has no colours at first.** Coloured code would come later.
+5. **Left out for now:** numbered lists, checkboxes, tables, images, and dragging blocks to reorder them.
+
+## Blocks
+
+Every line or chunk is one block. "Space" is the empty gap between a block and its neighbour. Craft's gaps are worked out from the measured text positions, so they are close estimates.
+
+| Block | Craft size | Card size | Line height | Weight | Craft space above / below | Card space above / below |
+|---|---|---|---|---|---|---|
+| Title | 23 | 26 | 34 | Bold | 42 / 16 | 30 / 10 |
+| Subtitle | 20 | 21 | 29 | Bold | 34 / 16 | 24 / 10 |
+| Heading | 19 | 18 | 26 | Semibold | 27 / 12 | 20 / 8 |
+| Strong | 17 | 16 | 24 | Semibold | 16 / 15 | 12 / 8 |
+| Body | 16 | 16 | 24 | Regular | 13 / 13 | 10 / 10 |
+| Bullet | 16 | 16 | 24 | Regular | 4 / 4 | 4 / 4 |
+| Code block | 14 | 14 | 22 | Regular, mono | – | 12 / 12 |
+| Equation block | – | 18 | – | Maths font | – | 16 / 16 |
+
+- Body is the smallest text you write in, apart from code.
+- The first block on a side has no space above it.
+- Where a heading meets another block, the heading's own space is used.
+- The text column on a card is 504 wide. Craft's was about 760, which is why the larger gaps shrink.
+
+**Bullets:** a 6-point dot, with the text 27 in from the edge. Tab adds a level, up to three. The second level has a hollow dot.
+
+**Code block:** a box with a thin border and 16 of padding. Long lines scroll sideways instead of wrapping.
+
+**Equation block:** centred. While you edit it, the LaTeX sits in a small code box under the drawn equation, on the card itself, and the drawing keeps up with every key. Craft leaves the page for a separate full-window editor instead, which breaks the flow. If the LaTeX isn't finished or has a mistake, the last good version stays, faded. In Craft, a half-typed equation collapsed into a row of dots.
+
+**Separators:** a line across the page, with no text in it. There are four, with Craft's shapes:
+
+| Separator | Shape |
+|---|---|
+| Extra light | Three dots in the middle, 3 across and 13 apart |
+| Light | A dotted line 1 thick, with a dot every 5 |
+| Regular | A line 1 thick |
+| Heavy | A line 2 thick |
+
+They have 16 of space on both sides, and that wins over a heading's own space. Craft draws them in the text colour. Here they're a darker shade of the card itself, so they look pressed into it. Only a card that's nearly black gets a lighter shade, as nothing darker would show.
+
+## Focus and block
+
+These are decorations: they go on top of a Title, Subtitle, Heading, Strong, Body or Bullet, without changing its text style.
+
+- **Focus:** a rounded bar 4 wide, with 12 between it and the text. The bar runs 3 past the text at the top and bottom.
+- **Block:** a faint fill with 14 of padding at the sides and 10 at the top and bottom.
+- Neighbouring lines with the same decoration join into one bar or one box.
+
+## Inside a line
+
+| Style | Shortcut | Typed form |
+|---|---|---|
+| Bold | ⌘B | `**text**` |
+| Italic | ⌘I | `*text*` |
+| Inline code | no shortcut | `` `text` `` |
+| Inline equation | no shortcut | `$x^2$` |
+
+Inline code sits in a small bordered pill in the mono font. An inline equation lines up with the text around it, and is drawn the moment you type the closing `$`, as in Craft. Clicking one opens its LaTeX for editing.
+
+Strong and bold are different. Strong is a style for a whole line, and bold is for any words you select.
+
+## The `/` menu
+
+**Opening:** type `/` at the start of a line or after a space. In Craft it also opens straight after a letter, but on a card that would get in the way of "and/or" and "1/2".
+
+**Contents, in this order:**
+
+1. Title, Subtitle, Heading, Strong, Body
+2. Bullet
+3. Code block, Equation block, then the four separators
+4. Focus, Block
+5. Bold, Italic, Inline code, Inline equation
+
+It is one flat list. Craft uses submenus because it has far more commands.
+
+**Look:** two layers, as in Craft. Outside is a 4-point ring of clear glass. Inside it is a sheet of frosted glass in the card's own colour, nearly solid, with a thin bright edge. The commands are on the sheet, in the card's text colours. It's about 245 wide with rows 32 high. It fits about eight rows, then scrolls. Each row has a small symbol and a name, and text styles are shown in their own weight.
+
+**Place:** beside the cursor, above or below the line, wherever there is room. As the list gets shorter, it shrinks towards the line you're typing on. It may reach past the card's edge.
+
+**Filtering:**
+
+- Typing narrows the list at once. The best match is always selected.
+- Names that start with what you typed come first, then other words people use: `eq`, `math` and `latex` find equations, `list` finds Bullet, and `quote` finds Focus. In Craft, neither `/math` nor `/equation` finds equations, because the command is called "Insert TeX Formula".
+- When nothing matches, the menu closes and your text stays as typed.
+
+**Keys:** up and down move, Return or Tab chooses, Escape closes the menu and keeps the text. Choosing removes the `/` and anything typed after it.
+
+**What choosing does:**
+
+- A text style, bullet or decoration changes the current line. Choosing a decoration the line already has removes it.
+- A code or equation block replaces an empty line, or goes below a line with text in it.
+- A separator replaces an empty line, or goes below a line with text in it. You carry on typing under it.
+- Bold and italic apply to what you type next. Inline code and equations open an empty one with the cursor inside.
+
+## Keys
+
+| Key | Where | What happens |
+|---|---|---|
+| Return | End of a heading | New Body line |
+| Return | Middle of a line | Splits it. The second half keeps its style |
+| Return | Bullet with text | New bullet |
+| Return | Empty bullet | Ends the list |
+| Return | Empty line with a decoration | Ends the decoration |
+| Return | Code block | New line of code |
+| ⌘Return | Code or equation block | Leaves it for a new Body line below |
+| Shift-Return | Any text | New line inside the same block |
+| Backspace | Start of a heading or bullet | Turns it into Body |
+| Backspace | Start of a Body line | Joins it to the line above |
+| Backspace | Start of a Body line under a separator | Removes the separator |
+| Backspace | Empty code or equation block | Removes it |
+| Tab, Shift-Tab | Bullet | Indents or outdents |
+| Tab | Code block | Inserts four spaces |
+| Up, Down | Edge of any block | Moves to the next block with text, keeping its place across the line |
+| Escape | Menu open | Closes the menu |
+| Escape | Otherwise | Finishes editing, as now |
+
+⌘Z undoes one step at a time, and a style change is its own step. Command + shift + Z redos.
+
+## Shortcuts without the menu
+
+Typed at the start of a line: `# `, `## ` and `### ` for the three headings, `#### ` for Strong, `- ` for a bullet, `> ` for Focus, ` ``` ` for a code block, `---` for a regular separator, and `$$` for an equation block. Pressing Backspace straight afterwards gives back the characters you typed.
+
+## How it should feel
+
+Fixed rules:
+
+- A letter appears the moment its key is pressed. Nothing ever delays or animates typed text.
+- The caret glides after the letter, along its line, instead of jumping. It goes straight to a new line, or to where you click.
+- Starting or finishing editing doesn't move a single line. The app already keeps to this today.
+- The cursor is as tall as the line it's on, and takes the deck's text colour.
+- The line you're working on changes at once. Only the things around it move.
+- With Reduce Motion on, changes happen at once.
+
+### One spring for everything but the menu opening
+
+All the other movement measured in Craft follows the same curve: a spring with no bounce and a response of 0.2 seconds. It covers most of the distance in the first 0.1 seconds, then settles gently. In SwiftUI that is `.spring(duration: 0.2, bounce: 0)`.
+
+The `/` menu opens with a spring of its own, which bounces: a response of 0.25 seconds and a damping of 0.5, or `.spring(duration: 0.25, bounce: 0.5)`. Three openings measured frame by frame agree on this to within a hundredth of a percent of the menu's size.
+
+| Measured in Craft | Response |
+|---|---|
+| Lines below sliding down after Return | 0.20 s |
+| Lines below sliding down after Return in a list | 0.21 s |
+| Cursor gliding to the edge when a list ends | 0.21 s |
+| Page moving when a line becomes a heading | 0.21 s |
+| `/` menu shrinking while filtering | 0.19 s |
+
+The app's own animations are slower (0.34 s for the study queue). Those suit cards moving about, but typing needs this quicker one.
+
+### What happens at each moment
+
+| Moment | What you see |
+|---|---|
+| Typing, deleting, or moving with the arrow keys | The letter changes at once, and the caret glides to its new place in 0.15 s. Quick letters run together into one movement |
+| `/` menu opens | Starts to appear within 0.05 s of the `/`. Fades in over 0.1 s while it springs from 95% to just under 101%, back to just under full size, and settles. The middle of the edge nearest the line stays still |
+| Filtering | The names change at once. The menu's height follows on the spring, with the edge nearest the line staying still |
+| Typing again before it settles | The spring carries on from where it is, without restarting |
+| `/` menu closes | Fades out over 0.1 s while shrinking to about 95%, towards the middle of the edge nearest the line. No bounce |
+| Line becomes a heading | The text changes size and weight in a single frame. The lines around it slide, and the menu is still fading as they do |
+| Return | The new line, its bullet and the cursor are there at once. Everything below slides down to make room |
+| Backspace on an empty bullet | The dot goes at once, and the cursor glides to the left edge |
+| Equation, while typing | Redrawn in the same frame as the letter |
+| Cursor blinking | Fades in and out, about 0.12 s each way, instead of switching |
+
+### Different on a card
+
+A card is centred and grows with its text, unlike a page. When a new line makes it taller, the card's edges and its text move together on the same spring, so it reads as one movement. Judge this one by eye, as Craft has nothing to copy here.
+
+## Colours and fonts
+
+- Every colour comes from the deck's own style, so the editor suits any deck. Focus bars use the text colour. Block fills, borders and pills use the shades the card already has for its boxes.
+- The deck's typeface applies to everything except code and equations. The sizes above were measured in the system font, so the serif, sans and mono faces each need a check by eye.
+
+## Cards you already have
+
+Old cards are converted once, the first time the new version opens. A copy of the library is saved first.
+
+| Now | Becomes |
+|---|---|
+| Question | Title |
+| Code | Code block |
+| Hint | Body |
+| Answer, 80 characters or fewer | Subtitle |
+| Longer answer | Body |
+| Detail | Body |
+| Note | Body with the Block decoration, close to how it looks today |
+
+Mastery, due dates and the order of cards don't change. In the study queue and on deck tiles, a card goes by its short name if it has one, or else by the first line of text on its front. A card counts as blank, and is thrown away, when neither side has anything on it.
+
+## Equations
+
+Drawing LaTeX needs a library. [SwiftMath](https://github.com/mgriebling/SwiftMath) looks like the best fit: it is written in Swift and has an MIT licence, which suits this project's AGPL. Before adding it, check the licences of the fonts it includes and that inline equations line up with text.
+
+## Order of work
+
+1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles, the `/` menu, and a panel of sliders beside the card.
+2. **Tuning:** you move the sliders until it feels right. The values then become the defaults in `PageTuning`, and the panel goes.
+3. **Equations:** as blocks and inside a line.
+4. **Finish:** selecting across several blocks, VoiceOver, true italics for the bundled fonts, and every typeface.

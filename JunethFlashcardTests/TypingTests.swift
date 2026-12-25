@@ -1,0 +1,362 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import JunethFlashcard
+
+/// Types on a card in a window, with the same key events a keyboard sends.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(1)))
+struct TypingTests {
+    private enum Key: String {
+        case enter = "\r", backspace = "\u{7F}", tab = "\t", escape = "\u{1B}"
+        case up = "\u{F700}", down = "\u{F701}", left = "\u{F702}", right = "\u{F703}"
+
+        var code: UInt16 {
+            switch self {
+            case .enter: 36
+            case .backspace: 51
+            case .tab: 48
+            case .escape: 53
+            case .up: 126
+            case .down: 125
+            case .left: 123
+            case .right: 124
+            }
+        }
+    }
+
+    private struct Desk: View {
+        let editor: PageEditor
+        let deck: Deck
+
+        var body: some View {
+            ZStack {
+                Flashcard(card: deck.cards[0], deck: deck, isFlipped: editor.side == .back, room: 700, editor: editor)
+                    .frame(maxWidth: 576, maxHeight: 700)
+                if let menu = editor.shownMenu {
+                    SlashMenuView(menu: menu, editor: editor, palette: StudyPalette(card: CardPalette(deck.style, .light)), window: CGSize(width: 800, height: 800))
+                }
+            }
+            .frame(width: 800, height: 800)
+        }
+    }
+
+    /// Shows a caret without having to come to the front.
+    private final class KeyWindow: NSWindow {
+        override var isKeyWindow: Bool { true }
+    }
+
+    private let editor: PageEditor
+    private let window: NSWindow
+
+    init() async throws {
+        FontLibrary.registerBundledFonts()
+        let card = Card(dueOn: .now)
+        editor = PageEditor(card, side: .front)
+        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
+        window.orderBack(nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        try await settle()
+    }
+
+    private func settle() async throws { try await Task.sleep(for: .milliseconds(120)) }
+
+    private func press(_ characters: String, code: UInt16 = 0, _ modifiers: NSEvent.ModifierFlags = []) {
+        let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code
+        )!
+        if modifiers.contains(.command), window.performKeyEquivalent(with: event) { return }
+        window.sendEvent(event)
+    }
+
+    private func press(_ keys: Key..., modifiers: NSEvent.ModifierFlags = []) {
+        for key in keys { press(key.rawValue, code: key.code, modifiers) }
+    }
+
+    /// Without a pause, so faster than the screen can follow.
+    private func type(_ text: String) {
+        for letter in text { letter == "\n" ? press(.enter) : press(String(letter)) }
+    }
+
+    /// As the Edit menu does.
+    private func undo() { NSApp.sendAction(Selector(("undo:")), to: window.firstResponder, from: nil) }
+    private func redo() { NSApp.sendAction(Selector(("redo:")), to: window.firstResponder, from: nil) }
+
+    private var outline: [String] { editor.page.blocks.map { "\($0.kind) \($0.text.string)" } }
+
+    /// The text views show what the page holds, and the caret is where the page has it.
+    private func expectViewsToMatch(_ location: SourceLocation = #_sourceLocation) throws {
+        func views(in view: NSView) -> [BlockTextView] {
+            (view as? BlockTextView).map { [$0] } ?? view.subviews.flatMap(views)
+        }
+        let shown = Dictionary(uniqueKeysWithValues: views(in: try #require(window.contentView)).map { ($0.id, $0) })
+        #expect(shown.count == editor.page.blocks.count { $0.kind != .separator }, sourceLocation: location)
+        for block in editor.page.blocks where block.kind != .separator { #expect(shown[block.id]?.written == block.text, sourceLocation: location) }
+        let focused = try #require(window.firstResponder as? BlockTextView, sourceLocation: location)
+        #expect(focused.id == editor.page.focus && focused.selection == editor.page.selection, sourceLocation: location)
+    }
+
+    @Test func fastTypingGoesToTheNewLine() async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree")
+        #expect(outline == ["title One", "body Two", "body Three"])
+        try await settle()
+        try expectViewsToMatch()
+        type("!")
+        #expect(outline.last == "body Three!")
+    }
+
+    @Test func menuOpensNarrowsAndChooses() async throws {
+        defer { window.close() }
+        type("One\n")
+        try await settle()
+        type("/")
+        #expect(editor.menu?.commands == EditorCommand.allCases)
+        type("sub")
+        #expect(editor.menu?.commands == [.subtitle])
+        try await settle()
+        #expect(editor.menuFrame.width > 200)
+        press(.enter)
+        type("Two")
+        #expect(outline == ["title One", "subtitle Two"] && editor.menu == nil)
+        try await settle()
+        try expectViewsToMatch()
+        #expect(editor.menuFrame == .zero)
+
+        type(" and/or /zzz")
+        #expect(editor.menu == nil)
+        #expect(outline.last == "subtitle Two and/or /zzz")
+    }
+
+    /// The line it's on isn't there yet when the `/` is typed.
+    @Test func menuOpensOnALineThatIsStillArriving() async throws {
+        defer { window.close() }
+        type("One\n/")
+        #expect(editor.menu != nil)
+        try await settle()
+        #expect(editor.menu?.anchor.height == CGFloat(PageTuning().body.lineHeight))
+        #expect(editor.menuFrame.width > 200)
+        press(.enter)
+        type("\n- a")
+        #expect(outline == ["title One", "title ", "bullet a"])
+    }
+
+    /// It springs a little past its size and back. The middle of the edge nearest the `/` stays still, which is
+    /// the bottom one on a full card.
+    @Test(arguments: [false, true])
+    func menuSpringsOpenInPlace(isAbove: Bool) async throws {
+        defer { window.close() }
+        if isAbove {
+            type(String(repeating: "Line\n", count: 25))
+            try await Task.sleep(for: .milliseconds(600))
+        }
+        type("/")
+        var frames: [CGRect] = []
+        for _ in 0..<150 {
+            try await Task.sleep(for: .milliseconds(4))
+            if editor.menuFrame != .zero { frames.append(editor.menuFrame) }
+        }
+        let last = try #require(frames.last)
+        let line = try #require(editor.frames[editor.page.focus])
+        #expect(isAbove == (last.minY < line.minY))
+        #expect(frames.allSatisfy { abs($0.midX - last.midX) < 0.5 })
+        #expect(frames.allSatisfy { isAbove ? abs($0.maxY - last.maxY) < 0.5 : abs($0.minY - last.minY) < 0.5 })
+        #expect(abs(last.width - 245) < 0.1)
+        let widest = try #require(frames.map(\.width).max())
+        #expect((246...249).contains(widest))
+    }
+
+    @Test func menuFollowsTheArrowsAndClosesOnEscape() async throws {
+        defer { window.close() }
+        type("/")
+        press(.down, .down, .up)
+        #expect(editor.menu?.selected == 1)
+        press(.escape)
+        #expect(editor.menu == nil && outline == ["title /"])
+        press(.backspace)
+        type("/")
+        press(.up)
+        #expect(editor.menu?.selected == EditorCommand.allCases.count - 1)
+        press(.backspace)
+        #expect(editor.menu == nil && outline == ["title "])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func listsIndentAndEnd() async throws {
+        defer { window.close() }
+        type("- one\n")
+        press(.tab)
+        type("two\n")
+        #expect(editor.page.blocks.map(\.level) == [0, 1, 1])
+        press(.backspace)
+        type("three")
+        #expect(outline == ["bullet one", "bullet two", "body three"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func backspaceTakesBackAShortcut() async throws {
+        defer { window.close() }
+        type("## ")
+        #expect(outline == ["subtitle "])
+        press(.backspace)
+        #expect(outline == ["title ## "])
+        type("a")
+        #expect(outline == ["title ## a"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func wordsAreStyledAsTheyAreTyped() async throws {
+        defer { window.close() }
+        type("a **b** c ")
+        press("i", .command)
+        type("d")
+        #expect(editor.page.block.text.runs == [
+            .init(text: "a "), .init(text: "b", styles: .bold), .init(text: " c "), .init(text: "d", styles: .italic)
+        ])
+        type(" `e` f")
+        #expect(editor.page.block.text.string == "a b c d e f")
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func arrowsCrossFromBlockToBlock() async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree")
+        try await settle()
+        press(.up)
+        #expect(editor.page.index == 1)
+        press(.up)
+        #expect(editor.page.index == 0)
+        press(.down, .down)
+        #expect(editor.page.index == 2)
+        #expect(editor.page.selection.lowerBound >= 4)
+        for _ in 0..<6 { press(.left) }
+        #expect(editor.page.index == 1 && editor.page.selection == 3..<3)
+        press(.right)
+        #expect(editor.page.index == 2 && editor.page.selection == 0..<0)
+        press(.backspace)
+        #expect(outline == ["title One", "body TwoThree"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func arrowsStepOverSeparators() async throws {
+        defer { window.close() }
+        type("One\n/heavy\nTwo")
+        #expect(outline == ["title One", "separator ", "body Two"])
+        try await settle()
+        try expectViewsToMatch()
+        press(.up)
+        #expect(editor.page.index == 0)
+        press(.down)
+        #expect(editor.page.index == 2)
+        press(.left, .left, .left, .left)
+        #expect(editor.page.index == 0)
+        press(.right)
+        #expect(editor.page.index == 2 && editor.page.selection == 0..<0)
+        press(.backspace)
+        #expect(outline == ["title One", "body Two"])
+        undo()
+        #expect(outline == ["title One", "separator ", "body Two"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func codeKeepsReturnAndTabUntilCommandReturn() async throws {
+        defer { window.close() }
+        type("```")
+        try await settle()
+        type("if x\n")
+        press(.tab)
+        type("y")
+        press("\r", code: 36, .command)
+        type("after")
+        #expect(outline == ["code if x\n    y", "body after"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    /// The caret has to stay in sight in code wider than the card, and on a page taller than it.
+    @Test(arguments: ["```" + String(repeating: "wide ", count: 40), String(repeating: "tall\n", count: 40)])
+    func scrollsToTheCaret(text: String) async throws {
+        defer { window.close() }
+        type(text)
+        try await settle()
+        type("end")
+        try await Task.sleep(for: .milliseconds(500))
+        let view = try #require(window.firstResponder as? BlockTextView)
+        let caret = view.frameInHost(of: editor.page.selection.lowerBound).offsetBy(dx: -view.frame.minX, dy: -view.frame.minY)
+        let scroll = try #require(view.enclosingScrollView)
+        let shown = view.convert(scroll.contentView.bounds, from: scroll.contentView).insetBy(dx: -1, dy: -1)
+        #expect(shown.minX <= caret.minX && caret.minX <= shown.maxX)
+        #expect(shown.minY <= caret.minY && caret.maxY <= shown.maxY, "\(caret) in \(shown)")
+    }
+
+    /// The caret slides to follow a letter that's already there, and is put straight onto a new line.
+    @Test func caretGlidesAlongItsLine() async throws {
+        defer { window.close() }
+        func caret() throws -> (layer: CALayer, frame: CGRect, glides: Int) {
+            let view = try #require(window.firstResponder as? BlockTextView)
+            let caret = try #require(view.subviews.first { $0 is NSTextInsertionIndicator })
+            let layer = try #require(caret.layer)
+            let glides = (layer.animationKeys() ?? []).compactMap { layer.animation(forKey: $0) as? CASpringAnimation }
+            return (layer, caret.frame, glides.count)
+        }
+        type("One")
+        try await Task.sleep(for: .seconds(1))
+        let before = try caret()
+        #expect(before.glides == 0)
+        type(" ")
+        let after = try caret()
+        #expect(after.glides == 1)
+        #expect(after.frame.minX > before.frame.minX)
+        try await Task.sleep(for: .milliseconds(30))
+        let midway = try #require(after.layer.presentation()).frame.minX
+        #expect(before.frame.minX < midway && midway < after.frame.minX)
+
+        type("\n")
+        try await settle()
+        #expect(try caret().glides == 0)
+    }
+
+    @Test func undoGoesWordByWord() async throws {
+        defer { window.close() }
+        type("one two")
+        undo()
+        #expect(outline == ["title one "])
+        undo()
+        #expect(outline == ["title "])
+        redo()
+        redo()
+        #expect(outline == ["title one two"])
+        type("\n")
+        undo()
+        #expect(outline == ["title one two"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func shiftReturnStaysInTheBlock() async throws {
+        defer { window.close() }
+        type("a")
+        press(.enter, modifiers: .shift)
+        type("b")
+        #expect(outline == ["title a\nb"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func escapeFinishes() async throws {
+        defer { window.close() }
+        var hasFinished = false
+        editor.finish = { hasFinished = true }
+        press(.escape)
+        #expect(hasFinished)
+    }
+}

@@ -133,35 +133,96 @@ struct LibraryStoreTests {
         #expect(makeStore(fileURL: url).deck(deck.id)?.cards == deck.cards)
     }
 
-    @Test func savingTextKeepsTheRestOfTheCard() throws {
+    @Test func writingOnASideKeepsTheRestOfTheCard() throws {
         let store = makeStore()
         let card = store.decks[0].cards[0]
         let others = store.decks[1].cards
-        var draft = card
-        draft.question = "  What is a hash table?\n"
-        draft.code = "\n    return 1\n"
-        draft.hint = " \n"
-        draft.answer = ""
         store.recordReview(of: card.id, masteryChange: 1, isDoneForToday: true)
-        store.saveText(of: draft)
+        store.write([Block(.body, " \n"), Block(.title, "What is a hash table?"), Block(.body), Block(.code, "    return 1"), Block(.body)], on: .front, of: card.id)
 
         let saved = try #require(store.card(card.id))
-        #expect(saved.question == "What is a hash table?")
-        #expect(saved.code == "    return 1")
-        #expect(saved.hint == nil)
-        #expect(saved.answer.isEmpty)
-        #expect(saved.note == card.note)
+        #expect(saved.front.map(\.text.string) == ["What is a hash table?", "", "    return 1"])
+        #expect(saved.back == card.back)
+        #expect(saved.name == card.name)
         #expect(saved.mastery.day == 3)
         #expect(store.decks[1].cards == others)
     }
 
-    @Test func aCardKeepsItsQuestionWhenLeftBlank() {
+    @Test func aCardMovedInTheQueueKeepsItsPlaceInTheDeck() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/library.json")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = makeStore(fileURL: url)
+        let deck = store.decks[0].id
+        for name in ["B", "C", "D"] {
+            let id = try #require(store.addBlankCard(toDeck: deck))
+            store.write([Block(.title, name)], on: .front, of: id)
+        }
+        let ids = try #require(store.deck(deck)).cards.map(\.id)
+        // The first was reviewed, and the second sent to the back.
+        store.moveCard(ids[3], asIn: [ids[3], ids[2], ids[1]])
+        #expect(store.deck(deck)?.cards.map(\.id) == [ids[0], ids[1], ids[3], ids[2]])
+        store.moveCard(ids[0], asIn: [ids[3], ids[0], ids[2]])
+        #expect(store.deck(deck)?.cards.map(\.id) == [ids[1], ids[3], ids[0], ids[2]])
+        #expect(makeStore(fileURL: url).deck(deck)?.cards.map(\.id) == [ids[1], ids[3], ids[0], ids[2]])
+    }
+
+    @Test func aSeparatorAtTheEndIsKept() throws {
         let store = makeStore()
         let card = store.decks[0].cards[0]
-        var draft = card
-        draft.question = " \n "
-        store.saveText(of: draft)
-        #expect(store.card(card.id) == card)
+        store.write([Block(.body, "One"), .separator(.light), Block(.body)], on: .back, of: card.id)
+        let back = try #require(store.card(card.id)?.back)
+        #expect(back.map(\.kind) == [.body, .separator])
+        #expect(try JSONDecoder().decode([Block].self, from: JSONEncoder().encode(back)) == back)
+    }
+
+    @Test func aSideLeftBlankStartsOver() throws {
+        let store = makeStore()
+        let card = store.decks[0].cards[0]
+        store.write([Block(.code), Block(.body, " ")], on: .back, of: card.id)
+        let back = try #require(store.card(card.id)?.back)
+        #expect(back.map(\.kind) == [.subtitle] && back.isBlank)
+    }
+
+    @Test func aCardGoesByItsNameOrTheFirstLineOfItsFront() {
+        var card = Card(dueOn: .now)
+        #expect(card.title == "New card")
+        card.front = [Block(.body), Block(.title, "  A question "), Block(.body, "More")]
+        #expect(card.title == "A question")
+        card.name = "Name"
+        #expect(card.title == "Name")
+    }
+
+    /// Cards used to have a fixed set of texts instead of pages.
+    @Test func convertsOldCardsAndKeepsACopyOfTheirFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "library.json"), copy = folder.appending(path: "library.before-pages.json")
+        let id = UUID()
+        let old = Data("""
+        {"decks": [{"id": "\(UUID())", "title": "T", "painting": "AlpineDawn", "style": {}, "cards": [
+            {"id": "\(id)", "name": "N", "question": "Q", "code": "  c\\nd", "hint": "H", "answer": "A", "detail": "D", "note": "O",
+             "mastery": 4, "dueOn": 12, "reviewedOn": 6},
+            {"id": "\(UUID())", "question": "Q2", "answer": "\(String(repeating: "a", count: 81))", "mastery": 0, "dueOn": 0}
+        ]}], "folders": [], "log": {"studiedDays": [], "secondsByDay": {}}}
+        """.utf8)
+        try old.write(to: url)
+
+        let store = makeStore(fileURL: url)
+        let card = try #require(store.card(id))
+        #expect(card.name == "N" && card.mastery.day == 4)
+        #expect(card.dueOn == Date(timeIntervalSinceReferenceDate: 12) && card.reviewedOn == Date(timeIntervalSinceReferenceDate: 6))
+        #expect(card.front.map(\.kind) == [.title, .code, .body])
+        #expect(card.front.map(\.text.string) == ["Q", "  c\nd", "H"])
+        #expect(card.back.map(\.kind) == [.subtitle, .body, .body])
+        #expect(card.back.map(\.text.string) == ["A", "D", "O"])
+        #expect(card.back.map(\.decoration) == [nil, nil, .block])
+        #expect(store.decks[0].cards[1].back.map(\.kind) == [.body])
+
+        #expect(try Data(contentsOf: copy) == old)
+        store.finishReview()
+        #expect(makeStore(fileURL: url).library == store.library)
+        #expect(try Data(contentsOf: copy) == old)
     }
 
     @Test func stylingADeckLeavesTheOthersAlone() {
@@ -222,12 +283,11 @@ struct LibraryStoreTests {
         let id = try #require(store.addBlankCard(toDeck: deck.id))
         #expect(store.deck(deck.id)?.cards.last?.id == id)
         #expect(store.dueCards.contains { $0.id == id })
-        var draft = try #require(store.card(id))
-        #expect(draft.isBlank)
-        #expect(draft.title == "New card")
+        let blank = try #require(store.card(id))
+        #expect(blank.isBlank)
+        #expect(blank.front.map(\.kind) == [.title] && blank.back.map(\.kind) == [.subtitle])
 
-        draft.answer = "Only an answer"
-        store.saveText(of: draft)
+        store.write([Block(.subtitle, "Only an answer")], on: .back, of: id)
         #expect(store.card(id)?.isBlank == false)
 
         store.deleteCard(id)

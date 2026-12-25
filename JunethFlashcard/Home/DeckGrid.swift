@@ -347,15 +347,11 @@ struct DeckTile: View {
             }
             .textStyle(.mono.face(deck.style.typeface))
             Spacer(minLength: Spacing.md)
-            VStack(alignment: .leading, spacing: Spacing.xs) {
-                if let nameField {
-                    nameField
-                } else {
-                    Text(deck.title).textStyle(.deckTitle.face(deck.style.typeface)).foregroundStyle(palette.ink)
-                }
-                Text(deck.cards.first?.title ?? "No cards yet").textStyle(.bodySmall.face(deck.style.typeface)).foregroundStyle(palette.muted)
+            if let nameField {
+                nameField
+            } else {
+                Text(deck.title).textStyle(.deckTitle.face(deck.style.typeface)).foregroundStyle(palette.ink).lineLimit(1)
             }
-            .lineLimit(1)
         }
         .modifier(TileCard(fill: palette.background, border: palette.border))
     }

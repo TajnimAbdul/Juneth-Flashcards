@@ -16,6 +16,9 @@ extension Color {
     /// Laid over a museum's painting on the study screen. The bundled ones are soft enough without it.
     static let paintingScrim = Color.black.opacity(0.15)
 
+    /// Tints the glass that a card is dropped on to delete it.
+    static let trash = RGB(0xE5342B).color()
+
     static let hairline = Color(light: 0xDFDFE3, dark: 0x36363A)
     static let outline = Color(light: 0xC7C8CE, dark: 0x4B4B52)
 
@@ -60,6 +63,7 @@ enum Motion {
     static func flip(reduced: Bool) -> Animation { settle(reduced ? 0.18 : 0.62) }
     static func rise(reduced: Bool) -> Animation { reduced ? settle(0.18) : .spring(duration: 0.7, bounce: 0.18) }
     static func reveal(reduced: Bool) -> Animation { settle(reduced ? 0.18 : 0.68) }
+    static func bin(reduced: Bool) -> Animation { .easeIn(duration: reduced ? 0.18 : 0.3) }
     static func throwDuration(reduced: Bool) -> Double { reduced ? 0.18 : 0.75 }
 }
 

@@ -30,7 +30,7 @@ final class StudySession: Identifiable {
     private(set) var queue: [Card.ID]
     private(set) var reviewed: [Card.ID] = []
     private(set) var activeID: Card.ID?
-    /// Changes whenever a rating brings up a new card.
+    /// Changes whenever a rating or a deletion brings up a new card.
     private(set) var turn = 0
     var isFlipped = false
 
@@ -71,6 +71,24 @@ final class StudySession: Identifiable {
         queue.removeAll { $0 == id }
         reviewed.removeAll { $0 == id }
         hardCounts[id] = nil
+    }
+
+    /// Puts the queue in the learner's own order after they've moved a card. It has the same place after a
+    /// restart. The card on the stage stays there.
+    func arrange(_ order: [Card.ID], moving id: Card.ID) {
+        guard order.count == queue.count, Set(order) == Set(queue) else { return }
+        queue = order
+        allCards = allCards.moving(id, asIn: order)
+    }
+
+    /// Takes a card out for good. If it's the one on the stage, the card after it in the queue comes up.
+    func delete(_ id: Card.ID) {
+        let place = queue.firstIndex(of: id) ?? 0
+        remove(id)
+        guard id == activeID else { return }
+        activeID = queue.isEmpty ? nil : queue[place % queue.count]
+        isFlipped = false
+        turn += 1
     }
 
     /// Again sends the card to the back of the queue. Hard does too, unless it is the
@@ -114,5 +132,23 @@ final class StudySession: Identifiable {
         activeID = queue.first
         isFlipped = false
         turn += 1
+    }
+}
+
+nonisolated extension Array where Element: Hashable {
+    /// Puts one element beside the neighbour it has in `order`, which can be missing some of the others or have
+    /// them in another order. They stay as they are.
+    func moving(_ element: Element, asIn order: [Element]) -> [Element] {
+        guard let index = firstIndex(of: element), let place = order.firstIndex(of: element) else { return self }
+        var moved = self
+        moved.remove(at: index)
+        if place > 0, let above = moved.firstIndex(of: order[place - 1]) {
+            moved.insert(element, at: above + 1)
+        } else if place + 1 < order.count, let below = moved.firstIndex(of: order[place + 1]) {
+            moved.insert(element, at: below)
+        } else {
+            return self
+        }
+        return moved
     }
 }
