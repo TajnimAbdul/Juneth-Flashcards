@@ -169,6 +169,55 @@ struct TypingTests {
         #expect((246...249).contains(widest))
     }
 
+    /// Waits for the menu to stop moving, however slow the tuning panel has made it.
+    private func settleMenu() async throws {
+        var last = CGRect.zero
+        while last == .zero || last != editor.menuFrame {
+            last = editor.menuFrame
+            try await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    /// The menu's first four rows, as they're drawn right now.
+    private func drawnRows() throws -> NSBitmapImageRep {
+        let view = try #require(window.contentView)
+        let rows = CGRect(x: editor.menuFrame.minX + 10, y: editor.menuFrame.minY + 10, width: 225, height: 128)
+        let area = view.isFlipped ? rows : CGRect(x: rows.minX, y: view.bounds.height - rows.maxY, width: rows.width, height: rows.height)
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: area))
+        view.cacheDisplay(in: area, to: image)
+        return image
+    }
+
+    /// How much of one picture isn't the same in the other, from 0 to 1.
+    private func difference(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Double {
+        var changed = 0
+        for y in 0..<a.pixelsHigh {
+            for x in 0..<a.pixelsWide {
+                let (one, other) = (a.colorAt(x: x, y: y), b.colorAt(x: x, y: y))
+                if abs((one?.brightnessComponent ?? 0) - (other?.brightnessComponent ?? 0)) > 0.2 { changed += 1 }
+            }
+        }
+        return Double(changed) / Double(a.pixelsHigh * a.pixelsWide)
+    }
+
+    /// Only the menu's height springs. Commands that slid to their new places would cross over the ones just added.
+    @Test func menuNamesChangeAtOnce() async throws {
+        defer { window.close() }
+        type("/")
+        try await settleMenu()
+        type("sep")
+        try await settleMenu()
+        let few = editor.menuFrame.height, filtered = try drawnRows()
+        press(.backspace, .backspace, .backspace)
+        while editor.menuFrame.height < few + 5 { try await Task.sleep(for: .milliseconds(4)) }
+        let height = editor.menuFrame.height, moving = try drawnRows()
+        try await settleMenu()
+        let settled = try drawnRows()
+        #expect(height < editor.menuFrame.height - 5)
+        #expect(difference(filtered, settled) > 0.02)
+        #expect(difference(moving, settled) < 0.005)
+    }
+
     @Test func menuFollowsTheArrowsAndClosesOnEscape() async throws {
         defer { window.close() }
         type("/")
