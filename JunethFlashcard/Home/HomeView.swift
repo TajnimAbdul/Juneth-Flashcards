@@ -43,8 +43,7 @@ struct HomeView: View {
                     HomeHeader(
                         folder: openFolder,
                         closeFolder: { openFolderID = nil },
-                        createDeck: createDeck,
-                        addFolder: addFolder,
+                        createMenu: createMenu,
                         resume: { studyToday(nil) }
                     )
                 }
@@ -53,6 +52,8 @@ struct HomeView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(Spacing.lg)
         }
+        // Anywhere that has no menu of its own. The tiles add these choices to theirs.
+        .contextMenu { createMenu }
         .draggedTileOnTop()
         .ignoresSafeArea()
         .focusedSceneValue(\.homeActions, actions)
@@ -65,6 +66,8 @@ struct HomeView: View {
     private var actions: HomeActions {
         HomeActions(createDeck: createDeck, addFolder: openFolderID == nil ? { addFolder() } : nil)
     }
+
+    private var createMenu: CreateMenu { CreateMenu(actions: actions) }
 
     /// Everything that scrolls under the top bar.
     private var page: some View {
@@ -191,6 +194,7 @@ struct HomeView: View {
         DeckGrid(
             folder: folder,
             naming: $naming,
+            createMenu: createMenu,
             open: open,
             finishNaming: finishNaming,
             cancelNaming: cancelNaming,
@@ -205,6 +209,18 @@ struct HomeView: View {
         switch item {
         case .deck(let deck): study(deck)
         case .folder(let folder): openFolderID = folder.id
+        }
+    }
+}
+
+/// The choices in the + menu, and in the menu of a right-click anywhere on the home screen.
+struct CreateMenu: View {
+    let actions: HomeActions
+
+    var body: some View {
+        Button("Create new deck", systemImage: "plus.square.on.square", action: actions.createDeck)
+        if let addFolder = actions.addFolder {
+            Button("Add a folder", systemImage: "folder.badge.plus", action: addFolder)
         }
     }
 }
@@ -229,8 +245,7 @@ private struct FrostedBackdrop: View {
 private struct HomeHeader: View {
     let folder: Folder?
     let closeFolder: () -> Void
-    let createDeck: () -> Void
-    let addFolder: () -> Void
+    let createMenu: CreateMenu
     let resume: () -> Void
 
     @Environment(\.hasTrafficLights) private var hasTrafficLights
@@ -255,11 +270,7 @@ private struct HomeHeader: View {
             Spacer()
 
             Menu {
-                Button("Create new deck", systemImage: "plus.square.on.square", action: createDeck)
-                // Folders don't go in one another.
-                if folder == nil {
-                    Button("Add a folder", systemImage: "folder.badge.plus", action: addFolder)
-                }
+                createMenu
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 15, weight: .medium))
