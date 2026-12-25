@@ -419,6 +419,71 @@ struct TypingTests {
         #expect(outline == ["title One", "code two"])
     }
 
+    private enum Leaving: CaseIterable { case topOfCard, bottomOfCard, besideALine, inText, arrow }
+
+    /// A line made by a click, and left with nothing on it, doesn't stay.
+    @Test(arguments: Leaving.allCases)
+    private func aBlankLineFromAClickGoesWhenTheCaretLeaves(by way: Leaving) async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree")
+        try await getReadyToClick()
+        let side = editor.viewport.minX - 18
+        try await click(side, try frame(0).maxY + 5)
+        #expect(outline == ["title One", "body ", "body Two", "body Three"])
+        let lines = ["title One", "body Two", "body Three"]
+        switch way {
+        case .topOfCard:
+            try await click(400, editor.viewport.minY - 40)
+            #expect(outline == ["body "] + lines && editor.page.index == 0)
+        case .bottomOfCard:
+            try await click(400, editor.viewport.maxY + 20)
+            #expect(outline == lines + ["body "] && editor.page.index == 3)
+        case .besideALine:
+            try await click(side, try frame(3).midY)
+            #expect(outline == lines && editor.page.index == 2 && editor.page.selection == 0..<0)
+        case .inText:
+            // The text moves up as the line goes, which mustn't select any of it.
+            try await click(try frame(3).minX + 200, try frame(3).midY)
+            #expect(outline == lines && editor.page.index == 2 && editor.page.selection == 5..<5)
+        case .arrow:
+            press(.down)
+            try await settle()
+            #expect(outline == lines && editor.page.index == 1)
+        }
+        try expectViewsToMatch()
+        // The line that went isn't a step to undo.
+        if editor.page.blocks.count > lines.count {
+            undo()
+            #expect(outline == lines)
+        }
+        undo()
+        #expect(outline == ["title One", "body Two", "body "])
+    }
+
+    @Test func aLineFromAClickStaysOnceItIsUsed() async throws {
+        defer { window.close() }
+        type("One\nTwo")
+        try await getReadyToClick()
+        let side = editor.viewport.minX - 18
+        try await click(side, try frame(0).maxY + 5)
+        press(.enter)
+        press(.down)
+        #expect(outline == ["title One", "body ", "body ", "body Two"])
+        undo()
+        undo()
+        #expect(outline == ["title One", "body Two"])
+
+        try await click(side, try frame(0).maxY + 5)
+        type("new")
+        press(.down)
+        #expect(outline == ["title One", "body new", "body Two"])
+        #expect(editor.finished().count == 3)
+        try await settle()
+        try await click(side, try frame(0).maxY + 5)
+        #expect(editor.page.blocks.count == 4)
+        #expect(editor.finished().map(\.text.string) == ["One", "new", "Two"])
+    }
+
     @Test(arguments: [0, 40])
     func clickAtEitherEndOfTheCardStartsALineThere(lines: Int) async throws {
         defer { window.close() }

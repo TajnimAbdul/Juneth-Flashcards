@@ -237,6 +237,12 @@ final class BlockTextView: NSTextView {
         if !isAdopting, inserted == nil, isFirstResponder { editor.select(selection, in: self) }
     }
 
+    /// Only returns once the button is up, as selecting text goes on until then.
+    override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        editor.finishClick()
+    }
+
     // MARK: Caret
 
     /// The system's own caret is a view, which it moves along with the text.
@@ -321,8 +327,8 @@ final class BlockTextView: NSTextView {
     /// The page keeps track of changes. Given an undo manager, a text view adds steps of its own to it.
     override var undoManager: UndoManager? { nil }
 
-    @objc func undo(_ sender: Any?) { editor.undoManager.undo() }
-    @objc func redo(_ sender: Any?) { editor.undoManager.redo() }
+    @objc func undo(_ sender: Any?) { editor.undo() }
+    @objc func redo(_ sender: Any?) { editor.redo() }
 
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
         switch item.action {

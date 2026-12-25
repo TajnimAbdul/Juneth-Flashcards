@@ -41,6 +41,8 @@ final class PageEditor: Identifiable {
     @ObservationIgnored private var lastStep = Step.own
     /// The page just after a typed shortcut took effect, when Backspace takes it back.
     @ObservationIgnored private var expanded: Page?
+    /// The line last made by a click. It goes again if the caret leaves it with nothing on it.
+    @ObservationIgnored private var opened: Block.ID?
     /// How far across the window the caret keeps to as it moves up and down through blocks.
     @ObservationIgnored private var column: CGFloat?
 
@@ -86,6 +88,8 @@ final class PageEditor: Identifiable {
         edit(&new)
         guard new != page else { return }
         if new.blocks != page.blocks { remember(as: step) }
+        // Going on to another line by writing, as Return does, keeps the one it came from.
+        if new.focus != opened { opened = nil }
         show(new)
     }
 
@@ -115,6 +119,15 @@ final class PageEditor: Identifiable {
             }
         }
         if isOurs { undoManager.endUndoGrouping() }
+    }
+
+    func undo() { step(undoManager.undo) { undoManager.canUndo } }
+    func redo() { step(undoManager.redo) { undoManager.canRedo } }
+
+    /// A line that was made and then left blank is already gone, so the step that made it has nothing to undo.
+    private func step(_ go: () -> Void, while canGo: () -> Bool) {
+        let old = page.blocks
+        while canGo(), page.blocks == old { go() }
     }
 
     /// Takes on what a text view has just typed or deleted.
@@ -173,17 +186,63 @@ final class PageEditor: Identifiable {
     /// Takes a click on the card outside its text, in global coordinates. At the top or bottom of the card, or
     /// beside the gap between two lines, it starts a new line. Anywhere else, the caret goes in the nearest one.
     func click(at point: CGPoint) {
-        if let gap = gap(at: point) {
-            lastStep = .own
-            return change { $0.openLine(at: gap) }
-        }
+        if let gap = gap(at: point) { return openLine(at: gap) }
         let nearest = page.blocks.min { distance(from: point, to: $0.id) < distance(from: point, to: $1.id) }
-        if let nearest, nearest.kind == .separator, let index = page.blocks.firstIndex(of: nearest) {
-            lastStep = .own
-            return change { $0.select(below: index) }
-        }
+        if let nearest, nearest.kind == .separator { return select(below: nearest.id) }
         guard let nearest, let view = views[nearest.id]?.view, let frame = frames[nearest.id] else { return }
         moveCaret(to: view, at: view.offset(y: point.y - frame.minY, column: point.x))
+    }
+
+    private func openLine(at gap: Int) {
+        // The caret is already on a blank line there.
+        if page.focus == opened, page.block.isBlank, page.index == gap || page.index == gap - 1 { return }
+        let below = page.blocks.indices.contains(gap) ? page.blocks[gap].id : nil
+        makeLine { page in page.openLine(at: page.blocks.firstIndex { $0.id == below } ?? page.blocks.count) }
+    }
+
+    private func select(below separator: Block.ID) {
+        makeLine { page in
+            if let index = page.blocks.firstIndex(where: { $0.id == separator }) { page.select(below: index) }
+        }
+    }
+
+    /// Moves the caret in a way that may need a new line for it.
+    private func makeLine(_ edit: (inout Page) -> Void) {
+        removeOpenedIfBlank()
+        let count = page.blocks.count
+        lastStep = .own
+        change { edit(&$0) }
+        if page.blocks.count > count { opened = page.focus }
+    }
+
+    private func removeOpenedIfBlank() {
+        guard let opened else { return }
+        self.opened = nil
+        var new = page
+        new.removeBlank(opened)
+        if new != page { withAnimation(Self.spring) { page = new } }
+    }
+
+    /// Called once a click in a text view is over. Any sooner, and the text would move under the pointer.
+    func finishClick() {
+        if page.focus != opened { removeOpenedIfBlank() }
+    }
+
+    /// The page as it's to be saved.
+    func finished() -> [Block] {
+        removeOpenedIfBlank()
+        return page.blocks
+    }
+
+    /// Shows the caret somewhere else on the page.
+    private func move(to new: Page) {
+        var new = new
+        if let opened, new.focus != opened {
+            new.removeBlank(opened)
+            self.opened = nil
+        }
+        lastStep = .own
+        show(new)
     }
 
     /// How far a gap reaches over the lines on either side of it, as some gaps are too small to hit.
@@ -229,8 +288,7 @@ final class PageEditor: Identifiable {
     private func moveCaret(to view: BlockTextView, at offset: Int) {
         var new = page
         new.select(offset..<offset, in: view.id)
-        lastStep = .own
-        show(new)
+        move(to: new)
     }
 
     private func neighbour(_ step: Int) -> BlockTextView? {
@@ -242,8 +300,7 @@ final class PageEditor: Identifiable {
         let block = page.blocks[index], offset = isStart ? 0 : block.text.length
         var new = page
         new.select(offset..<offset, in: block.id)
-        lastStep = .own
-        show(new)
+        move(to: new)
     }
 
     // MARK: Keys
@@ -288,7 +345,7 @@ final class PageEditor: Identifiable {
                 moveCaret(to: below, isAtTop: true, column: column)
             } else if page.index + 1 < page.blocks.count {
                 // Only separators are left, with nowhere to write under them.
-                change { $0.select(below: $0.index + 1) }
+                select(below: page.blocks[page.index + 1].id)
             } else {
                 return false
             }

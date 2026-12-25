@@ -229,6 +229,22 @@ struct PageTests {
         }
     }
 
+    @Test func removingABlankLineMovesTheCaretToItsNeighbour() {
+        var page = page(Block(.title, "One"), Block(.body, "Two"))
+        page.openLine(at: 1)
+        page.removeBlank(page.focus)
+        #expect(outline(page) == ["title One", "body Two"] && page.index == 0 && page.selection == 3..<3)
+        page.openLine(at: 0)
+        page.removeBlank(page.focus)
+        #expect(outline(page) == ["title One", "body Two"] && page.index == 0 && page.selection == 0..<0)
+        page.removeBlank(page.focus)
+        #expect(page.blocks.count == 2)
+        // The caret needs a line to be in.
+        var only = Page([Block(.title)])
+        only.removeBlank(only.focus)
+        #expect(only.blocks.count == 1)
+    }
+
     @Test func aLineOpenedInAListOrBoxIsPartOfIt() {
         var bullet = Block(.bullet, "Two", decoration: .block)
         bullet.level = 1

@@ -141,6 +141,8 @@ It is one flat list. Craft uses submenus because it has far more commands.
 | Beside a line | The cursor goes in that line, at the end nearest the click |
 | In the gap itself, between two lines | The cursor goes in the nearest one |
 
+A line made by a click goes away again if the cursor leaves it with nothing on it, or editing ends. Pressing Return on it keeps it, and so does writing on it. Blank lines made with Return stay.
+
 If there's already a blank line there, the cursor goes in that instead of adding another. The clickable area beside a gap reaches 6 points over the lines on either side, as gaps can be as small as 4.
 
 ## Shortcuts without the menu

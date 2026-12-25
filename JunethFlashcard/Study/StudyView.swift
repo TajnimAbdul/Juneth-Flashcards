@@ -598,7 +598,7 @@ struct StudyView: View {
     private func finishEditing() {
         guard let editor else { return }
         self.editor = nil
-        store.write(editor.page.blocks, on: editor.side, of: editor.cardID)
+        store.write(editor.finished(), on: editor.side, of: editor.cardID)
     }
 
     /// Adds a blank card to the deck and opens it to be written. Returns `nil` if the card showing is still

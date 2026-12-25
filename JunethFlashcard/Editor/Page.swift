@@ -72,6 +72,21 @@ nonisolated struct Page: Equatable, Sendable {
         putCaret(in: index, at: 0)
     }
 
+    /// Takes away a line with nothing on it. A caret in it goes to the line above, or else the one below.
+    mutating func removeBlank(_ id: Block.ID) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }), blocks[index].isBlank else { return }
+        if focus == id {
+            if let above = line(-1, from: index) {
+                moveToEnd(of: above)
+            } else if let below = line(1, from: index) {
+                putCaret(in: below, at: 0)
+            } else {
+                return
+            }
+        }
+        blocks.remove(at: index)
+    }
+
     mutating func select(_ range: Range<Int>, in id: Block.ID) {
         guard let target = blocks.first(where: { $0.id == id }) else { return }
         focus = id
