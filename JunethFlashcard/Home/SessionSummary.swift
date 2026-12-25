@@ -3,11 +3,13 @@ import SwiftUI
 /// Shown once today's review is done. Clicking it throws confetti.
 struct SessionSummary: View {
     @Environment(LibraryStore.self) private var store
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confetti = Confetti()
 
     private static let size = CGSize(width: 660, height: 268)
+    /// See-through, so the glass shows in the circles and the paintings still locked.
+    private static let inset = Color.ink.opacity(0.06)
+    private static let edge = Color.ink.opacity(0.12)
 
     var body: some View {
         // Side by side rather than as a background, which would stretch the
@@ -23,10 +25,9 @@ struct SessionSummary: View {
                 }
                 .padding(Spacing.lg)
                 .frame(width: Self.size.width, height: Self.size.height)
+                // Clear, so the confetti bends through it. The glass brings its own edge and shadow.
                 .lightsUp(in: .rect(cornerRadius: Radius.card))
-                .background(Color.surfaceCard, in: .rect(cornerRadius: Radius.card))
-                .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.hairline))
-                .floatingShadow(dark: colorScheme == .dark)
+                .glassEffect(.clear.interactive(), in: .rect(cornerRadius: Radius.card))
             }
             .buttonStyle(PressScaleStyle())
             .accessibilityHint("Celebrates with confetti")
@@ -64,10 +65,10 @@ struct SessionSummary: View {
     private func frame(_ painting: Painting) -> some View {
         PaintingView(painting: painting)
             .opacity(unlocked.contains(painting) ? 1 : 0)
-            .background(Color.surfaceLow)
+            .background(Self.inset)
             .aspectRatio(4 / 3, contentMode: .fit)
             .clipShape(.rect(cornerRadius: Radius.field))
-            .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(Color.hairline.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(Self.edge))
     }
 
     private var facts: some View {
@@ -105,8 +106,8 @@ struct SessionSummary: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Color.inkMuted)
                 .frame(width: 32, height: 32)
-                .background(Color.surfaceLow.opacity(0.7), in: .circle)
-                .overlay(Circle().strokeBorder(Color.hairline))
+                .background(Self.inset, in: .circle)
+                .overlay(Circle().strokeBorder(Self.edge))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(label).textStyle(.monoTiny).textCase(.uppercase).tracking(0.5).foregroundStyle(Color.inkMuted)
