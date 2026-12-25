@@ -41,8 +41,8 @@ struct CardPalette {
     }
     /// Behind inline code. Solid, as it's drawn outside SwiftUI.
     var pill: RGB { card.mixed(with: font, 0.09) }
-    /// A darker shade of the card itself, for separators. A card too dark for one gets a lighter shade.
-    func separator(shade: Double) -> RGB {
+    /// A darker shade of the card itself. A card too dark for one gets a lighter shade.
+    func shaded(_ shade: Double) -> RGB {
         let brightness = max(card.red, card.green, card.blue)
         guard brightness > Self.darkestShaded else { return card.mixed(with: .white, shade) }
         // Scaling all three keeps the hue.

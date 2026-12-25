@@ -87,6 +87,13 @@ nonisolated struct Page: Equatable, Sendable {
         blocks.remove(at: index)
     }
 
+    /// Moves a block to another place, counted without it. The caret stays in the block it's in.
+    mutating func move(_ id: Block.ID, to place: Int) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }) else { return }
+        let block = blocks.remove(at: index)
+        blocks.insert(block, at: max(0, min(place, blocks.count)))
+    }
+
     mutating func select(_ range: Range<Int>, in id: Block.ID) {
         guard let target = blocks.first(where: { $0.id == id }) else { return }
         focus = id

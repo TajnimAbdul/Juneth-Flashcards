@@ -47,11 +47,21 @@ struct Flashcard: View {
                     if let editor {
                         // Always scrolls, as changing views midway would lose the caret.
                         ScrollView {
-                            page(editor.page.blocks, editor: editor, prompt: label)
+                            page(editor.arranged, editor: editor, prompt: label)
                                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { pageHeight = $0 }
+                                .padding(.horizontal, PageView.margin.width)
+                                .padding(.vertical, PageView.margin.height)
                         }
                         .scrollBounceBehavior(.basedOnSize)
-                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.viewport = $0 }
+                        .contentShape(.rect)
+                        .onContinuousHover(coordinateSpace: .global) { phase in
+                            if case .active(let point) = phase { editor.hover(at: point) } else { editor.hover(at: nil) }
+                        }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            editor.viewport = $0.insetBy(dx: PageView.margin.width, dy: PageView.margin.height)
+                        }
+                        .padding(.horizontal, -PageView.margin.width)
+                        .padding(.vertical, -PageView.margin.height)
                         // A new line shows at once, while the card is still growing to hold it.
                         .scrollClipDisabled(fits)
                         .onChange(of: fits, initial: true) { _, fits in editor.fits = fits }

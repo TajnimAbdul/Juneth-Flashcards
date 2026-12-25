@@ -377,16 +377,39 @@ struct TypingTests {
         #expect(try caret().glides == 0)
     }
 
-    /// Clicks a point, measured from the window's top left, through the event queue as a real click does.
-    private func click(_ x: CGFloat, _ y: CGFloat) async throws {
+    /// Does something with the mouse at a point, measured from the window's top left. It goes through the event
+    /// queue, as the real thing does.
+    private func mouse(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws {
         let height = try #require(window.contentView).frame.height
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            NSApp.postEvent(try #require(NSEvent.mouseEvent(
-                with: type, location: CGPoint(x: x, y: height - y), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: 1
-            )), atStart: false)
+        NSApp.postEvent(try #require(NSEvent.mouseEvent(
+            with: type, location: CGPoint(x: x, y: height - y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1
+        )), atStart: false)
+    }
+
+    private func click(_ x: CGFloat, _ y: CGFloat) async throws {
+        try mouse(.leftMouseDown, x, y)
+        try mouse(.leftMouseUp, x, y)
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    /// Picks up a block by the dots beside it and holds it with the pointer at a height in the window.
+    private func pickUp(_ index: Int, holdAt end: CGFloat) async throws {
+        let frame = try frame(index)
+        let x = editor.viewport.minX - 21, start = frame.minY + min(12, frame.height / 2)
+        // The pointer itself stays where it is, so the page has to be told.
+        editor.hover(at: CGPoint(x: x, y: start))
+        try await Task.sleep(for: .milliseconds(250))
+        try mouse(.leftMouseDown, x, start)
+        for step in 1...8 {
+            try mouse(.leftMouseDragged, x, start + (end - start) * CGFloat(step) / 8)
+            try await Task.sleep(for: .milliseconds(16))
         }
+    }
+
+    private func letGo(at y: CGFloat) async throws {
+        try mouse(.leftMouseUp, editor.viewport.minX - 21, y)
         try await Task.sleep(for: .milliseconds(500))
     }
 
@@ -417,6 +440,61 @@ struct TypingTests {
         undo()
         undo()
         #expect(outline == ["title One", "code two"])
+    }
+
+    @Test func blocksAreDraggedIntoAnotherOrder() async throws {
+        defer { window.close() }
+        type("One\nTwo\n- Three\n/sep\n```four")
+        #expect(outline == ["title One", "body Two", "bullet Three", "separator ", "code four"])
+        try await getReadyToClick()
+        let focus = editor.page.focus
+        let below = try frame(2).maxY - 6
+        try await pickUp(0, holdAt: below)
+        #expect(editor.drag?.index == 2)
+        try await Task.sleep(for: .milliseconds(400))
+        // Holds still under a pointer that does, once the others have made room.
+        #expect(abs(try #require(editor.frames[editor.page.blocks[0].id]).minY + 12 - below) < 1)
+        try await letGo(at: below)
+        #expect(editor.drag == nil)
+        let moved = ["body Two", "bullet Three", "title One", "separator ", "code four"]
+        #expect(outline == moved && editor.page.focus == focus)
+        try expectViewsToMatch()
+        type("!")
+        #expect(outline.last == "code four!")
+        undo()
+        undo()
+        #expect(outline == ["title One", "body Two", "bullet Three", "separator ", "code four"])
+        try await Task.sleep(for: .milliseconds(500))
+        try expectViewsToMatch()
+
+        // The code, which has the caret in it, and a separator.
+        let top = try frame(0).minY
+        try await pickUp(4, holdAt: top)
+        try await letGo(at: top)
+        #expect(outline.first == "code four" && editor.page.index == 0)
+        try await pickUp(4, holdAt: top)
+        try await letGo(at: top)
+        #expect(outline.first == "separator ")
+        try expectViewsToMatch()
+    }
+
+    /// Held near the bottom of a page that doesn't fit, a block goes on to the end of it.
+    @Test func draggingABlockScrollsTheCard() async throws {
+        defer { window.close() }
+        type("One" + String(repeating: "\nMore", count: 30))
+        try await getReadyToClick()
+        press(.up)
+        for _ in 0..<30 { press(.up) }
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(!editor.fits && editor.page.index == 0)
+        let bottom = editor.viewport.maxY - 2
+        try await pickUp(1, holdAt: bottom)
+        try await Task.sleep(for: .milliseconds(1800))
+        #expect(editor.drag?.index == 30)
+        let id = editor.page.blocks[1].id
+        try await letGo(at: bottom)
+        #expect(editor.page.blocks.last?.id == id && editor.page.index == 0)
+        try expectViewsToMatch()
     }
 
     private enum Leaving: CaseIterable { case topOfCard, bottomOfCard, besideALine, inText, arrow }
@@ -491,7 +569,7 @@ struct TypingTests {
         try await getReadyToClick()
         let count = lines + 1
         // On the word "Question", between it and the text, and right at the edge.
-        for (part, y) in [editor.viewport.minY - 40, editor.viewport.minY - 8, editor.viewport.minY - 56].enumerated() {
+        for (part, y) in [editor.viewport.minY - 40, editor.viewport.minY - 16, editor.viewport.minY - 56].enumerated() {
             try await click(editor.viewport.minX + 90, y)
             #expect(editor.page.blocks.count == count + 1 && editor.page.index == 0, "click \(part)")
             try expectViewsToMatch()

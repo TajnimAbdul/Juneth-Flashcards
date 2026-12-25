@@ -29,6 +29,11 @@ final class PageEditor: Identifiable {
     var frames: [Block.ID: CGRect] = [:]
     /// The part of the card the page shows through, in global coordinates.
     var viewport = CGRect.zero
+    /// Where the page starts, in global coordinates. Out of sight once it's scrolled.
+    var top: CGFloat = 0
+    /// The block the pointer is level with.
+    private(set) var hovered: Block.ID?
+    private(set) var drag: BlockDrag?
     /// The menu, in global coordinates. A click there doesn't count as leaving the card.
     var menuFrame = CGRect.zero
 
@@ -268,12 +273,110 @@ final class PageEditor: Identifiable {
     /// The top and bottom of a block, with any box it's in.
     private func edges(_ index: Int) -> (top: CGFloat, bottom: CGFloat)? {
         let blocks = page.blocks, block = blocks[index], tuning = Tuning.shared.values
-        guard let frame = frames[block.id] else { return nil }
-        if block.kind == .code { return (frame.minY - tuning.codePadding, frame.maxY + tuning.codePadding) }
-        guard block.decoration == .block else { return (frame.minY, frame.maxY) }
+        guard let row = row(block) else { return nil }
+        guard block.decoration == .block else { return (row.lowerBound, row.upperBound) }
         let startsBox = index == 0 || blocks[index - 1].decoration != .block
         let endsBox = index + 1 == blocks.count || blocks[index + 1].decoration != .block
-        return (frame.minY - (startsBox ? tuning.blockEnds : 0), frame.maxY + (endsBox ? tuning.blockEnds : 0))
+        return (row.lowerBound - (startsBox ? tuning.blockEnds : 0), row.upperBound + (endsBox ? tuning.blockEnds : 0))
+    }
+
+    /// The top and bottom of a block by itself.
+    private func row(_ block: Block) -> ClosedRange<CGFloat>? {
+        guard let frame = frames[block.id] else { return nil }
+        let padding = block.kind == .code ? Tuning.shared.values.codePadding : 0
+        return frame.minY - padding...frame.maxY + padding
+    }
+
+    // MARK: Moving blocks
+
+    /// The blocks in the order they'd have if the one being dragged were dropped now.
+    var arranged: [Block] {
+        guard let drag else { return page.blocks }
+        var page = page
+        page.move(drag.id, to: drag.index)
+        return page.blocks
+    }
+
+    /// How far down the page the block in the hand is held.
+    var liftedTop: CGFloat? { drag.map { $0.pointer - $0.grip - top } }
+
+    /// The part of the page that's in sight while a block is dragged, or `nil` when all of it is.
+    var visible: ClosedRange<CGFloat>? {
+        guard drag != nil, !fits, viewport.height > 0 else { return nil }
+        return viewport.minY - top...viewport.maxY - top
+    }
+
+    /// Follows the pointer over the page, in global coordinates. `nil` once it has left.
+    func hover(at point: CGPoint?) {
+        guard drag == nil else { return }
+        let nearest = point.flatMap { point in
+            page.blocks.compactMap { block in
+                row(block).map { (id: block.id, distance: max($0.lowerBound - point.y, point.y - $0.upperBound, 0)) }
+            }.min { $0.distance < $1.distance }
+        }
+        let id = nearest.flatMap { $0.distance <= Spacing.sm ? $0.id : nil }
+        if hovered != id { hovered = id }
+    }
+
+    /// - Parameter y: How far down the window the pointer is.
+    func pickUp(_ id: Block.ID, at y: CGFloat) {
+        guard page.blocks.count > 1, let index = page.blocks.firstIndex(where: { $0.id == id }),
+              let row = row(page.blocks[index]) else { return }
+        closeMenu()
+        drag = BlockDrag(id: id, grip: y - row.lowerBound, pageTop: top, pointer: y, index: index)
+    }
+
+    func carry(to y: CGFloat) {
+        guard drag != nil else { return }
+        drag?.pointer = y
+        aim()
+    }
+
+    /// Makes room for the block wherever its place on the page would be nearest to where it's held.
+    private func aim() {
+        guard let drag, let block = page.blocks.first(where: { $0.id == drag.id }) else { return }
+        // The card stays centred as the blocks change its height, which mustn't change the answer. One that
+        // doesn't fit keeps its height, but scrolls.
+        let held = drag.pointer - drag.grip - (fits ? drag.pageTop : top)
+        let others = page.blocks.filter { $0.id != drag.id }
+        let tuning = Tuning.shared.values
+        // Worked out from the blocks' heights, as where they are now changes while they make room.
+        let distances = (0...others.count).map { index in
+            var blocks = others
+            blocks.insert(block, at: index)
+            let heights = blocks.map { row($0).map { $0.upperBound - $0.lowerBound } ?? 0 }
+            return abs(PageMetrics(blocks, tuning).rows(heights)[index].lowerBound - held)
+        }
+        guard let index = distances.indices.min(by: { distances[$0] < distances[$1] }), index != drag.index else { return }
+        withAnimation(Self.spring) { self.drag?.index = index }
+    }
+
+    func drop() {
+        guard let drag else { return }
+        withAnimation(Self.spring) { self.drag = nil }
+        lastStep = .own
+        change { $0.move(drag.id, to: drag.index) }
+    }
+
+    /// How far to scroll each frame, when a block is held near the top or bottom of a page that doesn't fit.
+    var scrollSpeed: CGFloat {
+        guard let drag, !fits else { return 0 }
+        let reach: CGFloat = 40
+        let above = viewport.minY + reach - drag.pointer
+        let below = drag.pointer - (viewport.maxY - reach)
+        if below > 0 { return min(1, below / reach) * 10 }
+        if above > 0 { return -min(1, above / reach) * 10 }
+        return 0
+    }
+
+    func scrollWithDrag() {
+        guard let scroll = views.values.lazy.compactMap({ $0.view?.pageScroll }).first, let content = scroll.documentView else { return }
+        let clip = scroll.contentView
+        let y = max(0, min(clip.bounds.minY + scrollSpeed, content.frame.height - clip.bounds.height))
+        guard y != clip.bounds.minY else { return }
+        clip.scroll(to: CGPoint(x: clip.bounds.minX, y: y))
+        scroll.reflectScrolledClipView(clip)
+        aim()
     }
 
     private func distance(from point: CGPoint, to id: Block.ID) -> CGFloat {

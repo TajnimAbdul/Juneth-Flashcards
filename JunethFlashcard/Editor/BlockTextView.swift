@@ -386,6 +386,17 @@ final class BlockTextView: NSTextView {
 
     // MARK: Scrolling
 
+    /// The one the page is in. Code has another of its own inside it.
+    var pageScroll: NSScrollView? {
+        var found: NSScrollView?
+        var view = superview
+        while let next = view {
+            if let scroll = next as? NSScrollView { found = scroll }
+            view = next.superview
+        }
+        return found
+    }
+
     /// The original only scrolls a scroll view of the text's own. This one's belongs to the card.
     override func scrollRangeToVisible(_ range: NSRange) {
         // A page that fits has nothing to scroll, even if the card is still growing to hold it.

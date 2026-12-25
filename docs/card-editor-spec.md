@@ -14,7 +14,7 @@ These are my choices rather than yours. Change any of them.
 2. **The title is a little bigger than Craft's** (26, not 23). A card often holds only one question, which needs more presence than a title on a long page.
 3. **A new card's front starts as a Title, and its back as a Subtitle (for the one sentence hero answer).** You can type a quick question and answer without touching `/`. The title font should cover one sentence and pressing Returns goes to a new line and the font is Body.
 4. **Code has no colours at first.** Coloured code would come later.
-5. **Left out for now:** numbered lists, checkboxes, tables, images, and dragging blocks to reorder them.
+5. **Left out for now:** numbered lists, checkboxes, tables and images.
 
 ## Blocks
 
@@ -144,6 +144,19 @@ It is one flat list. Craft uses submenus because it has far more commands.
 A line made by a click goes away again if the cursor leaves it with nothing on it, or editing ends. Pressing Return on it keeps it, and so does writing on it. Blank lines made with Return stay.
 
 If there's already a blank line there, the cursor goes in that instead of adding another. The clickable area beside a gap reaches 6 points over the lines on either side, as gaps can be as small as 4.
+
+## The block with the cursor
+
+It has a darker shade of the card behind it, which goes with the cursor to another block at once. On a card too dark for that, it's lighter. The "Caret shade" slider sets how much.
+
+## Dragging blocks
+
+- Six dots show in the margin beside the block under the pointer, or else beside the one with the cursor. Dragging them moves the block up or down the page. Dragging the text itself still selects it.
+- The block stays under the pointer, with a shadow, and the others slide out of its way on the usual spring.
+- Its place is the one nearest to where it's held. Letting go settles it there, as one step to undo. The cursor stays in the block it was in.
+- A bar or box of its own goes along with the block. Next to others with the same one, it joins them.
+- Held near the top or bottom of a card that doesn't fit, it scrolls the card.
+- Clicking the dots is the same as clicking beside the line.
 
 ## Shortcuts without the menu
 

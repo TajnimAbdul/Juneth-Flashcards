@@ -255,6 +255,17 @@ struct PageTests {
         #expect(page.block.kind == .bullet && page.block.level == 1 && page.block.decoration == .block)
     }
 
+    @Test func movingABlockKeepsTheCaretInItsLine() {
+        let one = Block(.title, "One"), two = Block(.body, "Two"), three = Block(.bullet, "Three")
+        var page = page(one, two, three)
+        page.move(one.id, to: 2)
+        #expect(outline(page) == ["body Two", "bullet Three", "title One"] && page.focus == one.id)
+        page.move(three.id, to: 0)
+        #expect(outline(page) == ["bullet Three", "body Two", "title One"] && page.focus == one.id)
+        page.move(two.id, to: 9)
+        #expect(outline(page) == ["bullet Three", "title One", "body Two"])
+    }
+
     // MARK: Separators
 
     @Test func aSeparatorTakesOverAnEmptyLineAndTypingGoesOnUnderIt() {
