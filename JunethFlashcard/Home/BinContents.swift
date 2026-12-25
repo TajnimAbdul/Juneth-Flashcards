@@ -49,104 +49,101 @@ struct BinContents: View {
     }
 }
 
-/// A deleted deck, folder or card on crumpled paper. Its buttons show under the pointer.
+/// A deleted deck or folder as it looks on the home screen, or a card on its own. Its buttons show under the pointer.
 private struct BinnedTile: View {
     let item: BinnedItem
     let restore: () -> Void
     let discard: () -> Void
 
     @Environment(LibraryStore.self) private var store
-    @Environment(\.colorScheme) private var colorScheme
     @State private var isHovered = false
 
-    /// Steady for as long as it's in the bin, and different for each.
-    private var seed: UInt64 { withUnsafeBytes(of: item.id.uuid) { $0.load(as: UInt64.self) } }
-    private var tilt: Double { Double(seed % 41) / 10 - 2 }
-
     var body: some View {
-        let palette = look
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(kind).foregroundStyle(palette?.ink ?? .ink)
-                Spacer()
-                Text("\(counted(store.daysLeft(for: item), "day")) left").foregroundStyle(palette?.muted ?? .inkMuted)
+        let daysLeft = store.daysLeft(for: item)
+        Group {
+            switch item.content {
+            case .deck(let deck):
+                DeckTile(deck: deck, nameField: nil, isLifted: isHovered, daysLeft: daysLeft) {}
+            case .folder(let folder, let decks):
+                FolderTile(folder: folder, nameField: nil, isLifted: isHovered, binned: (decks, daysLeft)) {}
+            case .card(let card, let deck):
+                CardTile(card: card, deck: deck, isLifted: isHovered, daysLeft: daysLeft)
             }
-            .textStyle(.mono.face(face))
-            Spacer(minLength: Spacing.md)
-            Text(item.title)
-                .textStyle(.deckTitle.face(face))
-                .foregroundStyle(palette?.ink ?? Color(light: 0x4E3424, dark: 0xF2E6D8))
-                .padding(.trailing, isHovered ? 128 : 0)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, palette == nil ? 10 : 0)
-                .background {
-                    if palette == nil { FolderRibbon().padding(.horizontal, -(Spacing.lg + 4)) }
-                }
-                .overlay(alignment: .trailing) {
-                    buttons(palette)
-                        .opacity(isHovered ? 1 : 0)
-                        .allowsHitTesting(isHovered)
-                }
         }
-        .lineLimit(1)
-        .padding(Spacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: TileGrid.tileHeight - 2 * Spacing.lg)
-        .background { ScrapPaper(fill: palette?.background ?? .surfaceCard, edge: palette?.border ?? .hairline, seed: seed) }
-        .compositingGroup()
-        .shadow(color: .ambientShadow.opacity(isHovered ? 0.24 : 0.12), radius: isHovered ? 14 : 5, y: isHovered ? 10 : 3)
-        // Straightens out, as if it's been picked up to look at.
-        .rotationEffect(.degrees(isHovered ? 0 : tilt))
-        .padding(Spacing.lg)
-        .contentShape(.rect)
-        .animation(Motion.hover, value: isHovered)
+        // It can't be opened from here.
+        .allowsHitTesting(false)
+        .background { Color.clear.contentShape(.rect) }
+        .overlay(alignment: .bottomTrailing) {
+            // Across the bottom edge of the tile, or of a card on its own, clear of the writing.
+            buttons
+                .padding(.trailing, Spacing.md)
+                .offset(x: isCard ? -Spacing.lg : 0, y: isCard ? -14 : 10)
+                .opacity(isHovered ? 1 : 0)
+                .allowsHitTesting(isHovered)
+                .animation(Motion.state, value: isHovered)
+        }
         .onHover { isHovered = $0 }
-        .accessibilityElement(children: .combine)
+        .zIndex(isHovered ? 1 : 0)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.title), \(kind), \(counted(daysLeft, "day")) left")
         .accessibilityAction(named: "Restore", restore)
         .accessibilityAction(named: "Delete for good", discard)
     }
 
-    private func buttons(_ palette: CardPalette?) -> some View {
-        let ink = palette?.ink ?? .ink, light = palette?.hoverLight ?? .hoverLight
-        return HStack(spacing: Spacing.sm) {
+    private var buttons: some View {
+        HStack(spacing: Spacing.sm) {
             Button(action: discard) {
-                Image(systemName: "trash")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 32, height: 32)
-                    .lightsUp(in: .circle, light)
-                    .background(ink.opacity(0.1), in: .circle)
+                Image(systemName: "trash").font(.system(size: 12, weight: .semibold)).glassCircle(32)
             }
             .help("Delete for good")
             Button(action: restore) {
-                Text("Restore")
-                    .textStyle(.label)
-                    .fixedSize()
-                    .padding(.horizontal, 14)
-                    .frame(height: 32)
-                    .lightsUp(in: .capsule, light)
-                    .background(ink.opacity(0.1), in: .capsule)
+                Text("Restore").textStyle(.label).fixedSize().padding(.horizontal, 14).frame(height: 32).glassCapsule()
             }
             .help("Put it back where it was")
         }
         .buttonStyle(.plain)
-        .foregroundStyle(ink)
+        .foregroundStyle(Color.ink)
     }
 
-    /// `nil` for a folder, which has no colours of its own.
-    private var look: CardPalette? {
-        if case .folder = item.content { nil } else { item.decks.first.map { CardPalette($0.style, colorScheme) } }
-    }
-
-    private var face: Typeface? {
-        if case .folder = item.content { nil } else { item.decks.first?.style.typeface }
-    }
+    private var isCard: Bool { if case .card = item.content { true } else { false } }
 
     private var kind: String {
         switch item.content {
-        case .deck(let deck): "Deck, \(counted(deck.cards.count, "card"))"
-        case .folder(_, let decks): "Folder, \(counted(decks.count, "deck"))"
-        case .card(_, let deck): "From \(deck.title)"
+        case .deck: "deck"
+        case .folder: "folder"
+        case .card(_, let deck): "card from \(deck.title)"
         }
+    }
+}
+
+/// A card laid out like `DeckTile`, but with no painting around it or cards underneath.
+private struct CardTile: View {
+    let card: Card
+    let deck: Deck
+    let isLifted: Bool
+    let daysLeft: Int
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        let palette = CardPalette(deck.style, colorScheme), face = deck.style.typeface
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: Spacing.md) {
+                Text("From \(deck.title)").foregroundStyle(palette.ink)
+                Spacer(minLength: 0)
+                Text("\(counted(daysLeft, "day")) left").foregroundStyle(palette.muted).fixedSize()
+            }
+            .textStyle(.mono.face(face))
+            .lineLimit(1)
+            Spacer(minLength: Spacing.md)
+            Text(card.title).textStyle(.deckTitle.face(face)).foregroundStyle(palette.ink).lineLimit(2)
+        }
+        .modifier(TileCard(fill: palette.background, border: palette.border))
+        .compositingGroup()
+        .shadow(color: .ambientShadow.opacity(isLifted ? 0.24 : 0.10), radius: isLifted ? 16 : 4, y: isLifted ? 14 : 3)
+        .offset(y: isLifted ? -8 : 0)
+        .padding(Spacing.lg)
+        .animation(Motion.hover, value: isLifted)
     }
 }
 

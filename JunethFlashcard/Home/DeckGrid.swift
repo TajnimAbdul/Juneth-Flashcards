@@ -305,6 +305,8 @@ struct DeckTile: View {
     let nameField: NameField?
     /// Shows the tile as it is under the pointer.
     var isLifted = false
+    /// Shown in place of the percentage in the bin.
+    var daysLeft: Int?
     let open: () -> Void
 
     @State private var isPointerOver = false
@@ -346,7 +348,7 @@ struct DeckTile: View {
                 Text(counted(deck.cards.count, "card"))
                     .foregroundStyle(palette.ink)
                 Spacer()
-                Text(deck.progress.percentText)
+                Text(daysLeft.map { "\(counted($0, "day")) left" } ?? deck.progress.percentText)
                     .foregroundStyle(palette.muted)
             }
             .textStyle(.mono.face(deck.style.typeface))
@@ -380,6 +382,8 @@ struct FolderTile: View {
     var isLifted = false
     /// Marks the folder that a deck being dragged would go in.
     var isTarget = false
+    /// What was in it, and how long it has left in the bin.
+    var binned: (decks: [Deck], daysLeft: Int)?
     let open: () -> Void
 
     @Environment(LibraryStore.self) private var store
@@ -416,11 +420,16 @@ struct FolderTile: View {
         .accessibilityLabel(nameField != nil ? "Name this folder" : "\(folder.title), folder, \(deckCount)")
     }
 
-    private var deckCount: String { counted(store.decks(in: folder).count, "deck") }
+    private var deckCount: String { counted((binned?.decks ?? store.decks(in: folder)).count, "deck") }
 
     private var frontCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(deckCount).textStyle(.mono).foregroundStyle(Color.ink)
+            HStack {
+                Text(deckCount).foregroundStyle(Color.ink)
+                Spacer()
+                if let binned { Text("\(counted(binned.daysLeft, "day")) left").foregroundStyle(Color.inkMuted) }
+            }
+            .textStyle(.mono)
             Spacer(minLength: Spacing.md)
             // The ribbon is drawn past the card's edges, as if wrapped around it.
             VStack(alignment: .leading, spacing: Spacing.xs) {
