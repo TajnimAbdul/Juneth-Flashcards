@@ -330,6 +330,11 @@ nonisolated struct Page: Equatable, Sendable {
         }
     }
 
+    /// Ends bold and italic for what's typed next. What's already there stays as it is.
+    mutating func typePlain() {
+        if selection.isEmpty, !typingStyles.isEmpty { typing = [] }
+    }
+
     /// Goes on in plain text after inline code. Returns whether the caret was at the end of any.
     @discardableResult
     mutating func leaveInlineCode() -> Bool {

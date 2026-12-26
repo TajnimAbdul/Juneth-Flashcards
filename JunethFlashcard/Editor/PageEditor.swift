@@ -673,7 +673,7 @@ final class PageEditor: Identifiable {
               !page.block.text.styles(before: start + 1).contains(.code) else { return }
         // A new block's text view says where it is when it arrives.
         let anchor = views[page.focus]?.view?.frameInHost(of: start) ?? .zero
-        withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.offered(inTitle: page.isInTitle)) }
+        withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.offered(inTitle: page.isInTitle, isStyled: !page.typingStyles.isEmpty)) }
     }
 
     /// Narrows the menu to what's typed after the `/`, and closes it when nothing is left.
@@ -682,7 +682,9 @@ final class PageEditor: Identifiable {
         let caret = page.selection.lowerBound
         guard caret > menu.start, page.block.text.length > menu.start,
               page.block.text[menu.start..<menu.start + 1].string == "/" else { return closeMenu() }
-        let commands = EditorCommand.matching(page.block.text[menu.start + 1..<caret].string, inTitle: page.isInTitle)
+        let commands = EditorCommand.matching(
+            page.block.text[menu.start + 1..<caret].string, inTitle: page.isInTitle, isStyled: !page.typingStyles.isEmpty
+        )
         guard !commands.isEmpty else { return closeMenu() }
         guard commands != menu.commands else { return }
         self.menu?.commands = commands

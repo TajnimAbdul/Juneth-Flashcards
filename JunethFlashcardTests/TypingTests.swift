@@ -843,6 +843,28 @@ struct TypingTests {
         press(.escape)
         #expect(hasFinished)
     }
+    @Test(arguments: ["bold", "italics"])
+    func bodyGoesBackToPlainTextMidSentence(style: String) async throws {
+        defer { window.close() }
+        type("One /\(style)\n")
+        try await settle()
+        type("two ")
+        for line in ["title", "body"] {
+            type("/body")
+            #expect(editor.menu?.commands == [.body])
+            press(.enter)
+            try await settle()
+            type("three four")
+            #expect(outline.last == "\(line) \(line == "title" ? "One " : "")two three four")
+            #expect(editor.page.block.text.runs.last == .init(text: "three four"))
+            #expect(editor.page.block.text.runs.contains(.init(text: "two ", styles: style == "bold" ? .bold : .italic)))
+            try await settle()
+            try expectViewsToMatch()
+            guard line == "title" else { return }
+            type("\n/\(style)\ntwo ")
+        }
+    }
+
     // MARK: Equations
 
     private var isWritingLatex: Bool { (window.firstResponder as? NSTextView)?.delegate is NSTextField }

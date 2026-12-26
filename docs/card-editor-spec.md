@@ -131,7 +131,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 - A text style, bullet or decoration changes the current line. Choosing a decoration the line already has removes it.
 - A code or equation block replaces an empty line, or goes below a line with text in it.
 - A separator replaces an empty line, or goes below a line with text in it. At the very start of that line, it goes above. It's then selected, and no line is added under it.
-- Bold and italic apply to what you type next. Inline code and equations open an empty one with the cursor inside.
+- Bold and italic apply to what you type next, until you choose them again or choose Body. Body keeps the words that are already there as they are. In the title it's only offered for this, and the line stays a title. Inline code and equations open an empty one with the cursor inside.
 
 ## Keys
 

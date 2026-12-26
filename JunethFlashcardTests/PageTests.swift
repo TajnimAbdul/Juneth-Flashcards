@@ -469,6 +469,22 @@ struct PageTests {
         #expect(EditorCommand.matching("sub", inTitle: true).isEmpty)
     }
 
+    @Test func bodyEndsBoldAndItalic() {
+        for kind in [Block.Kind.body, .heading, .title] {
+            var page = kind == .title ? page(Block(.title)) : under(Block(kind))
+            page.toggle(.italic)
+            page.toggle(.bold)
+            type("One ", into: &page)
+            EditorCommand.body.apply(to: &page)
+            type("two", into: &page)
+            #expect(page.block.text.runs == [.init(text: "One ", styles: [.bold, .italic]), .init(text: "two")])
+            #expect(page.block.kind == (kind == .title ? .title : .body))
+        }
+        #expect(EditorCommand.matching("body", inTitle: true).isEmpty)
+        #expect(EditorCommand.matching("body", inTitle: true, isStyled: true) == [.body])
+        #expect(EditorCommand.matching("italics", inTitle: false) == [.italic])
+    }
+
     @Test func menuFindsEquationsByManyNames() {
         for word in ["eq", "math", "latex", "formula"] {
             #expect(EditorCommand.matching(word, inTitle: false) == [.equation, .inlineEquation])

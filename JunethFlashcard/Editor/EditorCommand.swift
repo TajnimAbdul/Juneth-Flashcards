@@ -81,20 +81,25 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .focus: ["quote", "bar"]
         case .block: ["box", "callout", "note"]
         case .bold: []
-        case .italic: ["emphasis"]
+        case .italic: ["italics", "emphasis"]
         case .inlineCode: ["code", "mono"]
         case .inlineEquation: ["equation", "math", "latex", "tex", "formula"]
         }
     }
 
     /// The title can't be set in another style, and no other line can be a title.
-    static func offered(inTitle: Bool) -> [EditorCommand] {
-        allCases.filter { inTitle ? ![.title, .subtitle, .heading, .strong, .body, .bullet].contains($0) : $0 != .title }
+    ///
+    /// - Parameter isStyled: Whether the caret is in bold or italic words. Body ends that, so then the title has it too.
+    static func offered(inTitle: Bool, isStyled: Bool = false) -> [EditorCommand] {
+        allCases.filter {
+            if $0 == .body { return !inTitle || isStyled }
+            return inTitle ? ![.title, .subtitle, .heading, .strong, .bullet].contains($0) : $0 != .title
+        }
     }
 
     /// Commands whose names start with what was typed, then those known by another word that does.
-    static func matching(_ query: String, inTitle: Bool) -> [EditorCommand] {
-        let query = query.lowercased(), offered = offered(inTitle: inTitle)
+    static func matching(_ query: String, inTitle: Bool, isStyled: Bool = false) -> [EditorCommand] {
+        let query = query.lowercased(), offered = offered(inTitle: inTitle, isStyled: isStyled)
         let named = offered.filter { $0.name.lowercased().hasPrefix(query) }
         return named + offered.filter { command in
             !named.contains(command) && command.aliases.contains { $0.hasPrefix(query) }
@@ -107,7 +112,9 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .subtitle: page.setKind(.subtitle)
         case .heading: page.setKind(.heading)
         case .strong: page.setKind(.strong)
-        case .body: page.setKind(.body)
+        case .body:
+            page.setKind(.body)
+            page.typePlain()
         case .bullet: page.setKind(.bullet)
         case .code: page.setKind(.code)
         case .equation: page.setKind(.equation)
