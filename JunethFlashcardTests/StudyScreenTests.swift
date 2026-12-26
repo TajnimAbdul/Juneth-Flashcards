@@ -84,6 +84,32 @@ extension StudyScreenTests {
 }
 
 extension StudyScreenTests {
+    /// The capsule under the card, where Show answer and the ratings are both always there.
+    @MainActor
+    @Suite(.serialized, .timeLimit(.minutes(1)))
+    struct Dock {
+        @Test func onlyWhatIsShownCanBeUsed() async throws {
+            let screen = try await StudyScreen()
+            defer { screen.window.close() }
+            let id = try #require(screen.session.activeID)
+            #expect(screen.find("Good") == nil)
+            try await screen.press("l")
+            #expect(screen.session.activeID == id)
+            // Where Easy will be, just inside the wider capsule.
+            let answer = screen.window.convertFromScreen(try #require(screen.find("Show answer")).frame)
+            let beside = CGPoint(x: answer.maxX + 50, y: screen.window.contentView!.frame.height - answer.midY)
+            try await screen.click(at: beside)
+            #expect(screen.session.activeID == id && !screen.session.isFlipped)
+
+            try await screen.click("Show answer")
+            #expect(await screen.becomes { screen.session.isFlipped && screen.find("Show answer") == nil })
+            try await screen.click("Good")
+            #expect(await screen.becomes { screen.session.activeID != id && screen.find("Show answer") != nil && screen.find("Good") == nil })
+        }
+    }
+}
+
+extension StudyScreenTests {
     /// Drags the card on the stage by what's on it.
     @MainActor
     @Suite(.serialized, .timeLimit(.minutes(1)))

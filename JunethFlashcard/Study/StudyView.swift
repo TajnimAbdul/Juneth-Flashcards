@@ -595,29 +595,32 @@ struct StudyView: View {
         .help(artwork.credit)
     }
 
+    /// The ratings and Show answer are both always there, so they stay in the middle of the capsule as it changes width.
     private func dock(_ typeface: Typeface, _ palette: StudyPalette) -> some View {
-        HStack(spacing: 2) {
-            if session.isFlipped {
+        SwapLayout(shown: session.isFlipped ? 0 : 1) {
+            HStack(spacing: 2) {
                 ForEach(Rating.allCases) { rating in
                     if rating != Rating.allCases.first { DockDivider() }
                     Button { rate(rating) } label: {
                         ShortcutLabel(shortcut: String(rating.key), color: palette.muted) {
-                            Text(rating.label).textStyle(.label.face(typeface)).padding(.horizontal, Spacing.md)
+                            Text(rating.label).textStyle(.label.face(typeface))
+                                .padding(.horizontal, Spacing.md)
+                                .frame(height: DockButtonStyle.height)
                         }
                     }
                     .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
                     // While editing, they're letters like any other.
-                    .keyboardShortcut(editor == nil && enlarged == nil ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
+                    .keyboardShortcut(session.isFlipped && editor == nil && enlarged == nil ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
                 }
-            } else {
-                Button { setFlipped(true) } label: { Text("Show answer").textStyle(.labelLarge.face(typeface)) }
-                    .buttonStyle(DockButtonStyle(padding: Spacing.lg, hoverLight: palette.hoverLight))
             }
+            .swapped(in: session.isFlipped)
+
+            Button { setFlipped(true) } label: { Text("Show answer").textStyle(.labelLarge.face(typeface)) }
+                .buttonStyle(DockButtonStyle(padding: Spacing.lg, hoverLight: palette.hoverLight))
+                .swapped(in: !session.isFlipped)
         }
         .foregroundStyle(palette.text)
-        .buttonStyle(DockButtonStyle(hoverLight: palette.hoverLight))
-        .padding(6)
-        .glassEffect(.regular.tint(palette.control), in: .capsule)
+        .modifier(DockGlass(tint: palette.control))
         .animation(Motion.settle(0.32), value: session.isFlipped)
         .background { flipShortcut }
     }
@@ -636,15 +639,16 @@ struct StudyView: View {
             DockDivider()
             Button(action: cancelPreview) {
                 ShortcutLabel(shortcut: "esc", color: palette.muted) {
-                    Text("Cancel").textStyle(.labelLarge.face(typeface)).padding(.horizontal, Spacing.lg)
+                    Text("Cancel").textStyle(.labelLarge.face(typeface))
+                        .padding(.horizontal, Spacing.lg)
+                        .frame(height: DockButtonStyle.height)
                 }
             }
             .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
         }
         .foregroundStyle(palette.text)
         .buttonStyle(DockButtonStyle(padding: Spacing.lg, hoverLight: palette.hoverLight))
-        .padding(6)
-        .glassEffect(.regular.tint(palette.control), in: .capsule)
+        .modifier(DockGlass(tint: palette.control))
         .animation(Motion.settle(0.32), value: session.isFlipped)
         .background { flipShortcut }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { previewDock = $0 }

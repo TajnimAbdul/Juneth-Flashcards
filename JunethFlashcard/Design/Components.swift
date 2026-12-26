@@ -156,6 +156,9 @@ struct AppTitle: View {
 
 /// A quiet button that sits inside the glass dock.
 struct DockButtonStyle: ButtonStyle {
+    /// A `ShortcutLabel` has to be this high itself, or it opens only when the pointer is level with its text.
+    static let height: CGFloat = 36
+
     var padding: CGFloat = Spacing.md
     var hoverLight = Color.hoverLight
 
@@ -174,12 +177,44 @@ struct DockButtonStyle: ButtonStyle {
                 .lineLimit(1)
                 .fixedSize()
                 .padding(.horizontal, padding)
-                .frame(height: 36)
+                .frame(height: DockButtonStyle.height)
                 .lightsUp(in: .capsule, hoverLight)
                 .opacity(isEnabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : 1)
                 .animation(Motion.state, value: configuration.isPressed)
         }
+    }
+}
+
+/// The capsule at the bottom of the study screen. It cuts off what's in it, which would show outside as it gets narrower.
+struct DockGlass: ViewModifier {
+    let tint: Color
+
+    func body(content: Content) -> some View {
+        content.padding(6).clipShape(.capsule).glassEffect(.regular.tint(tint), in: .capsule)
+    }
+}
+
+/// Views on top of each other in the middle, only one of which is shown. It's as big as that one.
+struct SwapLayout: Layout {
+    let shown: Int
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        subviews[shown].sizeThatFits(.unspecified)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: .unspecified) }
+    }
+}
+
+extension View {
+    /// For a view in a `SwapLayout`. It's gone before its room is, and comes in once there's room.
+    func swapped(in isShown: Bool) -> some View {
+        disabled(!isShown)
+            .allowsHitTesting(isShown)
+            .accessibilityHidden(!isShown)
+            .animation(isShown ? .easeOut(duration: 0.2).delay(0.08) : Motion.state) { $0.opacity(isShown ? 1 : 0) }
     }
 }
 
