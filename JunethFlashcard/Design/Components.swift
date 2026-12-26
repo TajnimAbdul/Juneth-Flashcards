@@ -37,19 +37,16 @@ struct NewTag: View {
     }
 }
 
-/// A painting that fills its frame, cropped to fit.
+/// A painting that fills its frame, cropped to fit. Without one, a plain backdrop.
 struct PaintingView: View {
-    let painting: Painting
+    let painting: Artwork?
 
     var body: some View {
         Color.clear.overlay {
             // A new view for each painting, so the GPU fades between them. Changing the image of one view
             // would blend the two on the CPU, at full size, for every frame of an animation.
             Group {
-                switch painting {
-                case .bundled(let painting): Image(painting.assetName).resizable().scaledToFill()
-                case .artwork(let artwork): ArtworkImage(artwork: artwork, size: .backdrop)
-                }
+                if let painting { ArtworkImage(artwork: painting, size: .backdrop) } else { Color.plainBackdrop }
             }
             .id(painting)
             .transition(.opacity)

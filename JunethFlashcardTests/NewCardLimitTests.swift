@@ -30,7 +30,7 @@ final class NewCardLimitTests {
     }
 
     private func makeStore(_ decks: [Card]...) throws -> LibraryStore {
-        let decks = decks.map { Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: $0) }
+        let decks = decks.map { Deck(title: "Deck", cards: $0) }
         try JSONEncoder().encode(Library(decks: decks, folders: [])).write(to: url)
         return openStore()
     }

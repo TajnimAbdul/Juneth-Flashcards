@@ -52,6 +52,8 @@ extension Rating {
 struct RatingNoteView: View {
     let note: RatingNote
     let typeface: Typeface
+    /// True over a plain white stage, where a light tint would be too pale for white text.
+    let isOnWhite: Bool
     let undo: () -> Void
     /// Called once it's been up for long enough, not counting while the pointer is on it.
     let leave: () -> Void
@@ -82,7 +84,7 @@ struct RatingNoteView: View {
             .padding(.horizontal, Spacing.md)
             .frame(width: Self.size.width, height: Self.size.height)
             .lightsUp(in: Self.shape, .white.opacity(0.16))
-            .glassEffect(.clear.tint(note.rating.color.opacity(0.4)).interactive(), in: Self.shape)
+            .glassEffect(.clear.tint(note.rating.color.opacity(isOnWhite ? 0.9 : 0.4)).interactive(), in: Self.shape)
         }
         .buttonStyle(.plain)
         .onHover { hovering in withAnimation(Motion.hover) { isHovered = hovering } }

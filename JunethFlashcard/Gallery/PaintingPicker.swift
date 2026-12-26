@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// A sheet for finding a painting in the Art Institute of Chicago's collection. Always dark, so the
-/// paintings stand out.
+/// A sheet for finding a painting in the Art Institute of Chicago's collection. It's in the colours
+/// of the deck's cards.
 struct PaintingPicker: View {
+    let palette: StudyPalette
     let choose: (Artwork) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -21,9 +22,9 @@ struct PaintingPicker: View {
             results
         }
         .frame(width: Self.size.width, height: Self.size.height)
-        .background(Color.gallery)
-        .presentationBackground(Color.gallery)
-        .environment(\.colorScheme, .dark)
+        .background(card.background)
+        .presentationBackground(card.background)
+        .environment(\.colorScheme, palette.sheetScheme)
         .task(id: text) {
             if !text.isEmpty {
                 try? await Task.sleep(for: .milliseconds(350))
@@ -35,6 +36,8 @@ struct PaintingPicker: View {
             if point.isNearEnd, !search.didFail { loadMore() }
         }
     }
+
+    private var card: CardPalette { palette.card }
 
     private struct LoadPoint: Equatable {
         let isNearEnd: Bool
@@ -48,16 +51,16 @@ struct PaintingPicker: View {
     private var header: some View {
         HStack(spacing: Spacing.md) {
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.ink)
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(card.ink)
             }
-            .buttonStyle(QuietCircleButtonStyle(diameter: 32, fill: .ink.opacity(0.10)))
+            .buttonStyle(QuietCircleButtonStyle(diameter: 32, fill: card.ink.opacity(0.10)))
             .keyboardShortcut(.cancelAction)
             .help("Close")
             .accessibilityLabel("Close")
 
             Text("Art Institute of Chicago")
                 .textStyle(.titleLarge)
-                .foregroundStyle(Color.ink)
+                .foregroundStyle(card.ink)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             searchField
@@ -69,19 +72,19 @@ struct PaintingPicker: View {
         HStack(spacing: Spacing.sm) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Color.inkMuted)
+                .foregroundStyle(card.muted)
                 .accessibilityHidden(true)
-            TextField("Search paintings", text: $text, prompt: Text("Search paintings (e.g. trains, ocean)").foregroundStyle(Color.inkMuted))
+            TextField("Search paintings", text: $text, prompt: Text("Search paintings (e.g. trains, ocean)").foregroundStyle(card.muted))
                 .textFieldStyle(.plain)
                 .labelsHidden()
                 .font(Font(TextStyle.body.nsFont))
-                .foregroundStyle(Color.ink)
+                .foregroundStyle(card.ink)
             if search.isLoading { ProgressView().controlSize(.mini) }
         }
         .padding(.horizontal, Spacing.md)
         .frame(width: 340, height: 36)
-        .background(Color.ink.opacity(0.08), in: .capsule)
-        .overlay(Capsule().strokeBorder(Color.ink.opacity(0.12)))
+        .background(card.ink.opacity(0.08), in: .capsule)
+        .overlay(Capsule().strokeBorder(card.ink.opacity(0.12)))
     }
 
     // MARK: Results
@@ -116,7 +119,7 @@ struct PaintingPicker: View {
                 } else if search.isLoading {
                     ProgressView()
                 } else if let query = search.query {
-                    Text("No paintings found for “\(query)”").textStyle(.body).foregroundStyle(Color.inkMuted)
+                    Text("No paintings found for “\(query)”").textStyle(.body).foregroundStyle(card.muted)
                 }
             }
         }
@@ -124,11 +127,11 @@ struct PaintingPicker: View {
 
     private var failure: some View {
         VStack(spacing: Spacing.sm) {
-            Text("Couldn't reach the museum").textStyle(.body).foregroundStyle(Color.inkMuted)
+            Text("Couldn't reach the museum").textStyle(.body).foregroundStyle(card.muted)
             Button(action: loadMore) {
-                Text("Try again").textStyle(.label).foregroundStyle(Color.ink)
+                Text("Try again").textStyle(.label).foregroundStyle(card.ink)
             }
-            .buttonStyle(DockButtonStyle())
+            .buttonStyle(DockButtonStyle(hoverLight: palette.hoverLight))
         }
         .frame(maxWidth: .infinity)
     }

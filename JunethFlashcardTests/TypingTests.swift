@@ -58,7 +58,7 @@ struct TypingTests {
         editor = PageEditor(card, side: .front)
         window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 800, height: 800), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
+        window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", cards: [card])))
         window.orderBack(nil)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         try await settle()
@@ -699,7 +699,7 @@ struct TypingTests {
         defer { window.close() }
         var card = Card(dueOn: .now)
         card[.back] = (0..<12).map { Block(.body, "Line \($0)") }
-        window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", painting: .bundled(.alpineDawn), cards: [card])))
+        window.contentView = NSHostingView(rootView: Desk(editor: editor, deck: Deck(title: "Deck", cards: [card])))
         try await settle()
         type("One")
         try await getReadyToClick()

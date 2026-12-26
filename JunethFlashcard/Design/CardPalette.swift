@@ -9,12 +9,14 @@ struct CardPalette {
     let isCustom: Bool
     let isDark: Bool
 
-    init(_ style: CardStyle, _ scheme: ColorScheme) {
+    /// - Parameter isPlain: Whether the deck has no painting. Its canvas then matches `Color.plainBackdrop`, which would
+    ///   otherwise show as a faint patch while it spreads.
+    init(_ style: CardStyle, _ scheme: ColorScheme, isPlain: Bool = false) {
         isDark = scheme == .dark
         let defaults = Self.defaults(scheme)
         card = style.card ?? defaults.card
         font = style.font ?? Self.readableFont(on: card)
-        canvas = style.canvas ?? defaults.canvas
+        canvas = style.canvas ?? (isPlain ? defaults.card : defaults.canvas)
         isCustom = card != defaults.card
         hasCustomFont = font != defaults.font
     }

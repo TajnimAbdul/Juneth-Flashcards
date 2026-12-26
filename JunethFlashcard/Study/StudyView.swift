@@ -186,7 +186,7 @@ struct StudyView: View {
 
     /// Drawn back to front: the painting, the cards, the frosted glass, then the controls.
     private func workspace(_ card: Card, _ deck: Deck, in window: CGSize) -> some View {
-        let palette = StudyPalette(card: CardPalette(deck.style, colorScheme))
+        let palette = StudyPalette(card: CardPalette(deck.style, colorScheme, isPlain: deck.painting == nil))
         let stage = stageFrame(in: window)
         return ZStack(alignment: .topLeading) {
             StudyStage(
@@ -219,7 +219,7 @@ struct StudyView: View {
             isPointerNearTop = if case .active(let pointer) = phase { pointer.y < Self.exitFocusReach } else { false }
         }
         .sheet(isPresented: $isChoosingPainting) {
-            PaintingPicker { store.setPainting(.artwork($0), forDeck: deck.id) }
+            PaintingPicker(palette: palette) { store.setPainting($0, forDeck: deck.id) }
         }
     }
 
@@ -340,6 +340,7 @@ struct StudyView: View {
             RatingNoteView(
                 note: note,
                 typeface: deck.style.typeface ?? .cardDefault,
+                isOnWhite: deck.painting == nil && colorScheme == .light,
                 undo: { if note.id == shownNote?.id { undoRating(of: note.cardID) } },
                 leave: { if note.id == shownNote?.id { dismissNote() } }
             )
@@ -377,6 +378,8 @@ struct StudyView: View {
         ZStack(alignment: .topLeading) {
             if isFocused {
                 exitFocusButton(palette)
+                    // The glass goes with the text, which can be dark on a dark stage and light on a white one.
+                    .environment(\.colorScheme, palette.sheetScheme)
                     .updatesAtOnce(with: card.id)
                     // VoiceOver can't bring the pointer to it. Escape works either way.
                     .opacity(isPointerNearTop || isVoiceOverOn ? 1 : 0)
@@ -429,6 +432,7 @@ struct StudyView: View {
                         .transition(.opacity)
                 }
                 stageControls(palette)
+                    .environment(\.colorScheme, palette.sheetScheme)
                     .updatesAtOnce(with: card.id)
                     .padding(Self.stageInset)
                     .frame(width: stage.width)
@@ -439,8 +443,9 @@ struct StudyView: View {
             if !isFocused {
                 ZStack {
                     // Nothing to credit until some of the painting shows.
-                    if let artwork = deck.painting.artwork, card.mastery.progress > 0 {
+                    if let artwork = deck.painting, card.mastery.progress > 0 {
                         credit(artwork, palette)
+                            .environment(\.colorScheme, palette.sheetScheme)
                             .frame(maxWidth: max(120, (stage.width - Self.dockAllowance) / 2), alignment: .leading)
                             .padding(Spacing.md)
                     }
@@ -466,6 +471,7 @@ struct StudyView: View {
                         dock(deck.style.typeface ?? .cardDefault, palette)
                     }
                 }
+                    .environment(\.colorScheme, palette.sheetScheme)
                     .updatesAtOnce(with: card.id)
                     .padding(.bottom, 20)
                     .frame(width: stage.width, height: stage.height, alignment: .bottom)

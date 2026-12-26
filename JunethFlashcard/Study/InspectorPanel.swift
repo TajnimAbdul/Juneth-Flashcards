@@ -35,6 +35,7 @@ struct InspectorPanel: View {
 
     static let width: CGFloat = 280
     private static let swatchSize = CGSize(width: 44, height: 28)
+    private static let chooseHeight: CGFloat = 35
 
     var body: some View {
         // As tall as its content, and scrolls only in a window too short for it.
@@ -125,8 +126,13 @@ struct InspectorPanel: View {
 
     private var divider: some View { Rectangle().fill(palette.divider).frame(height: 1) }
 
+    /// Plain ones go by the app's appearance, as on the stage, and not by the panel's.
+    private var backdrop: some View {
+        PaintingView(painting: deck.painting).environment(\.colorScheme, palette.card.isDark ? .dark : .light)
+    }
+
     private var sample: some View {
-        PaintingView(painting: deck.painting)
+        backdrop
             .frame(height: 112)
             .overlay {
                 VStack(alignment: .leading) {
@@ -165,26 +171,28 @@ struct InspectorPanel: View {
             }
             row("Backdrop") {
                 HStack(spacing: Spacing.xs) {
-                    if deck.painting.artwork != nil {
+                    if deck.painting != nil {
                         Button { store.setPainting(nil, forDeck: deck.id) } label: {
                             Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.muted)
                         }
                         .buttonStyle(QuietCircleButtonStyle(diameter: 24))
-                        .help("Go back to the deck's original painting")
+                        .help("Go back to a plain backdrop")
                         .accessibilityLabel("Reset backdrop")
                     }
                     Button(action: choosePainting) {
                         HStack(spacing: 0) {
                             Text("Choose").textStyle(.labelSmall).foregroundStyle(palette.text)
                             Spacer(minLength: 0)
-                            PaintingView(painting: deck.painting)
+                            backdrop
                                 .frame(width: Self.swatchSize.width, height: Self.swatchSize.height)
                                 .clipShape(.capsule)
                                 .overlay(Capsule().strokeBorder(Color.ink.opacity(0.15)))
                         }
                         .padding(.leading, Spacing.md)
+                        // The same gap as above and below it.
+                        .padding(.trailing, (Self.chooseHeight - Self.swatchSize.height) / 2)
                         // Starts level with the hex fields below.
-                        .frame(width: HexField.width + Spacing.xs + Self.swatchSize.width)
+                        .frame(width: HexField.width + Spacing.xs + Self.swatchSize.width, height: Self.chooseHeight)
                         .lightsUp(in: .capsule, palette.hoverLight)
                         .background(palette.fontButton(isActive: false), in: .capsule)
                     }

@@ -43,32 +43,35 @@ struct SessionSummary: View {
             .sorted { $0.progress > $1.progress }
     }
 
-    private var unlocked: Set<Painting> { Set(decks.filter { $0.progress > 0 }.map(\.painting)) }
+    /// The paintings the learner picked that have started to show, best known first.
+    private var unlocked: [Artwork] {
+        var seen: Set<Artwork> = []
+        return decks.filter { $0.progress > 0 }.compactMap(\.painting).filter { seen.insert($0).inserted }
+    }
 
     private var gallery: some View {
         Grid(horizontalSpacing: Spacing.sm, verticalSpacing: Spacing.sm) {
-            let slots = slots
-            GridRow { frame(slots[0]); frame(slots[1]) }
-            GridRow { frame(slots[2]); frame(slots[3]) }
+            let unlocked = unlocked
+            ForEach(0..<2) { row in
+                GridRow {
+                    ForEach(0..<2) { column in
+                        let index = row * 2 + column
+                        frame(unlocked.indices.contains(index) ? unlocked[index] : nil)
+                    }
+                }
+            }
         }
     }
 
-    /// The bundled paintings in their usual places. Artworks the learner picked fill those still locked.
-    private var slots: [Painting] {
-        var artworks = unlocked.filter { $0.artwork != nil }.sorted { ($0.artwork?.id ?? 0) < ($1.artwork?.id ?? 0) }[...]
-        return BundledPainting.allCases.map { painting in
-            unlocked.contains(.bundled(painting)) ? .bundled(painting) : artworks.popFirst() ?? .bundled(painting)
+    /// Stays blank until there's a painting for it.
+    private func frame(_ painting: Artwork?) -> some View {
+        ZStack {
+            Self.inset
+            if let painting { PaintingView(painting: painting) }
         }
-    }
-
-    /// Paintings that haven't started to show yet stay blank.
-    private func frame(_ painting: Painting) -> some View {
-        PaintingView(painting: painting)
-            .opacity(unlocked.contains(painting) ? 1 : 0)
-            .background(Self.inset)
-            .aspectRatio(4 / 3, contentMode: .fit)
-            .clipShape(.rect(cornerRadius: Radius.field))
-            .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(Self.edge))
+        .aspectRatio(4 / 3, contentMode: .fit)
+        .clipShape(.rect(cornerRadius: Radius.field))
+        .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(Self.edge))
     }
 
     private var facts: some View {

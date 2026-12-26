@@ -30,11 +30,11 @@ struct HomeView: View {
     /// The first few due cards. The carousel shows at most four.
     private var carouselCards: [Card] { Array(store.dueCards.prefix(4)) }
 
-    private var backdrop: Painting {
+    private var backdrop: Artwork? {
         let cards = carouselCards
-        guard !cards.isEmpty else { return store.decks.first?.painting ?? .bundled(.alpineDawn) }
+        guard !cards.isEmpty else { return store.decks.first?.painting }
         let index = ReviewCarousel.wrapped(Int(carouselPosition.rounded()), count: cards.count)
-        return store.deck(containing: cards[index].id)?.painting ?? .bundled(.alpineDawn)
+        return store.deck(containing: cards[index].id)?.painting
     }
 
     var body: some View {
@@ -242,7 +242,7 @@ struct CreateMenu: View {
 
 /// The current card's painting, blurred behind frosted glass.
 private struct FrostedBackdrop: View {
-    let painting: Painting
+    let painting: Artwork?
 
     var body: some View {
         ZStack {

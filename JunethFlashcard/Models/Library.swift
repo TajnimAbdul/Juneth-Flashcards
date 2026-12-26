@@ -174,7 +174,8 @@ nonisolated extension Card {
 nonisolated struct Deck: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var title: String
-    var painting: Painting
+    /// What its cards reveal as they're learned. `nil` is a plain backdrop, light or dark like the app.
+    var painting: Artwork?
     var style = CardStyle()
     var folderID: UUID?
     var cards: [Card]
@@ -188,11 +189,21 @@ nonisolated struct Deck: Codable, Identifiable, Hashable, Sendable {
 nonisolated extension Deck {
     private struct StyledCard: Decodable { var style: CardStyle? }
 
+    /// Paintings used to come with the app too, and were saved as a name. Those decks are plain now.
+    private struct SavedPainting: Decodable {
+        let artwork: Artwork?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            artwork = (try? container.decode(String.self)) == nil ? try container.decode(Artwork.self) : nil
+        }
+    }
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         title = try container.decode(String.self, forKey: .title)
-        painting = try container.decode(Painting.self, forKey: .painting)
+        painting = try container.decodeIfPresent(SavedPainting.self, forKey: .painting)?.artwork
         folderID = try container.decodeIfPresent(UUID.self, forKey: .folderID)
         cards = try container.decode([Card].self, forKey: .cards)
         if let saved = try container.decodeIfPresent(CardStyle.self, forKey: .style) {

@@ -264,10 +264,10 @@ final class LibraryStore {
         save()
     }
 
-    /// Pass `nil` to go back to a painting that comes with the app.
-    func setPainting(_ painting: Painting?, forDeck id: Deck.ID) {
+    /// Pass `nil` to go back to the plain backdrop.
+    func setPainting(_ painting: Artwork?, forDeck id: Deck.ID) {
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
-        library.decks[index].painting = painting ?? .standard(forDeckAt: index)
+        library.decks[index].painting = painting
         save()
     }
 
@@ -275,7 +275,6 @@ final class LibraryStore {
     func createDeck(_ title: String? = nil, in folder: Folder.ID? = nil) -> Deck {
         let deck = Deck(
             title: title ?? Self.unusedTitle("untitled deck", among: decks.map(\.title)),
-            painting: .standard(forDeckAt: decks.count),
             folderID: folder,
             cards: []
         )

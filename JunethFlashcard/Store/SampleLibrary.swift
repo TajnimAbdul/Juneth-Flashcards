@@ -6,7 +6,7 @@ nonisolated enum SampleLibrary {
         let semester = Folder(title: "Computer Science 1st Semester")
         return Library(
             decks: [
-                Deck(title: "Data Structures", painting: .bundled(.alpineDawn), cards: [
+                Deck(title: "Data Structures", cards: [
                     Card(
                         name: "Hash Table Lookup",
                         question: "What is the average-case time complexity of searching for a key in a well-distributed hash table?",
@@ -19,7 +19,7 @@ nonisolated enum SampleLibrary {
                         dueOn: today
                     )
                 ]),
-                Deck(title: "Algorithms", painting: .bundled(.botanicalCourtyard), cards: [
+                Deck(title: "Algorithms", cards: [
                     Card(
                         name: "Binary Search Midpoint",
                         question: "Why does computing mid = left + (right - left) / 2 prevent integer overflow?",
@@ -31,7 +31,7 @@ nonisolated enum SampleLibrary {
                         dueOn: today
                     )
                 ]),
-                Deck(title: "Networking", painting: .bundled(.coastalCliffs), cards: [
+                Deck(title: "Networking", cards: [
                     Card(
                         name: "TCP 3-Way Handshake",
                         question: "Which three control packets establish a reliable TCP connection between client and server?",
@@ -44,7 +44,7 @@ nonisolated enum SampleLibrary {
                         dueOn: today
                     )
                 ]),
-                Deck(title: "Databases", painting: .bundled(.autumnArchway), cards: [
+                Deck(title: "Databases", cards: [
                     Card(
                         name: "B-Tree vs Hash Index",
                         question: "When should a database table use a B-Tree index instead of a Hash index?",
@@ -57,7 +57,7 @@ nonisolated enum SampleLibrary {
                         dueOn: today
                     )
                 ]),
-                Deck(title: "Logic", painting: .bundled(.alpineDawn), folderID: semester.id, cards: [
+                Deck(title: "Logic", folderID: semester.id, cards: [
                     Card(
                         name: "Logic",
                         question: "When is the implication P → Q false?",

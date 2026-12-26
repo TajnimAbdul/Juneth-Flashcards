@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 @testable import JunethFlashcard
@@ -144,12 +145,77 @@ struct GalleryTests {
 
     // MARK: Saving
 
-    /// Libraries saved before artworks could be picked hold only a painting's name.
-    @Test func bundledPaintingsAreStillStoredByName() throws {
-        let names = Data(#"["AlpineDawn","CoastalCliffs"]"#.utf8)
-        let paintings = try JSONDecoder().decode([Painting].self, from: names)
-        #expect(paintings == [.bundled(.alpineDawn), .bundled(.coastalCliffs)])
-        #expect(try JSONEncoder().encode(paintings) == names)
+    /// Four paintings used to come with the app, saved as a name. Decks that had one are plain now, and lose nothing else.
+    @Test(arguments: ["AlpineDawn", "BotanicalCourtyard", "CoastalCliffs", "AutumnArchway"])
+    func decksSavedWithABundledPaintingBecomePlain(name: String) throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "library.json")
+
+        // Everything a library can hold, with one deck that has a museum painting and two in the bin.
+        let source = LibraryStore(fileURL: nil)
+        source.setStyle(CardStyle(card: RGB(0xDEE8FC), typeface: .mono), forDeck: source.decks[0].id)
+        source.recordReview(of: source.decks[0].cards[0].id, rating: .good, comesBack: false)
+        source.setPainting(artwork, forDeck: source.decks[1].id)
+        source.delete(source.decks[3].id)
+        source.deleteCard(source.decks[2].cards[0].id)
+        var expected = source.library
+        expected.tidyOrder()
+
+        let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(expected))
+        try JSONSerialization.data(withJSONObject: namingPaintings(in: saved, name)).write(to: url)
+
+        let store = LibraryStore(fileURL: url)
+        #expect(store.library == expected)
+        #expect(store.decks.map(\.painting) == expected.decks.map(\.painting))
+        #expect(store.decks[1].painting == artwork && store.decks[0].painting == nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.contains("unreadable") } == [])
+
+        store.finishReview()
+        #expect(try !String(contentsOf: url, encoding: .utf8).contains(name))
+        #expect(LibraryStore(fileURL: url).library == store.library)
+    }
+
+    /// Gives every deck without a painting the name of a bundled one, as they used to be saved.
+    private func namingPaintings(in json: Any, _ name: String) -> Any {
+        if let list = json as? [Any] { return list.map { namingPaintings(in: $0, name) } }
+        guard var object = json as? [String: Any] else { return json }
+        object = object.mapValues { namingPaintings(in: $0, name) }
+        if object["cards"] != nil, object["painting"] == nil { object["painting"] = name }
+        return object
+    }
+
+    @Test func aPaintingThatCannotBeReadIsNotTakenForAPlainBackdrop() {
+        let json = #"{"id": "\#(UUID())", "title": "T", "painting": {"id": 1}, "style": {}, "cards": []}"#
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(Deck.self, from: Data(json.utf8)) }
+    }
+
+    @Test func decksStartWithAPlainBackdrop() {
+        let store = LibraryStore(fileURL: nil)
+        #expect(store.decks.allSatisfy { $0.painting == nil })
+        #expect(store.createDeck().painting == nil)
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func thePlainBackdropIsTheColorOfAnUnstyledCard(scheme: ColorScheme) throws {
+        let card = CardPalette.defaults(scheme).card
+        let view = PaintingView(painting: nil).frame(width: 4, height: 4).environment(\.colorScheme, scheme)
+        let image = try #require(ImageRenderer(content: view).cgImage)
+        var pixel = [UInt8](repeating: 128, count: 4)
+        let context = try #require(CGContext(
+            data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let shown = String(format: "#%02X%02X%02X", pixel[0], pixel[1], pixel[2])
+        #expect(shown == card.hex && pixel[3] == 255)
+
+        // The canvas it spreads over matches, unless the learner chose another.
+        let own = RGB(0xC9D8C0)
+        #expect(CardPalette(CardStyle(), scheme, isPlain: true).canvas == card)
+        #expect(CardPalette(CardStyle(canvas: own), scheme, isPlain: true).canvas == own)
+        #expect(CardPalette(CardStyle(), scheme).canvas == CardPalette.defaults(scheme).canvas)
     }
 
     @Test func pickedPaintingSurvivesARelaunchAndCanBeReset() throws {
@@ -158,10 +224,10 @@ struct GalleryTests {
         let url = folder.appending(path: "library.json")
         let store = LibraryStore(fileURL: url)
         let before = store.decks.map(\.painting)
-        store.setPainting(.artwork(artwork), forDeck: store.decks[1].id)
+        store.setPainting(artwork, forDeck: store.decks[1].id)
 
         let relaunched = LibraryStore(fileURL: url)
-        #expect(relaunched.decks[1].painting == .artwork(artwork))
+        #expect(relaunched.decks[1].painting == artwork)
         #expect(relaunched.decks[0].painting == before[0])
         for deck in relaunched.decks { relaunched.setPainting(nil, forDeck: deck.id) }
         #expect(relaunched.decks.map(\.painting) == before)

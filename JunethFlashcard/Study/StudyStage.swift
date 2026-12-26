@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// Cards can move anywhere. Outside the opening they pass under the frost.
 struct StudyStage<Cards: View, Silhouettes: View>: View, Animatable {
-    let painting: Painting
+    let painting: Artwork?
     let blank: Color
     let frost: Color
     /// The opening in the frosted glass.
@@ -78,7 +78,7 @@ struct StudyStage<Cards: View, Silhouettes: View>: View, Animatable {
             if mask != nil || progress >= 0.999 {
                 PaintingView(painting: painting)
                     .blur(radius: isFrosted ? frostRadius : 0, opaque: true)
-                    .overlay { if painting.artwork != nil { Color.paintingScrim } }
+                    .overlay { if painting != nil { Color.paintingScrim } }
                     .mask {
                         if let mask {
                             Image(decorative: mask, scale: 1)
