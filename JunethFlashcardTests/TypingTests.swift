@@ -62,6 +62,8 @@ struct TypingTests {
         window.orderBack(nil)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         try await settle()
+        // As the app starts, it can take longer for there to be anything to type in.
+        for _ in 0..<100 where !(window.firstResponder is BlockTextView) { try await settle() }
     }
 
     private func settle() async throws { try await Task.sleep(for: .milliseconds(120)) }

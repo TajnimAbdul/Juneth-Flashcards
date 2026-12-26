@@ -251,8 +251,7 @@ struct StudyView: View {
                     // A card arriving in the edited one's place starts out plain.
                     editor: editor?.cardID == card.id ? editor : nil,
                     preview: preview,
-                    showQuestion: { setFlipped(false) },
-                    showAnswer: { setFlipped(true) }
+                    showQuestion: { setFlipped(false) }
                 )
                 .background {
                     if let editor {
@@ -603,6 +602,11 @@ struct StudyView: View {
     /// Takes the dock's place while an old version is on the card.
     private func previewControls(_ preview: VersionPreview, _ typeface: Typeface, _ palette: StudyPalette) -> some View {
         HStack(spacing: 2) {
+            // The inspector can cover the card's own way back.
+            Button { setFlipped(!session.isFlipped) } label: {
+                Text(session.isFlipped ? "Show question" : "Show answer").textStyle(.label.face(typeface))
+            }
+            DockDivider()
             Button { restore(preview.version) } label: { Text("Restore").textStyle(.labelLarge.face(typeface)) }
                 .disabled(isCurrent(preview.version))
                 .help(isCurrent(preview.version) ? "This is what the card says now" : "Write this version on the card again")
@@ -618,6 +622,7 @@ struct StudyView: View {
         .buttonStyle(DockButtonStyle(padding: Spacing.lg, hoverLight: palette.hoverLight))
         .padding(6)
         .glassEffect(.regular.tint(palette.control), in: .capsule)
+        .animation(Motion.settle(0.32), value: session.isFlipped)
         .background { flipShortcut }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { previewDock = $0 }
     }

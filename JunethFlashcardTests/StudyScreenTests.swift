@@ -156,6 +156,10 @@ extension StudyScreenTests {
             try await screen.press(" ")
             #expect(await screen.becomes { screen.session.isFlipped && isPreviewing() })
             try await screen.press(" ")
+            try await screen.click("Show answer")
+            #expect(await screen.becomes { screen.session.isFlipped && isPreviewing() })
+            try await screen.click("Show question")
+            #expect(await screen.becomes { !screen.session.isFlipped && isPreviewing() })
             // Nothing else can be done with the card.
             try await screen.press("e", code: 14, .command)
             for key in ["j", ";"] { try await screen.press(key) }
@@ -185,6 +189,19 @@ extension StudyScreenTests {
             try await screen.press("\u{1B}", code: 53)
             #expect(await screen.becomes { !isPreviewing() && !screen.session.isFlipped && !screen.hasLeft })
             #expect(title == "Second")
+        }
+
+        @Test func whatIsBeingWrittenIsInTheListWhenItOpens() async throws {
+            defer { screen.window.close() }
+            try await screen.click("Show inspector")
+            try await screen.press("e", code: 14, .command)
+            #expect(await screen.becomes { store.cardBeingWritten == ids[0] })
+            try await screen.settle(300)
+            try await screen.press("!")
+            try await screen.click("History")
+            #expect(await screen.becomes { store.cardBeingWritten == nil && screen.find("Back to Style") != nil })
+            #expect(title == "Second!" && store.versions(of: ids[0]).count == 4)
+            #expect(await screen.becomes { screen.find("You · Question") != nil })
         }
 
         @Test func leavingEndsThePreview() async throws {

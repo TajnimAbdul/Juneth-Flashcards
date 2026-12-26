@@ -127,7 +127,7 @@ This works as Google Docs does: the history is a log of changes, and any version
 - The version shows on the big card, in the deck's style. It opens on the side that changed, or stays on the current side if both did. The card can still be turned over.
 - **Marks show what that version changed from the one before it.** Added text is underlined with a light wash, and removed text is struck through and faded. The oldest version has no marks.
 - A block that only changed its kind or decoration gets the wash without the underline. A moved block isn't marked.
-- **Restore** and **Cancel** take the place of the dock below the card. Restore is disabled for the current version. It puts back exactly that version, without the text shown struck through.
+- **Restore** and **Cancel** take the place of the dock below the card, with Show answer beside them, as the panel can cover the card's corner in a small window. Restore is disabled for the current version. It puts back exactly that version, without the text shown struck through.
 - Clicking another row switches to it.
 - **While previewing,** the card can't be rated, written on, dragged or deleted.
 - **It ends without changing anything** on Cancel, Escape, the back arrow, closing the panel, choosing another card, entering focus mode or leaving the study screen.
@@ -163,10 +163,10 @@ In this order, with a commit after each:
 
 ### Done when
 
-- [ ] Tests cover every connector tool, and each refusal listed above.
-- [ ] Tests cover replaying the log, 10-minute grouping, the 50-version limit, restoring, Recently deleted, damaged history and old cards.
-- [ ] Tests cover when the New tag shows, including after undoing a first rating.
-- [ ] The full test suite passes.
-- [ ] The list, preview and tag have been looked at in the running app, with a temporary library, in light and dark decks.
-- [ ] The real library hasn't been touched by any test.
-- [ ] Everything is committed to `MCP+history`. Nothing is pushed or merged.
+- [x] Tests cover every connector tool, and each refusal listed above.
+- [x] Tests cover replaying the log, 10-minute grouping, the 50-version limit, restoring, Recently deleted, damaged history and old cards.
+- [x] Tests cover when the New tag shows, including after undoing a first rating.
+- [x] The full test suite passes.
+- [x] The list, preview and tag have been looked at in the running app, with a temporary library, in light and dark decks.
+- [x] The real library hasn't been touched by any test.
+- [x] Everything is committed to `MCP+history`. Nothing is pushed or merged.

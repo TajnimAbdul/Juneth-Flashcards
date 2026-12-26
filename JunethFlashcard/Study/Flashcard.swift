@@ -12,7 +12,6 @@ struct Flashcard: View {
     /// An old version to show instead of what's on the card now.
     var preview: VersionPreview?
     var showQuestion: () -> Void = {}
-    var showAnswer: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var headerHeight: CGFloat = 0
@@ -20,9 +19,9 @@ struct Flashcard: View {
 
     var body: some View {
         FlipCard(isFlipped: isFlipped) {
-            side(.front, "Question", trailing: questionCorner, unwritten: "No question written yet")
+            side(.front, "Question", trailing: newTag, unwritten: "No question written yet")
         } back: {
-            side(.back, "Answer", trailing: turnButton("Back to question", action: showQuestion), unwritten: "No answer written yet")
+            side(.back, "Answer", trailing: backToQuestion, unwritten: "No answer written yet")
         }
     }
 
@@ -111,19 +110,14 @@ struct Flashcard: View {
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// While an old version is shown, the buttons that would turn the card over are gone from below it.
     @ViewBuilder
-    private var questionCorner: some View {
-        if preview != nil {
-            turnButton("Show answer", action: showAnswer)
-        } else if card.isNew {
-            NewTag(palette: palette, face: face)
-        }
+    private var newTag: some View {
+        if card.isNew, preview == nil { NewTag(palette: palette, face: face) }
     }
 
-    private func turnButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title)
+    private var backToQuestion: some View {
+        Button(action: showQuestion) {
+            Text("Back to question")
                 .textStyle(.label.face(face))
                 .foregroundStyle(palette.muted)
                 .padding(.horizontal, 10)

@@ -42,7 +42,11 @@ struct CardPalette {
     /// Behind inline code. Solid, as it's drawn outside SwiftUI.
     var pill: RGB { card.mixed(with: font, 0.09) }
     /// Behind words that were added or changed, when an old version of a card is shown.
-    var wash: RGB { card.mixed(with: RGB(0x2F80ED), isLightOnDark ? 0.34 : 0.20) }
+    var wash: RGB {
+        // Blue turns grey over a warm colour.
+        let isWarm = card.red - card.blue > 0.08
+        return card.mixed(with: isWarm ? RGB(0x2FA35A) : RGB(0x2F80ED), isLightOnDark ? 0.34 : isWarm ? 0.28 : 0.20)
+    }
     /// Words that were taken out.
     var faded: RGB { font.mixed(with: card, 0.5) }
     /// A darker shade of the card itself. A card too dark for one gets a lighter shade.
