@@ -40,6 +40,7 @@ struct TextStyle: Hashable {
     var weight: Weight
     var lineHeight: CGFloat
     var tracking: CGFloat = 0
+    var isItalic = false
 
     static let display = TextStyle(face: .serif, size: 36, weight: .semibold, lineHeight: 44, tracking: -0.5)
     static let headline = TextStyle(face: .serif, size: 28, weight: .semibold, lineHeight: 38, tracking: -0.3)
@@ -90,7 +91,7 @@ enum FontLibrary {
     static func font(for style: TextStyle) -> NSFont {
         if let cached = cache[style] { return cached }
         let font = style.face.families.lazy.compactMap { family in
-            NSFontManager.shared.font(withFamily: family, traits: [], weight: style.weight.rawValue, size: style.size)
+            NSFontManager.shared.font(withFamily: family, traits: style.isItalic ? .italicFontMask : [], weight: style.weight.rawValue, size: style.size)
         }.first ?? systemFont(for: style)
         cache[style] = font
         return font
@@ -103,9 +104,10 @@ enum FontLibrary {
         case .semibold: .semibold
         case .bold: .bold
         }
-        return style.face == .mono
-            ? .monospacedSystemFont(ofSize: style.size, weight: weight)
+        let font = style.face == .mono
+            ? NSFont.monospacedSystemFont(ofSize: style.size, weight: weight)
             : .systemFont(ofSize: style.size, weight: weight)
+        return style.isItalic ? NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) : font
     }
 }
 

@@ -306,4 +306,4 @@ They're drawn by [SwiftMath](https://github.com/mgriebling/SwiftMath), which is 
 1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles and the `/` menu.
 2. **Tuning:** done. The values are fixed in `PageStyle`, and the panel of sliders is gone.
 3. **Equations:** done, as blocks and inside a line.
-4. **Finish:** selecting several blocks is done. Still to come are VoiceOver, true italics for the bundled fonts, and every typeface.
+4. **Finish:** selecting several blocks is done. So are true italics for the bundled fonts. Still to come are VoiceOver, and every typeface.

@@ -57,20 +57,9 @@ struct TextLook: Hashable {
             attributes[.foregroundColor] = faded.nsColor
             attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
         }
-        var font = words.nsFont
-        if styles.contains(.italic) {
-            font = Self.italic(font)
-        }
-        attributes[.font] = font
+        words.isItalic = styles.contains(.italic)
+        attributes[.font] = words.nsFont
         return attributes
-    }
-
-    /// The bundled fonts have no italics, so theirs are slanted.
-    private static func italic(_ font: NSFont) -> NSFont {
-        let italic = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
-        if italic.fontDescriptor.symbolicTraits.contains(.italic) { return italic }
-        var slant = CGAffineTransform(a: 1, b: 0, c: 0.2, d: 1, tx: 0, ty: 0)
-        return CTFontCreateCopyWithAttributes(font, font.pointSize, &slant, nil)
     }
 
     func string(_ text: RichText) -> NSAttributedString {
