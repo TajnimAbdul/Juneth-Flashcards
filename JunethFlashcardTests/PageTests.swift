@@ -474,12 +474,12 @@ struct PageTests {
     @Test func headingsKeepToTheirOwnSpace() {
         let tuning = PageTuning()
         let places = PageMetrics([Block(.title), Block(.body), Block(.body), Block(.heading), Block(.bullet), Block(.bullet)], tuning).places
-        #expect(places.map(\.above) == [0, 10, 10, 20, 8, 4])
+        #expect(places.map(\.above) == [0, 23, 16, 32, 14, 8])
     }
 
     @Test func separatorsKeepToTheirOwnSpace() {
         let places = PageMetrics([Block(.title), .separator(.light), Block(.title), Block(.body)], PageTuning()).places
-        #expect(places.map(\.above) == [0, 16, 16, 10])
+        #expect(places.map(\.above) == [0, 24, 24, 23])
     }
 
     @Test func savedTuningOutlivesANewValue() throws {
@@ -498,7 +498,7 @@ struct PageTests {
             .init(id: .init(decoration: .block, first: blocks[0].id), blocks: 0..<2),
             .init(id: .init(decoration: .focus, first: blocks[3].id), blocks: 3..<4)
         ])
-        #expect(metrics.places.map(\.above) == [10, 10, 20, 10])
+        #expect(metrics.places.map(\.above) == [12, 16, 28, 16])
         #expect(metrics.places.map(\.leading) == [14, 14, 0, 16])
     }
 }

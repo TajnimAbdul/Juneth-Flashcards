@@ -210,8 +210,19 @@ struct TypingTests {
     /// Only the menu's height springs. Commands that slid to their new places would cross over the ones just added.
     @Test func menuNamesChangeAtOnce() async throws {
         defer { window.close() }
-        type("One\n/")
+        // The line below lifts this one, so the menu has room to open under it. Above, its rows move with its top.
+        type("One\n\nThree")
+        try await settle()
+        press(.up)
+        var line = CGRect.zero
+        while line == .zero || line != editor.frames[editor.page.focus] {
+            line = editor.frames[editor.page.focus] ?? .zero
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        type("/")
+        try #require(outline == ["title One", "body /", "body Three"])
         try await settleMenu()
+        #expect(editor.menuFrame.minY > line.minY)
         type("sep")
         try await settleMenu()
         let few = editor.menuFrame.height, filtered = try drawnRows()

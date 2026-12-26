@@ -22,19 +22,19 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 
 | Block | Craft size | Card size | Line height | Weight | Craft space above / below | Card space above / below |
 |---|---|---|---|---|---|---|
-| Title | 23 | 26 | 34 | Bold | 42 / 16 | 30 / 10 |
-| Subtitle | 20 | 21 | 29 | Bold | 34 / 16 | 24 / 10 |
-| Heading | 19 | 18 | 26 | Semibold | 27 / 12 | 20 / 8 |
-| Strong | 17 | 16 | 24 | Semibold | 16 / 15 | 12 / 8 |
-| Body | 16 | 16 | 24 | Regular | 13 / 13 | 10 / 10 |
-| Bullet | 16 | 16 | 24 | Regular | 4 / 4 | 4 / 4 |
-| Code block | 14 | 14 | 22 | Regular, mono | – | 12 / 12 |
+| Title | 23 | 26 | 34 | Bold | 42 / 16 | 42 / 23 |
+| Subtitle | 20 | 21 | 29 | Bold | 34 / 16 | 38 / 16 |
+| Heading | 19 | 18 | 26 | Semibold | 27 / 12 | 32 / 14 |
+| Strong | 17 | 16 | 24 | Semibold | 16 / 15 | 22 / 12 |
+| Body | 16 | 16 | 24 | Regular | 13 / 13 | 16 / 16 |
+| Bullet | 16 | 16 | 24 | Regular | 4 / 4 | 8 / 8 |
+| Code block | 14 | 14 | 22 | Regular, mono | 13 / 13 | 18 / 18 |
 | Equation block | – | 18 | – | Maths font | – | 16 / 16 |
 
 - Body is the smallest text you write in, apart from code.
 - The first block on a side has no space above it.
 - Where a heading meets another block, the heading's own space is used.
-- The text column on a card is 598 wide. Craft's was about 760, which is why the larger gaps shrink.
+- The text column on a card is 598 wide. Craft's was about 760. The gaps are still larger than Craft's, as a card holds much less than a page and has no need to be compact. Bullets stay closest together, and a heading is always nearer to what's under it than to what's above.
 
 **Bullets:** a 6-point dot, with the text 27 in from the edge. Tab adds a level, up to three. The second level has a hollow dot.
 
@@ -51,7 +51,7 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 | Regular | A line 1 thick |
 | Heavy | A line 2 thick |
 
-They have 16 of space on both sides, and that wins over a heading's own space. As in Craft, they're in the text colour.
+They have 24 of space on both sides (Craft has 21), and that wins over a heading's own space. As in Craft, they're in the text colour.
 
 A separator has no text for the cursor to go in, so it's selected whole, with the same darker background as the block with the cursor. That happens when it's added, when it's clicked, and when the arrows come to it. Typing on one starts a new Body line below it.
 
@@ -68,7 +68,7 @@ An image has one of three sizes. Craft has two switches for this, Auto or Large 
 | Large | The whole image at the card's full width, as tall as it needs |
 
 - The corners are round (12), with a thin border so a white image has an edge on a white card. Craft's are nearly square.
-- There's 14 of space above and below, or a heading's own space when one comes after.
+- There's 18 of space above and below, or a heading's own space when one comes after.
 - **Selecting:** a click selects the whole block, with an outline around it, as when the arrows come to it. An image then has a glass bar on it with the three sizes, which stays in sight as the card scrolls. A small image has it underneath. A right-click has them too, with Copy and Delete.
 - **Keys:** as on a separator, but Backspace at the start of the line below, or Delete at the end of the one above, only selects it at first.
 - **Studying:** a click on an image enlarges it over the screen. Another click, Escape or Space puts it back. A click on a video plays it in place, and turning the card over stops it.
@@ -80,7 +80,7 @@ An image has one of three sizes. Craft has two switches for this, Auto or Large 
 These are decorations: they go on top of a Title, Subtitle, Heading, Strong, Body or Bullet, without changing its text style.
 
 - **Focus:** a rounded bar 4 wide, with 12 between it and the text. The bar runs 3 past the text at the top and bottom.
-- **Block:** a faint fill with 14 of padding at the sides and 10 at the top and bottom.
+- **Block:** a faint fill with 14 of padding at the sides and 12 at the top and bottom.
 - Neighbouring lines with the same decoration join into one bar or one box.
 
 ## Inside a line
@@ -169,7 +169,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 
 A line made by a click goes away again if the cursor leaves it with nothing on it, or editing ends. Pressing Return on it keeps it, and so does writing on it. Blank lines made with Return stay.
 
-If there's already a blank line there, the cursor goes in that instead of adding another. The clickable area beside a gap reaches 6 points over the lines on either side, as gaps can be as small as 4.
+If there's already a blank line there, the cursor goes in that instead of adding another. The clickable area beside a gap reaches 6 points over the lines on either side, as gaps can be as small as 8.
 
 ## The title
 

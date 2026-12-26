@@ -9,13 +9,13 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
         var below: Double
     }
 
-    var title = Text(size: 26, lineHeight: 34, above: 30, below: 10)
-    var subtitle = Text(size: 21, lineHeight: 29, above: 24, below: 10)
-    var heading = Text(size: 18, lineHeight: 26, above: 20, below: 8)
-    var strong = Text(size: 16, lineHeight: 24, above: 12, below: 8)
-    var body = Text(size: 16, lineHeight: 24, above: 10, below: 10)
-    var bullet = Text(size: 16, lineHeight: 24, above: 4, below: 4)
-    var code = Text(size: 14, lineHeight: 22, above: 12, below: 12)
+    var title = Text(size: 26, lineHeight: 34, above: 42, below: 23)
+    var subtitle = Text(size: 21, lineHeight: 29, above: 38, below: 16)
+    var heading = Text(size: 18, lineHeight: 26, above: 32, below: 14)
+    var strong = Text(size: 16, lineHeight: 24, above: 22, below: 12)
+    var body = Text(size: 16, lineHeight: 24, above: 16, below: 16)
+    var bullet = Text(size: 16, lineHeight: 24, above: 8, below: 8)
+    var code = Text(size: 14, lineHeight: 22, above: 18, below: 18)
 
     var bulletIndent = 27.0
     var bulletDot = 6.0
@@ -24,12 +24,12 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
     /// How far the bar runs past the text.
     var focusReach = 3.0
     var blockSides = 14.0
-    var blockEnds = 10.0
+    var blockEnds = 12.0
     var codePadding = 16.0
     /// Above and below a separator.
-    var separatorSpace = 16.0
+    var separatorSpace = 24.0
     /// Above and below an image or a video.
-    var mediaSpace = 14.0
+    var mediaSpace = 18.0
     /// How much darker than the card the block with the caret in it is.
     var caretShade = 0.06
 
@@ -89,7 +89,8 @@ nonisolated extension PageTuning {
 final class Tuning {
     static let shared = Tuning()
 
-    private static let key = "pageTuning"
+    /// A new name, as every value was saved under the old one, `pageTuning`, and would hide the roomier defaults.
+    private static let key = "roomyPageTuning"
 
     var values: PageTuning {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(values), forKey: Self.key) }
