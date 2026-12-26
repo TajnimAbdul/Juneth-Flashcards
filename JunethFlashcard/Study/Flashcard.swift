@@ -114,7 +114,11 @@ struct Flashcard: View {
     /// While an old version is shown, the buttons that would turn the card over are gone from below it.
     @ViewBuilder
     private var questionCorner: some View {
-        if preview != nil { turnButton("Show answer", action: showAnswer) }
+        if preview != nil {
+            turnButton("Show answer", action: showAnswer)
+        } else if card.isNew {
+            NewTag(palette: palette, face: face)
+        }
     }
 
     private func turnButton(_ title: String, action: @escaping () -> Void) -> some View {

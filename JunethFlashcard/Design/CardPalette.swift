@@ -58,6 +58,9 @@ struct CardPalette {
 
     /// `Color.hoverLight` for buttons in the card's colours, which may be the opposite of the app's appearance.
     var hoverLight: Color { font.color(isLightOnDark ? 0.16 : 0.08) }
+    /// The New tag has the card's own colours the other way round, a little softer, so it can be read whenever the card can.
+    var tag: Color { font.mixed(with: card, 0.12).color() }
+    var tagInk: Color { background }
     var isLightOnDark: Bool { font.luminance > card.luminance }
     var badgeInk: Color { isCustom ? ink : muted }
     var badgeBorder: Color { isCustom ? border : .clear }

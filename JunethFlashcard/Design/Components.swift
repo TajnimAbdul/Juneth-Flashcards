@@ -19,6 +19,24 @@ struct DeckBadge: View {
     }
 }
 
+/// Says that a card has never been rated.
+struct NewTag: View {
+    let palette: CardPalette
+    var face: Typeface?
+
+    var body: some View {
+        Text("New")
+            .textStyle(.labelSmall.face(face))
+            .foregroundStyle(palette.tagInk)
+            .fixedSize()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 3)
+            .background(palette.tag, in: .capsule)
+            // The card under it takes the clicks.
+            .allowsHitTesting(false)
+    }
+}
+
 /// A painting that fills its frame, cropped to fit.
 struct PaintingView: View {
     let painting: Painting

@@ -236,6 +236,57 @@ extension StudyScreenTests {
     }
 }
 
+extension StudyScreenTests {
+    /// Cards that have never been rated say so, in the queue and on the stage.
+    @MainActor
+    @Suite(.serialized, .timeLimit(.minutes(1)))
+    struct Tag {
+        private let store = LibraryStore(fileURL: nil)
+
+        /// How many tags can be seen. The answer side has none.
+        private func tags(_ screen: StudyScreen) -> Int { screen.count("New") }
+
+        @Test func theTagGoesWithTheFirstRatingAndComesBackWithUndo() async throws {
+            let deck = store.createDeck("Studied").id
+            let ids = store.addCards(["First", "Second"].map { CardText(front: [Block(.title, $0)], back: [Block(.title, "Answer")]) }, toDeck: deck)
+            let screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            // One for each row, and one on the card.
+            #expect(await screen.becomes { tags(screen) == 3 })
+            try await screen.press(" ")
+            #expect(await screen.becomes { tags(screen) == 2 })
+
+            // It comes back in the same session, without the tag.
+            try await screen.press("j")
+            #expect(store.card(ids[0])?.isNew == false && screen.session.queue == [ids[1], ids[0]])
+            #expect(await screen.becomes { tags(screen) == 2 })
+            screen.session.select(ids[0])
+            #expect(await screen.becomes { tags(screen) == 1 })
+
+            store.undoReview(of: ids[0])
+            #expect(await screen.becomes { tags(screen) == 3 })
+        }
+
+        @Test func theTagHidesBehindAnOldVersionButNotWhileWriting() async throws {
+            let deck = store.createDeck("Studied").id
+            _ = store.addCards([CardText(front: [Block(.title, "Only")], back: [Block(.title, "Answer")])], toDeck: deck)
+            let screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            #expect(await screen.becomes { tags(screen) == 2 })
+            try await screen.press("e", code: 14, .command)
+            #expect(await screen.becomes { store.cardBeingWritten != nil && tags(screen) == 2 })
+            try await screen.press("e", code: 14, .command)
+
+            try await screen.click("Show inspector")
+            try await screen.click("History")
+            try await screen.click("Claude · Both sides")
+            #expect(await screen.becomes { tags(screen) == 1 })
+            try await screen.press("\u{1B}", code: 53)
+            #expect(await screen.becomes { tags(screen) == 2 })
+        }
+    }
+}
+
 /// The study screen in a window that takes keys and clicks without coming to the front.
 @MainActor
 final class StudyScreen {
@@ -290,6 +341,20 @@ extension StudyScreen {
         /// On screen.
         let frame: CGRect
         let isEnabled: Bool
+    }
+
+    /// How many controls or texts there are with exactly this label. A row's label has its other texts in it too.
+    func count(_ label: String) -> Int {
+        func count(_ element: Any) -> Int {
+            guard let element = element as? NSObject else { return 0 }
+            let names = ["accessibilityLabel", "accessibilityValue"].compactMap { key in
+                element.responds(to: Selector(key)) ? element.value(forKey: key) as? String : nil
+            }
+            let isMatch = names.contains { $0.components(separatedBy: ", ").contains(label) }
+            let children = element.responds(to: Selector(("accessibilityChildren"))) ? element.value(forKey: "accessibilityChildren") as? [Any] : nil
+            return (isMatch ? 1 : 0) + (isMatch ? 0 : (children ?? []).map(count).reduce(0, +))
+        }
+        return window.contentView.map(count) ?? 0
     }
 
     func find(_ label: String) -> Control? {
