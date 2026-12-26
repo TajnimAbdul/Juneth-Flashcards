@@ -70,16 +70,15 @@ final class BlockHost: NSView {
     }
 
     /// An empty line is only a caret, which slides over to its new place.
-    private func glide(from shift: CGFloat) { text.layer?.glide(from: shift, duration: Tuning.shared.values.springDuration) }
+    private func glide(from shift: CGFloat) { text.layer?.glide(from: shift, duration: PageStyle.springDuration) }
 }
 
 private extension CALayer {
     /// Slides sideways to where the layer already is. A slide still under way carries on underneath, so quick
     /// ones run together.
     func glide(from shift: CGFloat, duration: Double) {
-        let tuning = Tuning.shared.values
-        guard duration > 0, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let spring = CASpringAnimation(perceptualDuration: duration * tuning.slowMotion, bounce: tuning.springBounce)
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let spring = CASpringAnimation(perceptualDuration: duration, bounce: 0)
         spring.keyPath = "position.x"
         spring.isAdditive = true
         spring.fromValue = shift
@@ -270,7 +269,7 @@ final class BlockTextView: NSTextView {
         guard isOnSameLine, old.minX != new.minX, !isArriving, isFirstResponder else { return }
         switch NSApp.currentEvent?.type {
         case .leftMouseDown, .leftMouseDragged, .leftMouseUp: return
-        default: caret.layer?.glide(from: old.minX - new.minX, duration: Tuning.shared.values.caretGlide)
+        default: caret.layer?.glide(from: old.minX - new.minX, duration: PageStyle.caretGlide)
         }
     }
 
@@ -432,8 +431,7 @@ final class BlockTextView: NSTextView {
 
     /// Scrolls along with the caret until everything around it has stopped moving.
     private func keepCaretInSight() {
-        let tuning = Tuning.shared.values
-        following = CACurrentMediaTime() + max(0.1, 2.5 * tuning.springDuration * tuning.slowMotion)
+        following = CACurrentMediaTime() + 2.5 * PageStyle.springDuration
         guard followLink == nil else { return }
         followLink = displayLink(target: self, selector: #selector(follow))
         followLink?.add(to: .main, forMode: .common)

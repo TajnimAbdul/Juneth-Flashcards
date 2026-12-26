@@ -144,7 +144,7 @@ struct TypingTests {
         type("One\n/")
         #expect(editor.menu != nil)
         try await settle()
-        #expect(editor.menu?.anchor.height == CGFloat(PageTuning().body.lineHeight))
+        #expect(editor.menu?.anchor.height == CGFloat(PageStyle.body.lineHeight))
         #expect(editor.menuFrame.width > 200)
         press(.enter)
         type("\n- a")
@@ -176,7 +176,7 @@ struct TypingTests {
         #expect((246...249).contains(widest))
     }
 
-    /// Waits for the menu to stop moving, however slow the tuning panel has made it.
+    /// Waits for the menu to stop moving.
     private func settleMenu() async throws {
         var last = CGRect.zero
         while last == .zero || last != editor.menuFrame {

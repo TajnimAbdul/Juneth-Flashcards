@@ -1,10 +1,10 @@
 # Card editor spec
 
-Built into the app's edit mode, apart from equations. The sizes, gaps and movement are still to be tuned there by eye.
+Built into the app's edit mode, apart from equations.
 
 **The idea:** each side of a card is a small page you write freely, line by line. Type `/` to choose what a line is. It should look and behave like Craft, scaled to fit a card.
 
-**Where the numbers come from:** Craft 3.7.4, measured on 23 December 2026 from a test page in its plain style, and from five screen recordings for the movement. Sizes are in points. The card values are my proposals, to be tuned by eye with the sliders in edit mode.
+**Where the numbers come from:** Craft 3.7.4, measured on 23 December 2026 from a test page in its plain style, and from five screen recordings for the movement. Sizes are in points. The card values were settled by eye with sliders in edit mode, which are gone now. They are in `PageStyle`.
 
 ## Please check these first
 
@@ -185,7 +185,7 @@ The first line of each side is its title: the question on the front, and the ans
 
 ## The block with the cursor
 
-It, or a selected separator, has a darker shade of the card behind it, which goes with the cursor to another block at once. On a card too dark for that, it's lighter. The "Caret shade" slider sets how much.
+It, or a selected separator, has a darker shade of the card behind it, which goes with the cursor to another block at once. On a card too dark for that, it's lighter.
 
 ## Dragging blocks
 
@@ -272,7 +272,7 @@ Drawing LaTeX needs a library. [SwiftMath](https://github.com/mgriebling/SwiftMa
 
 ## Order of work
 
-1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles, the `/` menu, and a panel of sliders beside the card.
-2. **Tuning:** you move the sliders until it feels right. The values then become the defaults in `PageTuning`, and the panel goes.
+1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles and the `/` menu.
+2. **Tuning:** done. The values are fixed in `PageStyle`, and the panel of sliders is gone.
 3. **Equations:** as blocks and inside a line.
 4. **Finish:** selecting across several blocks, VoiceOver, true italics for the bundled fonts, and every typeface.

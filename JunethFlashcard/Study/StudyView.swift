@@ -30,8 +30,6 @@ struct StudyView: View {
     @State private var isChoosingPainting = false
     /// Holds what's being written on the side of the card that's showing. `nil` when not editing.
     @State private var editor: PageEditor?
-    /// The panel of sliders, in global coordinates.
-    @State private var tuningPanel = CGRect.zero
     /// The last card added from the queue, which is still being written.
     @State private var newCardID: Card.ID?
     /// The edit button, in global coordinates.
@@ -272,7 +270,7 @@ struct StudyView: View {
                 .environment(\.enlarger, Enlarger(current: enlarged?.block, open: enlarge))
                 .background {
                     if let editor {
-                        let kept = [tuningPanel, editor.menuFrame, editor.barFrame] + (isFocused ? [] : [editButton])
+                        let kept = [editor.menuFrame, editor.barFrame] + (isFocused ? [] : [editButton])
                         Color.clear.onClickOutside(ignoring: kept, perform: finishEditing)
                     }
                 }
@@ -470,14 +468,6 @@ struct StudyView: View {
                 .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
                 .offset(x: stage.minX, y: stage.minY)
                 .transition(.offset(y: Self.creditDrop))
-            }
-
-            if editor != nil, !isFocused {
-                TuningPanel(palette: palette, frame: $tuningPanel)
-                    .padding(Self.stageInset)
-                    .padding(.top, Self.inspectorDrop)
-                    .frame(width: stage.width, height: stage.height, alignment: .topLeading)
-                    .offset(x: stage.minX, y: stage.minY)
             }
 
             if !session.isComplete {

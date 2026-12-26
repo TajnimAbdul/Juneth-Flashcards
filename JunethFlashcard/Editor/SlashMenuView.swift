@@ -83,15 +83,13 @@ struct SlashMenuView: View {
 
     /// Springs out of the middle of its edge nearest the line, and shrinks back into it.
     private func transition(from point: CGPoint) -> AnyTransition {
-        let speed = 1 / Tuning.shared.values.slowMotion
-        let fade = Self.fade.speed(speed)
-        guard !reduceMotion else { return .opacity.animation(fade) }
+        guard !reduceMotion else { return .opacity.animation(Self.fade) }
         // A transition is for the whole view, which is as big as the window, so the point is a place in that.
         let anchor = UnitPoint(x: point.x / max(window.width, 1), y: point.y / max(window.height, 1))
         let scale = AnyTransition.scale(scale: Self.smallest, anchor: anchor)
         return .asymmetric(
-            insertion: scale.animation(Self.spring.speed(speed)).combined(with: .opacity.animation(fade)),
-            removal: scale.combined(with: .opacity).animation(fade)
+            insertion: scale.animation(Self.spring).combined(with: .opacity.animation(Self.fade)),
+            removal: scale.combined(with: .opacity).animation(Self.fade)
         )
     }
 

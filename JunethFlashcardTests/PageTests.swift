@@ -472,28 +472,18 @@ struct PageTests {
     // MARK: Spacing
 
     @Test func headingsKeepToTheirOwnSpace() {
-        let tuning = PageTuning()
-        let places = PageMetrics([Block(.title), Block(.body), Block(.body), Block(.heading), Block(.bullet), Block(.bullet)], tuning).places
+        let places = PageMetrics([Block(.title), Block(.body), Block(.body), Block(.heading), Block(.bullet), Block(.bullet)]).places
         #expect(places.map(\.above) == [0, 23, 16, 32, 14, 8])
     }
 
     @Test func separatorsKeepToTheirOwnSpace() {
-        let places = PageMetrics([Block(.title), .separator(.light), Block(.title), Block(.body)], PageTuning()).places
+        let places = PageMetrics([Block(.title), .separator(.light), Block(.title), Block(.body)]).places
         #expect(places.map(\.above) == [0, 24, 24, 23])
-    }
-
-    @Test func savedTuningOutlivesANewValue() throws {
-        var tuning = PageTuning()
-        tuning.title.size = 30
-        tuning.springDuration = 0.3
-        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(tuning)) as? [String: Any])
-        json["caretGlide"] = nil
-        #expect(PageTuning(saved: try JSONSerialization.data(withJSONObject: json)) == tuning)
     }
 
     @Test func neighboursWithTheSameDecorationShareIt() {
         let blocks = [Block(.body, "a", decoration: .block), Block(.body, "b", decoration: .block), Block(.body, "c"), Block(.body, "d", decoration: .focus)]
-        let metrics = PageMetrics(blocks, PageTuning())
+        let metrics = PageMetrics(blocks)
         #expect(metrics.groups == [
             .init(id: .init(decoration: .block, first: blocks[0].id), blocks: 0..<2),
             .init(id: .init(decoration: .focus, first: blocks[3].id), blocks: 3..<4)
@@ -541,7 +531,7 @@ struct TypesetTests {
     @Test(arguments: texts, Typeface.allCases)
     func everyLineIsTheHeightItIsGiven(text: String, face: Typeface) {
         for kind in Block.Kind.allCases {
-            let look = TextLook(style: PageTuning().style(kind, face), ink: .white, pill: .white, wash: .white, faded: .white)
+            let look = TextLook(style: PageStyle.style(kind, face), ink: .white, pill: .white, wash: .white, faded: .white)
             let mixed = RichText(text) + RichText(text.isEmpty ? "" : "code", .code)
             for text in [RichText(text), mixed] {
                 let typeset = Typeset.text(text, look, width: 504)

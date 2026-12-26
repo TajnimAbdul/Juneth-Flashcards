@@ -14,18 +14,17 @@ struct PageView: View {
     var marks: [Block.ID: BlockMark] = [:]
 
     var body: some View {
-        let tuning = Tuning.shared.values
-        let metrics = PageMetrics(blocks, tuning)
+        let metrics = PageMetrics(blocks)
         let drag = editor?.drag
         let lifted = drag.flatMap { drag in blocks.firstIndex { $0.id == drag.id } }
         PageLayout(metrics: metrics, lifted: lifted, liftedTop: editor?.liftedTop ?? 0, visible: editor?.visible) {
             ForEach(metrics.groups) { group in
-                decoration(group, tuning)
+                decoration(group)
                     .accessibilityHidden(true)
                     .layoutValue(key: PageLayout.Slot.self, value: .group(group.blocks))
             }
             if let editor, let index = blocks.firstIndex(where: { $0.id == editor.page.focus }) {
-                BlockPlate(block: blocks[index], color: palette.shaded(tuning.caretShade).color(), ink: palette.ink)
+                BlockPlate(block: blocks[index], color: palette.shaded(PageStyle.caretShade).color(), ink: palette.ink)
                     .keepsUp(isLifted: index == lifted)
                     .accessibilityHidden(true)
                     .layoutValue(key: PageLayout.Slot.self, value: .block(index, isPlate: true))
@@ -40,13 +39,12 @@ struct PageView: View {
                     editor: editor,
                     palette: palette,
                     face: face,
-                    tuning: tuning,
                     prompt: index == 0 && block.text.isEmpty ? prompt : nil,
                     mark: marks[block.id]
                 )
                 .background {
                     if index == lifted {
-                        BlockPlate(block: block, color: palette.shaded(tuning.caretShade).color(), ink: palette.ink)
+                        BlockPlate(block: block, color: palette.shaded(PageStyle.caretShade).color(), ink: palette.ink)
                             .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
                             .transition(.opacity)
                     }
@@ -54,7 +52,7 @@ struct PageView: View {
                 .overlay(alignment: .topLeading) {
                     if let editor, index > 0 || index == lifted {
                         BlockHandle(id: block.id, editor: editor, palette: palette)
-                            .offset(x: -Self.margin.width + 6, y: firstLine(block, tuning) - BlockHandle.size.height / 2)
+                            .offset(x: -Self.margin.width + 6, y: firstLine(block) - BlockHandle.size.height / 2)
                     }
                 }
                 .keepsUp(isLifted: index == lifted)
@@ -84,28 +82,28 @@ struct PageView: View {
     static let margin = CGSize(width: Spacing.card, height: Spacing.sm)
 
     /// From the top of a block to the middle of its first line.
-    private func firstLine(_ block: Block, _ tuning: PageTuning) -> CGFloat {
+    private func firstLine(_ block: Block) -> CGFloat {
         switch block.kind {
         case .separator: SeparatorLine.height / 2
-        case .code: tuning.codePadding + tuning.code.lineHeight / 2
+        case .code: PageStyle.codePadding + PageStyle.code.lineHeight / 2
         case .image, .video: BlockHandle.size.height / 2
-        default: tuning[block.kind].lineHeight / 2
+        default: PageStyle.text(block.kind).lineHeight / 2
         }
     }
 
     @ViewBuilder
-    private func decoration(_ group: PageMetrics.Group, _ tuning: PageTuning) -> some View {
+    private func decoration(_ group: PageMetrics.Group) -> some View {
         switch group.id.decoration {
         case .focus:
             Capsule()
                 .fill(palette.ink)
-                .frame(width: tuning.focusWidth)
-                .padding(.vertical, -tuning.focusReach)
+                .frame(width: PageStyle.focusWidth)
+                .padding(.vertical, -PageStyle.focusReach)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .block:
             RoundedRectangle(cornerRadius: Radius.field)
                 .fill(palette.inset)
-                .padding(.vertical, -tuning.blockEnds)
+                .padding(.vertical, -PageStyle.blockEnds)
         }
     }
 }
@@ -205,7 +203,6 @@ private struct BlockView: View {
     let editor: PageEditor?
     let palette: CardPalette
     let face: Typeface
-    let tuning: PageTuning
     let prompt: String?
     let mark: BlockMark?
 
@@ -302,7 +299,7 @@ private struct BlockView: View {
         Button("Delete", systemImage: "trash", role: .destructive) { editor.remove(block.id) }
     }
 
-    private var style: TextStyle { tuning.style(block.kind, face) }
+    private var style: TextStyle { PageStyle.style(block.kind, face) }
 
     private var look: TextLook {
         TextLook(style: style, ink: palette.font, pill: palette.pill, wash: palette.wash, faded: palette.faded, wraps: block.kind != .code)
@@ -364,7 +361,7 @@ private struct BlockView: View {
     /// Level with the middle of the first line's small letters.
     private var bullet: some View {
         let font = style.nsFont
-        let size = tuning.bulletDot
+        let size = PageStyle.bulletDot
         return Group {
             if block.level == 1 {
                 Circle().strokeBorder(palette.ink, lineWidth: 1.25)
@@ -374,7 +371,7 @@ private struct BlockView: View {
         }
         .opacity(mark == .removed ? 0.5 : 1)
         .frame(width: size, height: size)
-        .offset(x: place.leading - tuning.bulletIndent / 2 - size / 2 - 1, y: look.baseline - (font.xHeight + size) / 2)
+        .offset(x: place.leading - PageStyle.bulletIndent / 2 - size / 2 - 1, y: look.baseline - (font.xHeight + size) / 2)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -387,7 +384,7 @@ private struct BlockView: View {
         .scrollIndicators(.never)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { codeWidth = $0 }
-        .padding(tuning.codePadding)
+        .padding(PageStyle.codePadding)
         .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(palette.border).allowsHitTesting(false))
     }
 }

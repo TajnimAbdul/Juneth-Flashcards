@@ -104,7 +104,7 @@ final class PageEditor: Identifiable {
     // MARK: Changes
 
     static var spring: Animation? {
-        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : Tuning.shared.values.spring
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : PageStyle.spring
     }
 
     private func change(_ step: Step = .own, _ edit: (inout Page) -> Void) {
@@ -349,19 +349,19 @@ final class PageEditor: Identifiable {
 
     /// The top and bottom of a block, with any box it's in. A separator is too thin to hit by itself.
     private func edges(_ index: Int) -> (top: CGFloat, bottom: CGFloat)? {
-        let blocks = page.blocks, block = blocks[index], tuning = Tuning.shared.values
+        let blocks = page.blocks, block = blocks[index]
         guard let row = row(block) else { return nil }
         if block.kind == .separator { return (row.lowerBound - SeparatorLine.reach, row.upperBound + SeparatorLine.reach) }
         guard block.decoration == .block else { return (row.lowerBound, row.upperBound) }
         let startsBox = index == 0 || blocks[index - 1].decoration != .block
         let endsBox = index + 1 == blocks.count || blocks[index + 1].decoration != .block
-        return (row.lowerBound - (startsBox ? tuning.blockEnds : 0), row.upperBound + (endsBox ? tuning.blockEnds : 0))
+        return (row.lowerBound - (startsBox ? PageStyle.blockEnds : 0), row.upperBound + (endsBox ? PageStyle.blockEnds : 0))
     }
 
     /// The top and bottom of a block by itself.
     private func row(_ block: Block) -> ClosedRange<CGFloat>? {
         guard let frame = frames[block.id] else { return nil }
-        let padding = block.kind == .code ? Tuning.shared.values.codePadding : 0
+        let padding = block.kind == .code ? PageStyle.codePadding : 0
         return frame.minY - padding...frame.maxY + padding
     }
 
@@ -422,13 +422,12 @@ final class PageEditor: Identifiable {
         // doesn't fit keeps its height, but scrolls.
         let held = drag.pointer - drag.grip - (fits ? drag.pageTop : top)
         let others = page.blocks.filter { $0.id != drag.id }
-        let tuning = Tuning.shared.values
         // Worked out from the blocks as they were, as they move and change size while they make room.
         let places = (block.kind.canBeTitle ? 0 : 1)...others.count
         let distances = places.map { index in
             var blocks = others
             blocks.insert(block, at: index)
-            let rows = PageMetrics(blocks, tuning).rows(blocks.map { drag.heights[$0.id] ?? 0 })
+            let rows = PageMetrics(blocks).rows(blocks.map { drag.heights[$0.id] ?? 0 })
             return (index: index, distance: abs(rows[index].lowerBound - held))
         }
         guard let index = distances.min(by: { $0.distance < $1.distance })?.index, index != drag.index else { return }
