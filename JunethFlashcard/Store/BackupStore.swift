@@ -59,19 +59,20 @@ nonisolated struct Backup: Identifiable, Hashable, Sendable {
     }
 }
 
-/// The settings that aren't in the library but should come along to a new Mac.
+/// The settings that aren't in the library but should come along to a new Mac. Light or dark mode isn't one: restoring
+/// leaves it as it is.
 nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
-    var appearance: String?
     var savedColors: String?
 
     init(from defaults: UserDefaults) {
-        appearance = defaults.string(forKey: Appearance.storageKey)
         savedColors = defaults.string(forKey: SavedColors.storageKey)
     }
 
     func apply(to defaults: UserDefaults) {
-        for (key, value) in [(Appearance.storageKey, appearance), (SavedColors.storageKey, savedColors)] {
-            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        if let savedColors {
+            defaults.set(savedColors, forKey: SavedColors.storageKey)
+        } else {
+            defaults.removeObject(forKey: SavedColors.storageKey)
         }
     }
 }

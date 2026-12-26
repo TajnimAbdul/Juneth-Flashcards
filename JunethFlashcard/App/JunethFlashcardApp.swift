@@ -45,7 +45,7 @@ enum AppInfo {
 }
 
 /// The learner's light or dark choice. Follows the system until they pick one.
-nonisolated enum Appearance: String {
+enum Appearance: String {
     case system, light, dark
 
     static let storageKey = "appearance"

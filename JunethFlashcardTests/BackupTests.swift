@@ -210,23 +210,37 @@ final class BackupTests {
         #expect(backups == [backup])
     }
 
-    @Test func settingsComeBackToo() throws {
-        settings.set("dark", forKey: Appearance.storageKey)
+    @Test func savedColorsComeBackToo() throws {
         settings.set("#112233", forKey: SavedColors.storageKey)
         open().finishReview()
         pass(days: 1)
         let store = open(), backup = try #require(backups.first)
-        settings.removeObject(forKey: Appearance.storageKey)
-        settings.set("#445566", forKey: SavedColors.storageKey)
+        settings.removeObject(forKey: SavedColors.storageKey)
         try store.restore(backup)
-        #expect(settings.string(forKey: Appearance.storageKey) == "dark" && settings.string(forKey: SavedColors.storageKey) == "#112233")
+        #expect(settings.string(forKey: SavedColors.storageKey) == "#112233")
         try store.restore(try #require(backups.first))
-        #expect(settings.string(forKey: Appearance.storageKey) == nil && settings.string(forKey: SavedColors.storageKey) == "#445566")
+        #expect(settings.string(forKey: SavedColors.storageKey) == nil)
 
         // One from before settings were kept leaves them alone.
+        settings.set("#445566", forKey: SavedColors.storageKey)
         try FileManager.default.removeItem(at: backup.folder.appending(path: "settings.json"))
         try store.restore(backup)
         #expect(settings.string(forKey: SavedColors.storageKey) == "#445566")
+    }
+
+    @Test func restoringLeavesLightOrDarkModeAlone() throws {
+        settings.set("dark", forKey: Appearance.storageKey)
+        open().finishReview()
+        pass(days: 1)
+        let store = open(), backup = try #require(backups.first), file = backup.folder.appending(path: "settings.json")
+        #expect(try !String(contentsOf: file, encoding: .utf8).contains("dark"))
+        settings.set("light", forKey: Appearance.storageKey)
+        try store.restore(backup)
+        #expect(settings.string(forKey: Appearance.storageKey) == "light")
+        // The first backups with settings had it.
+        try Data(##"{"appearance": "dark", "savedColors": "#112233"}"##.utf8).write(to: file)
+        try store.restore(backup)
+        #expect(settings.string(forKey: Appearance.storageKey) == "light" && settings.string(forKey: SavedColors.storageKey) == "#112233")
     }
 
     @Test func aLibraryKeptInMemoryHasNone() async {
@@ -316,7 +330,7 @@ final class BackupFolderTests {
         store.setStyle(CardStyle(card: RGB(0xDEE8FC), font: RGB(0x1F3F8F), canvas: RGB(0xC9D8C0), typeface: .mono), forDeck: store.decks[0].id)
         store.setPainting(Artwork(id: 7, imageID: "a", title: "Haystacks", artistTitle: "Claude Monet"), forDeck: store.decks[0].id)
         store.recordReview(of: card, rating: .good, comesBack: false)
-        old.settings.set("dark", forKey: Appearance.storageKey)
+        old.settings.set("#112233", forKey: SavedColors.storageKey)
         try store.chooseBackupFolder(cloud)
         #expect(await becomes { copies.count == 1 })
         let kept = copies
@@ -338,7 +352,7 @@ final class BackupFolderTests {
         #expect(fresh.library == store.library)
         #expect(fresh.card(card)?.front == store.card(card)?.front && fresh.card(card)?.front.count == 6)
         #expect(fresh.versions(of: card).map(\.id) == store.versions(of: card).map(\.id))
-        #expect(new.settings.string(forKey: Appearance.storageKey) == "dark")
+        #expect(new.settings.string(forKey: SavedColors.storageKey) == "#112233")
         #expect(new.open().library == store.library)
 
         // Months of its own backups later, the old Mac's are still there.
