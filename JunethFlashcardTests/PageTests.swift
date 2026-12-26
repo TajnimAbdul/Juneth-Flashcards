@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import JunethFlashcard
 
@@ -817,5 +818,16 @@ struct TypesetTests {
             #expect(Latex.problem(in: latex)?.isEmpty == false && EquationArt.block(latex, ink: .white) == nil, "\(latex)")
         }
         #expect(Latex.problem(in: "") == nil && EquationArt.block(" ", ink: .white) == nil)
+    }
+
+    /// As on the home screen, where the title shares its card's height with other things.
+    @MainActor @Test func aTitleWithAnEquationUsesItsSecondLine() {
+        var card = Card(dueOn: .now)
+        card[.front] = [Block(.title, RichText(runs: [.init(text: "Why does push on a binary heap take "), .equation("O(\\log n)"), .init(text: "?")]))]
+        func height(_ room: CGFloat) -> CGFloat {
+            let title = CardTitle(card: card, style: .display, width: 440, lines: 2).lineLimit(2)
+            return NSHostingController(rootView: title).sizeThatFits(in: CGSize(width: 440, height: room)).height
+        }
+        #expect(height(49) == height(1000) && height(49) > 1.5 * TextStyle.display.lineHeight * 0.6)
     }
 }

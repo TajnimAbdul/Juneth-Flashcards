@@ -277,6 +277,8 @@ struct CardTitle: View {
             title.runs.reduce(Text(verbatim: "")) { Text("\($0)\(part($1, style))") }
                 .textStyle(style)
                 .minimumScaleFactor(1)
+                // Given less room than it needs, it would be cut off after the first line instead of shrinking.
+                .fixedSize(horizontal: false, vertical: lines > 1)
                 .frame(height: lines == 1 ? self.style.lineHeight : nil)
                 .accessibilityLabel(title.spoken)
         } else {
