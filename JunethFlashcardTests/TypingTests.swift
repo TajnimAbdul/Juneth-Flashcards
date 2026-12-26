@@ -38,6 +38,8 @@ struct TypingTests {
                 }
             }
             .frame(width: 800, height: 800)
+            .overlay { PictureBar(editor: editor, palette: StudyPalette(card: CardPalette(deck.style, .light))) }
+            .environment(\.pictures, editor.pictures)
         }
     }
 
@@ -378,6 +380,89 @@ struct TypingTests {
         press(.backspace)
         #expect(outline == ["title One", "body Two"] && editor.page.index == 0)
         try await settle()
+        try expectViewsToMatch()
+    }
+
+    /// Chooses something from the Edit menu, if it would be there to choose.
+    private func edit(_ action: Selector) {
+        let item = NSMenuItem(title: "", action: action, keyEquivalent: "")
+        guard let view = window.firstResponder as? BlockTextView, view.validateUserInterfaceItem(item) else { return }
+        NSApp.sendAction(action, to: view, from: nil)
+    }
+
+    @Test func aSelectedImageIsCutAndPasted() async throws {
+        defer { window.close() }
+        type("One")
+        pasteImage(60, 30)
+        let board = TestBoard()
+        editor.board = board.board
+        // The image's own view takes the command, so it has to be there.
+        try await settle()
+        edit(#selector(NSText.cut(_:)))
+        #expect(outline == ["title One"])
+        try await settle()
+        edit(#selector(NSText.paste(_:)))
+        #expect(outline == ["title One", "image "] && editor.page.block.picture?.width == 60)
+        withExtendedLifetime(board) {}
+    }
+
+    /// Pastes from a clipboard of its own, never the learner's.
+    private func pasteImage(_ width: Int, _ height: Int) {
+        let board = TestBoard([.png: TestImage.data(width, height)])
+        editor.board = board.board
+        withExtendedLifetime(board) { edit(#selector(NSText.paste(_:))) }
+    }
+
+    @Test func anImageIsSelectedAndResizedWithClicks() async throws {
+        defer { window.close() }
+        type("One")
+        pasteImage(600, 600)
+        type("Two")
+        try await getReadyToClick()
+        let fit = try frame(1)
+        #expect(abs(fit.height - fit.width / 2) < 1 && editor.barFrame == .zero)
+
+        // Beside the image counts too.
+        try await click(fit.minX + 10, fit.midY)
+        #expect(editor.page.index == 1)
+        try expectViewsToMatch()
+        let bar = editor.barFrame
+        #expect(fit.contains(bar) && abs(bar.midX - fit.midX) < 1)
+        // Fill, Fit and Large, from left to right.
+        try await click(bar.maxX - 20, bar.midY)
+        #expect(editor.page.block.picture?.size == .large)
+        let large = try frame(1)
+        #expect(abs(large.height - large.width) < 1)
+        #expect(large.contains(editor.barFrame) && large.maxY - editor.barFrame.maxY < 20)
+        try await click(editor.barFrame.minX + 20, editor.barFrame.midY)
+        #expect(editor.page.block.picture?.size == .fill)
+        try expectViewsToMatch()
+
+        press(.down)
+        #expect(editor.page.index == 2)
+        press(.up)
+        #expect(editor.page.index == 1)
+        press(.backspace)
+        #expect(outline == ["title One", "body Two"])
+        try await settle()
+        try expectViewsToMatch()
+        #expect(editor.barFrame == .zero)
+        undo()
+        try await settle()
+        #expect(outline == ["title One", "image ", "body Two"])
+        try expectViewsToMatch()
+    }
+
+    @Test func anImageIsDraggedLikeAnyBlock() async throws {
+        defer { window.close() }
+        type("One")
+        pasteImage(600, 300)
+        type("Two\nThree")
+        try await getReadyToClick()
+        try await pickUp(1, holdAt: try frame(3).maxY + 200)
+        #expect(editor.selectedPicture == nil)
+        try await letGo(at: try frame(3).maxY + 200)
+        #expect(outline == ["title One", "body Two", "body Three", "image "])
         try expectViewsToMatch()
     }
 

@@ -36,7 +36,18 @@ final class PageEditor: Identifiable {
     private(set) var drag: BlockDrag?
     /// The menu, in global coordinates. A click there doesn't count as leaving the card.
     var menuFrame = CGRect.zero
+    /// The sizes for the selected image, in global coordinates. A click there doesn't either. They still report where
+    /// they are while they fade out.
+    var barFrame: CGRect {
+        get { selectedPicture == nil ? .zero : lastBarFrame }
+        set { lastBarFrame = newValue }
+    }
+    private var lastBarFrame = CGRect.zero
 
+    /// Keeps the images that are pasted.
+    @ObservationIgnored let pictures: PictureStore
+    /// Tests have one of their own.
+    @ObservationIgnored var board = NSPasteboard.general
     @ObservationIgnored var finish: () -> Void = {}
     /// Whether all of the page can be seen, once anything moving has settled.
     @ObservationIgnored var fits = true
@@ -57,7 +68,8 @@ final class PageEditor: Identifiable {
     /// Typing and deleting go on as one step to undo. Everything else is a step each.
     private enum Step { case typing, deleting, own }
 
-    init(_ card: Card, side: Card.Side) {
+    init(_ card: Card, side: Card.Side, pictures: PictureStore = PictureStore(folder: nil)) {
+        self.pictures = pictures
         cardID = card.id
         self.side = side
         page = Page(card[side])
@@ -178,6 +190,57 @@ final class PageEditor: Identifiable {
     /// Puts in text that wasn't typed, such as from the pasteboard.
     func insert(_ string: String) {
         change { $0.insert(string.replacing("\r\n", with: "\n")) }
+    }
+
+    func paste() {
+        closeMenu()
+        switch Pasted(board) {
+        case .images(let images):
+            let pictures = images.compactMap(pictures.add)
+            guard !pictures.isEmpty else { return NSSound.beep() }
+            change { page in pictures.forEach { page.insertWhole(.image($0)) } }
+        case .video(let video, let link) where page.block.kind != .code:
+            // Undoing it leaves the link as text, for when that's what was wanted.
+            let before = page
+            insert(link)
+            change {
+                $0 = before
+                $0.insertWhole(.video(video))
+            }
+        case .video(_, let text), .text(let text): insert(text)
+        case nil: break
+        }
+    }
+
+    // MARK: Images
+
+    /// The image that's selected, unless a block is being dragged.
+    var selectedPicture: Block? { drag == nil && page.block.picture != nil ? page.block : nil }
+
+    func resize(_ id: Block.ID, to size: Picture.Size) { change { $0.resize(id, to: size) } }
+
+    /// Takes away a block without text, wherever the caret is.
+    func remove(_ id: Block.ID) {
+        guard page.blocks.first(where: { $0.id == id })?.kind.hasText == false else { return }
+        change {
+            $0.select(0..<0, in: id)
+            $0.pressBackspaceAtStart()
+        }
+    }
+
+    /// Copies the selected image, or the link to the selected video.
+    func copyBlock() {
+        if let picture = page.block.picture, let data = pictures.data(of: picture) {
+            board.write(data, named: picture.file)
+        } else if let video = page.block.video {
+            board.clearContents()
+            board.setString(video.link.absoluteString, forType: .string)
+        }
+    }
+
+    /// Selects a block without text.
+    func selectWhole(_ id: Block.ID) {
+        if let view = views[id]?.view { moveCaret(to: view, at: 0) }
     }
 
     func toggle(_ style: InlineStyles) { change { $0.toggle(style) } }
@@ -439,7 +502,7 @@ final class PageEditor: Identifiable {
         case #selector(NSResponder.insertNewline(_:)):
             change { $0.pressReturn() }
         case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-            if block.kind == .separator { change { $0.pressReturn() } } else if !isStale { view.breakLine() }
+            if !block.kind.hasText { change { $0.pressReturn() } } else if !isStale { view.breakLine() }
         case #selector(NSResponder.insertTab(_:)):
             change { $0.pressTab(isBackwards: false) }
         case #selector(NSResponder.insertBacktab(_:)):

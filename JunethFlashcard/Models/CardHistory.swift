@@ -42,8 +42,13 @@ nonisolated enum BlockChange: Codable, Hashable, Sendable {
         var level: Int
         var decoration: Block.Decoration?
         var weight: Block.Weight?
+        var picture: Picture?
+        var video: Video?
 
-        init(_ block: Block) { (kind, level, decoration, weight) = (block.kind, block.level, block.decoration, block.weight) }
+        init(_ block: Block) {
+            (kind, level, decoration, weight) = (block.kind, block.level, block.decoration, block.weight)
+            (picture, video) = (block.picture, block.video)
+        }
     }
 
     case add(Block, at: Int)
@@ -71,6 +76,7 @@ nonisolated enum BlockChange: Codable, Hashable, Sendable {
             guard let old = place(id) else { return false }
             (blocks[old].kind, blocks[old].level) = (style.kind, style.level)
             (blocks[old].decoration, blocks[old].weight) = (style.decoration, style.weight)
+            (blocks[old].picture, blocks[old].video) = (style.picture, style.video)
         case .retype(let id, let start, let count, let text):
             guard let old = place(id), start >= 0, count >= 0, start + count <= blocks[old].text.length else { return false }
             blocks[old].text.replace(start..<start + count, with: text)

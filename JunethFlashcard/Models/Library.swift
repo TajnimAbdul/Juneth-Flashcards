@@ -37,7 +37,13 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     var revision = 0
 
     var title: String {
-        name ?? front.lazy.map { $0.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "New card"
+        if let name { return name }
+        if let line = front.lazy.map({ $0.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) { return line }
+        return switch front.first(where: \.kind.isMedia)?.kind {
+        case .image: "Image"
+        case .video: "Video"
+        default: "New card"
+        }
     }
 
     /// True until its first rating. Cards rated before FSRS have no log of it, but their mastery or date shows it.

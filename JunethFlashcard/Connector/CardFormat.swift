@@ -13,13 +13,16 @@ nonisolated struct ToolError: LocalizedError, Hashable {
 nonisolated enum CardFormat {
     static let guide = """
     A side of a card is a list of blocks, from top to bottom. Each has a "kind": title, subtitle, heading, strong, \
-    body, bullet, code or separator. The first block is always a title, and there's only one. Its "text" can be empty \
+    body, bullet, code, separator, image or video. The first block is always a title, and there's only one. Its "text" can be empty \
     when the side starts with something else, such as code.
     "text" is a string, or a list of parts to style words inside a line: \
     [{"text": "Use "}, {"text": "heapq", "styles": ["code"]}]. The styles are bold, italic and code. Markdown isn't \
     read, so ** and ` would show as they are. Each block is one paragraph or list item; only code usually has line breaks.
     Optional: "level" (0 to 2) indents a bullet. "decoration" is "focus" for a bar beside the block, or "block" for a \
     box around it. "weight" is for a separator, which has no text: extraLight, light, regular or heavy.
+    Images and videos have no text either. An "image" has a "file", and a "size": fill (cropped to a wide band), fit or \
+    large. Only the user can add a new image, by pasting it in the app, so keep the file as it was read. It can be moved, \
+    resized, left out, or put on another card. A "video" has a YouTube link as its "url".
     """
 
     // MARK: Writing
@@ -30,6 +33,11 @@ nonisolated enum CardFormat {
         var fields: [String: Value] = ["kind": .string(block.kind.rawValue)]
         if block.kind == .separator {
             fields["weight"] = .string((block.weight ?? .regular).rawValue)
+        } else if let picture = block.picture {
+            fields["file"] = .string(picture.file)
+            fields["size"] = .string(picture.size.rawValue)
+        } else if let video = block.video {
+            fields["url"] = .string(video.link.absoluteString)
         } else {
             fields["text"] = value(block.text)
         }
@@ -49,10 +57,12 @@ nonisolated enum CardFormat {
 
     // MARK: Reading
 
-    /// - Parameter name: What the side is called in a message about what's wrong with it.
-    static func blocks(_ value: Value, _ name: String) throws -> [Block] {
+    /// - Parameters:
+    ///   - name: What the side is called in a message about what's wrong with it.
+    ///   - picture: Finds an image by its file.
+    static func blocks(_ value: Value, _ name: String, picture: (String) -> Picture?) throws -> [Block] {
         guard let list = value.arrayValue else { throw ToolError("\(name) must be a list of blocks.") }
-        let blocks = try list.enumerated().map { try block($1, "\(name), block \($0 + 1)") }
+        let blocks = try list.enumerated().map { try block($1, "\(name), block \($0 + 1)", picture) }
         guard let first = blocks.first else { return [Block(.title)] }
         guard first.kind == .title else {
             throw ToolError("\(name): the first block must be a title. Give it an empty text to start with something else.")
@@ -63,9 +73,9 @@ nonisolated enum CardFormat {
         return blocks
     }
 
-    private static func block(_ value: Value, _ place: String) throws -> Block {
+    private static func block(_ value: Value, _ place: String, _ picture: (String) -> Picture?) throws -> Block {
         guard let fields = value.objectValue else { throw ToolError("\(place) must be an object with a kind and text.") }
-        try check(fields, ["kind", "text", "level", "decoration", "weight"], place)
+        try check(fields, ["kind", "text", "level", "decoration", "weight", "file", "size", "url"], place)
         guard let kind: Block.Kind = try choice(fields["kind"], "kind", Block.Kind.allCases, place) else {
             throw ToolError("\(place) has no kind. \(allowed("kind", Block.Kind.allCases))")
         }
@@ -73,6 +83,30 @@ nonisolated enum CardFormat {
         block.decoration = try choice(fields["decoration"], "decoration", [Block.Decoration.focus, .block], place)
         let weight: Block.Weight? = try choice(fields["weight"], "weight", Block.Weight.allCases, place)
         let text = try fields["text"].map { try richText($0, place) } ?? RichText()
+        for (field, owner) in [("file", Block.Kind.image), ("size", .image), ("url", .video)] where kind != owner && fields[field]?.isNull == false {
+            throw ToolError("\(place): only \(owner == .image ? "an image" : "a video") can have a \(field).")
+        }
+        if kind.isMedia {
+            guard text.isEmpty, weight == nil, block.decoration == nil, (fields["level"] ?? .null).isNull || fields["level"] == 0 else {
+                throw ToolError("\(place): \(kind == .image ? "an image can only have a file and a size" : "a video can only have a url").")
+            }
+        }
+        if kind == .image {
+            guard let file = fields["file"]?.stringValue else { throw ToolError("\(place) has no file.") }
+            guard var found = picture(file) else {
+                throw ToolError("\(place): there's no image \(file) on any card. Only the user can add a new one, by pasting it in the app.")
+            }
+            found.size = try choice(fields["size"], "size", Picture.Size.allCases, place) ?? .fit
+            block.picture = found
+            return block
+        }
+        if kind == .video {
+            guard let video = fields["url"]?.stringValue.flatMap(Video.init(link:)) else {
+                throw ToolError("\(place): url must be a link to a YouTube video.")
+            }
+            block.video = video
+            return block
+        }
         if kind == .separator {
             guard text.isEmpty else { throw ToolError("\(place): a separator can't have text.") }
             block.weight = weight ?? .regular
@@ -179,7 +213,7 @@ nonisolated extension [Block] {
 
     /// The share of words two blocks have in common, from 0 to 1.
     private static func likeness(_ a: Block, _ b: Block) -> Double {
-        if a.kind == .separator || b.kind == .separator { return a.kind == b.kind ? 1 : 0 }
+        if !a.kind.hasText || !b.kind.hasText { return a.kind == b.kind && a.picture?.file == b.picture?.file && a.video?.id == b.video?.id ? 1 : 0 }
         let words = [a, b].map { Set($0.text.string.lowercased().split { !$0.isLetter && !$0.isNumber }) }
         let all = words[0].union(words[1]).count
         return all == 0 ? 0 : Double(words[0].intersection(words[1]).count) / Double(all)

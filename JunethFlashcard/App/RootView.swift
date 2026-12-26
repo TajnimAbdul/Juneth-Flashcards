@@ -19,6 +19,7 @@ struct RootView: View {
         }
         .animation(.easeOut(duration: 0.26), value: session?.id)
         .preferredColorScheme(appearance.colorScheme)
+        .environment(\.youTube, .shared)
         .task { await store.followDays() }
     }
 

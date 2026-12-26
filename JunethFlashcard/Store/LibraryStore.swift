@@ -12,6 +12,8 @@ final class LibraryStore {
     /// The card that's open to be written on. It's up to the study screen to say.
     @ObservationIgnored var cardBeingWritten: Card.ID?
     @ObservationIgnored private let histories: HistoryStore
+    /// The images on cards.
+    let pictures: PictureStore
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let backups: BackupStore?
     /// Where backups are copied to as well, if the learner has chosen somewhere.
@@ -32,6 +34,7 @@ final class LibraryStore {
         backupFolder = BackupFolder(settings: settings)
         let history = fileURL?.deletingLastPathComponent().appending(path: "history")
         histories = HistoryStore(folder: history)
+        pictures = PictureStore(folder: fileURL?.deletingLastPathComponent().appending(path: "images"))
         backups = if let fileURL, let history { BackupStore(library: fileURL, history: history) } else { nil }
         let today = calendar.studyDay(for: now())
         knownDay = today
@@ -75,6 +78,11 @@ final class LibraryStore {
     func card(_ id: Card.ID) -> Card? { deck(containing: id)?.cards.first { $0.id == id } }
 
     func deck(_ id: Deck.ID) -> Deck? { decks.first { $0.id == id } }
+
+    /// An image that's on any card, by the name of its file.
+    func picture(_ file: String) -> Picture? {
+        decks.lazy.flatMap(\.cards).flatMap { $0.front + $0.back }.compactMap(\.picture).first { $0.file == file }
+    }
 
     func deck(containing id: Card.ID) -> Deck? { decks.first { $0.cards.contains { $0.id == id } } }
 
@@ -512,7 +520,11 @@ final class LibraryStore {
 
     private func backUpForToday() {
         do {
-            try backups?.makeDaily(at: now(), settings: BackedUpSettings(from: settings), calendar: calendar)
+            let isMade = try backups?.makeDaily(at: now(), settings: BackedUpSettings(from: settings), calendar: calendar)
+            // Once a day too, as letting go of old backups is when an image can go.
+            if isMade == true, let images = pictures.folder {
+                Task.detached(priority: .utility) { PictureStore.tidyUp(images, namedIn: images.deletingLastPathComponent()) }
+            }
         } catch {
             logger.error("Could not back up the library: \(error.localizedDescription)")
         }
@@ -527,12 +539,12 @@ final class LibraryStore {
     /// Copies how things are now to the learner's folder, in place of today's earlier copy.
     private func copyToFolder() {
         guard let backup = makeCopy() else { return }
-        let folder = backupFolder, calendar = calendar
+        let folder = backupFolder, calendar = calendar, pictures = pictures.folder
         if isQuitting {
             // One that doesn't answer isn't asked again.
-            isQuitting = folder.copyNow(backup, calendar: calendar)
+            isQuitting = folder.copyNow(backup, pictures: pictures, calendar: calendar)
         } else {
-            Task { await folder.copy(backup, calendar: calendar) }
+            Task { await folder.copy(backup, pictures: pictures, calendar: calendar) }
         }
     }
 
@@ -583,6 +595,7 @@ final class LibraryStore {
         let elapsed = now().timeIntervalSince(backup.date)
         for index in restored.bin.indices { restored.bin[index].deletedOn += elapsed }
 
+        try pictures.takeIn(backup.pictures)
         // The library is only on disk once something in it has changed.
         try write(library)
         let current = try backups.make(at: now(), settings: BackedUpSettings(from: settings), restored: backup.date)

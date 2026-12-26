@@ -203,7 +203,7 @@ struct LibraryTools {
                 guard let front = fields["front"] else { throw ToolError("It has no front.") }
                 return CardText(
                     front: try self.front(front),
-                    back: try fields["back"].map { try CardFormat.blocks($0, "back") } ?? [Block(.title)]
+                    back: try fields["back"].map { try blocks($0, "back") } ?? [Block(.title)]
                 )
             } catch {
                 throw ToolError("Card \(index + 1) is wrong, so none were added. \(error.localizedDescription)")
@@ -213,8 +213,12 @@ struct LibraryTools {
         return ["added": .int(ids.count), "card_ids": .array(ids.map(Value.id))]
     }
 
+    private func blocks(_ value: Value, _ side: String) throws -> [Block] {
+        try CardFormat.blocks(value, side, picture: store.picture)
+    }
+
     private func front(_ value: Value) throws -> [Block] {
-        let blocks = try CardFormat.blocks(value, "front")
+        let blocks = try blocks(value, "front")
         guard !blocks.isBlank else { throw ToolError("The front has nothing on it.") }
         return blocks
     }
@@ -233,7 +237,7 @@ struct LibraryTools {
         }
         var text = card.text
         if let front = input["front"] { text.front = try self.front(front).matched(to: card.front) }
-        if let back = input["back"] { text.back = try CardFormat.blocks(back, "back").matched(to: card.back) }
+        if let back = input["back"] { text.back = try blocks(back, "back").matched(to: card.back) }
         store.write(text, of: card.id, by: .claude)
         let new = store.card(card.id)?.revision ?? card.revision
         return ["id": .id(card.id), "revision": .int(new), "changed": .bool(new != card.revision)]

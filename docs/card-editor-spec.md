@@ -14,7 +14,7 @@ These are my choices rather than yours. Change any of them.
 2. **The title is a little bigger than Craft's** (26, not 23). A card often holds only one question, which needs more presence than a title on a long page.
 3. **Both sides start with one title, and it's always at the top.** See [The title](#the-title). The first Return goes on to Body.
 4. **Code has no colours at first.** Coloured code would come later.
-5. **Left out for now:** numbered lists, checkboxes, tables and images.
+5. **Left out for now:** numbered lists, checkboxes and tables.
 
 ## Blocks
 
@@ -54,6 +54,26 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 They have 16 of space on both sides, and that wins over a heading's own space. As in Craft, they're in the text colour.
 
 A separator has no text for the cursor to go in, so it's selected whole, with the same darker background as the block with the cursor. That happens when it's added, when it's clicked, and when the arrows come to it. Typing on one starts a new Body line below it.
+
+## Images and videos
+
+Both come from the clipboard. ⌘V takes an image that was copied, an image file copied in the Finder, or a link to a YouTube video with nothing else around it. They go where a separator would: in place of an empty line, or below one with text in it. Neither can be the title, nor have a Focus or Block. In a code block, a link stays text.
+
+An image has one of three sizes. Craft has two switches for this, Auto or Large and Fill or Fit, but with Large the other makes no difference.
+
+| Size | On the card |
+|---|---|
+| Fill | A band as wide as the card and half as tall, with the image cropped to fill it |
+| Fit | The whole image, no taller than that band, in the middle. A small one isn't blown up. New images start like this |
+| Large | The whole image at the card's full width, as tall as it needs |
+
+- The corners are round (12), with a thin border so a white image has an edge on a white card. Craft's are nearly square.
+- There's 14 of space above and below, or a heading's own space when one comes after.
+- **Selecting:** a click selects the whole block, with an outline around it, as when the arrows come to it. An image then has a glass bar on it with the three sizes, which stays in sight as the card scrolls. A small image has it underneath. A right-click has them too, with Copy and Delete.
+- **Keys:** as on a separator, but Backspace at the start of the line below, or Delete at the end of the one above, only selects it at first.
+- **Studying:** a click on an image enlarges it over the screen. Another click, Escape or Space puts it back. A click on a video plays it in place, and turning the card over stops it.
+- **Undo** after pasting a link turns the video back into text.
+- **A video** shows its picture, with its title and channel below, and a button that opens it on YouTube. Craft shows the player itself all the time.
 
 ## Focus and block
 

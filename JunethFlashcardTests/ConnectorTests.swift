@@ -81,7 +81,7 @@ struct ConnectorTests {
         var bullet = Block(.bullet, RichText(runs: [.init(text: "Use "), .init(text: "heapq", styles: .code), .init(text: " é 👩‍👩‍👧", styles: [.bold, .italic])]), decoration: .focus)
         bullet.level = 2
         let front = [Block(.title), Block(.code, "    return 1\n\tx"), bullet] + Block.Weight.allCases.map(Block.separator) + [Block(.body)]
-            + Block.Kind.allCases.filter { ![.title, .separator, .bullet, .code].contains($0) }.map { Block($0, "\($0)", decoration: .block) }
+            + Block.Kind.allCases.filter { $0.hasText && ![.title, .bullet, .code].contains($0) }.map { Block($0, "\($0)", decoration: .block) }
         store.write(CardText(front: front, back: [Block(.title, "Answer")]), of: card.id, by: .you)
         let text = card.text, versions = store.versions(of: card.id)
 

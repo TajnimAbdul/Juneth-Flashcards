@@ -36,6 +36,9 @@ struct StudyView: View {
     @State private var newCardID: Card.ID?
     /// The edit button, in global coordinates.
     @State private var editButton = CGRect.zero
+    /// The image that fills the window, and whether it's on its way back to the card.
+    @State private var enlarged: EnlargedPicture.Item?
+    @State private var isEnlargedClosing = false
     @State private var isFocused = false
     @State private var isPointerNearTop = false
     /// True while the panels slide in or out.
@@ -117,6 +120,7 @@ struct StudyView: View {
             }
         }
         .ignoresSafeArea()
+        .environment(\.pictures, store.pictures)
         .onAppear {
             clock = .now
             progress = activeProgress
@@ -141,6 +145,7 @@ struct StudyView: View {
         .onChange(of: session.activeID) { _, id in
             // A card that was just added is already being edited.
             if editor?.cardID != id { finishEditing() }
+            enlarged = nil
             endPreview()
             if id == nil { isHistoryShown = false }
             guard let id, id != stagedID else { return }
@@ -174,7 +179,7 @@ struct StudyView: View {
             // Reached before the text gets to see the key, so the menu's turn comes first.
             Button("Finish editing") { if editor?.menu != nil { editor?.closeMenu() } else { finishEditing() } }
                 .keyboardShortcut(editor == nil ? nil : .cancelAction)
-            if preview != nil {
+            if preview != nil, enlarged == nil {
                 Button("Cancel") { cancelPreview() }.keyboardShortcut(.cancelAction)
             }
             Button("Focus mode") { setFocused(!isFocused) }
@@ -213,6 +218,16 @@ struct StudyView: View {
 
             if let editor, let menu = editor.shownMenu {
                 SlashMenuView(menu: menu, editor: editor, palette: palette, window: window)
+            }
+            if let editor { PictureBar(editor: editor, palette: palette) }
+
+            if let enlarged {
+                EnlargedPicture(
+                    item: enlarged, palette: palette.card, window: window, isOpen: !isEnlargedClosing,
+                    onClose: { self.enlarged = nil }, close: { isEnlargedClosing = true }
+                )
+                .id(enlarged.block)
+                .transition(.identity)
             }
         }
         .onContinuousHover { phase in
@@ -253,9 +268,10 @@ struct StudyView: View {
                     preview: preview,
                     showQuestion: { setFlipped(false) }
                 )
+                .environment(\.enlarger, Enlarger(current: enlarged?.block, open: enlarge))
                 .background {
                     if let editor {
-                        let kept = [tuningPanel, editor.menuFrame] + (isFocused ? [] : [editButton])
+                        let kept = [tuningPanel, editor.menuFrame, editor.barFrame] + (isFocused ? [] : [editButton])
                         Color.clear.onClickOutside(ignoring: kept, perform: finishEditing)
                     }
                 }
@@ -559,8 +575,8 @@ struct StudyView: View {
             .glassCapsule(tint: palette.control, hoverLight: palette.hoverLight)
         }
         .buttonStyle(.plain)
-        // While editing, Escape ends that first.
-        .keyboardShortcut(editor == nil ? .cancelAction : nil)
+        // While editing, Escape ends that first. An enlarged image goes first too.
+        .keyboardShortcut(editor == nil && enlarged == nil ? .cancelAction : nil)
     }
 
     private func credit(_ artwork: Artwork, _ palette: StudyPalette) -> some View {
@@ -590,7 +606,7 @@ struct StudyView: View {
                     }
                     .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
                     // While editing, they're letters like any other.
-                    .keyboardShortcut(editor == nil ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
+                    .keyboardShortcut(editor == nil && enlarged == nil ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
                 }
             } else {
                 Button { setFlipped(true) } label: { Text("Show answer").textStyle(.labelLarge.face(typeface)) }
@@ -633,9 +649,9 @@ struct StudyView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { previewDock = $0 }
     }
 
-    /// Space turns the card over in either direction.
+    /// Space turns the card over in either direction. With an image enlarged, it puts that away, as in the Finder.
     private var flipShortcut: some View {
-        Button("Flip card") { setFlipped(!session.isFlipped) }
+        Button("Flip card") { if enlarged != nil { isEnlargedClosing = true } else { setFlipped(!session.isFlipped) } }
             .keyboardShortcut(.space, modifiers: [])
             .disabled(editor != nil)
             .opacity(0)
@@ -691,7 +707,13 @@ struct StudyView: View {
 
     // MARK: Actions
 
+    private func enlarge(_ block: Block.ID, _ picture: Picture, from frame: CGRect) {
+        isEnlargedClosing = false
+        enlarged = EnlargedPicture.Item(block: block, picture: picture, start: frame)
+    }
+
     private func toggleEditing() {
+        enlarged = nil
         if editor != nil { return finishEditing() }
         guard preview == nil else { return }
         if let card = session.activeID.flatMap(store.card) { edit(card) }
@@ -699,7 +721,7 @@ struct StudyView: View {
 
     /// Opens the side that's showing to be written on.
     private func edit(_ card: Card) {
-        let editor = PageEditor(card, side: session.isFlipped ? .back : .front)
+        let editor = PageEditor(card, side: session.isFlipped ? .back : .front, pictures: store.pictures)
         editor.finish = finishEditing
         self.editor = editor
         store.cardBeingWritten = card.id
@@ -808,6 +830,7 @@ struct StudyView: View {
     }
 
     private func setFocused(_ isFocused: Bool) {
+        enlarged = nil
         if isFocused {
             wantsInspector = false
             cancelPreview()

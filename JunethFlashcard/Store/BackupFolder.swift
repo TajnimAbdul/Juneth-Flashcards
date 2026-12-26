@@ -85,21 +85,23 @@ final class BackupFolder {
     private var visit: Visit { Visit(bookmark: settings.data(forKey: Key.bookmark), macID: macID) }
 
     /// Copies a backup into the folder, then deletes the original along with the folder it's in.
-    func copy(_ backup: Backup, calendar: Calendar) async {
+    ///
+    /// - Parameter pictures: The folder with the images on the cards.
+    func copy(_ backup: Backup, pictures: URL?, calendar: Calendar) async {
         let visit = visit
         let result = await withCheckedContinuation { done in
-            Self.queue.async { done.resume(returning: Self.copy(backup, visit, calendar)) }
+            Self.queue.async { done.resume(returning: Self.copy(backup, pictures, visit, calendar)) }
         }
         finish(result, visit)
     }
 
     /// The same, but doesn't come back until it's done, for when the app is about to quit. Gives up on a folder that
     /// doesn't answer, and returns false.
-    func copyNow(_ backup: Backup, calendar: Calendar) -> Bool {
+    func copyNow(_ backup: Backup, pictures: URL?, calendar: Calendar) -> Bool {
         let visit = visit, done = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var result: Result<Date, Error>?
         Self.queue.async(qos: .userInitiated) {
-            result = Self.copy(backup, visit, calendar)
+            result = Self.copy(backup, pictures, visit, calendar)
             done.signal()
         }
         guard done.wait(timeout: .now() + Self.patience) == .success, let result else { return false }
@@ -107,9 +109,9 @@ final class BackupFolder {
         return true
     }
 
-    private nonisolated static func copy(_ backup: Backup, _ visit: Visit, _ calendar: Calendar) -> Result<Date, Error> {
+    private nonisolated static func copy(_ backup: Backup, _ pictures: URL?, _ visit: Visit, _ calendar: Calendar) -> Result<Date, Error> {
         defer { try? FileManager.default.removeItem(at: backup.folder.deletingLastPathComponent()) }
-        return Result { try visit.run { try $0.add(backup, calendar: calendar) } }.map { backup.date }
+        return Result { try visit.run { try $0.add(backup, pictures: pictures, calendar: calendar) } }.map { backup.date }
     }
 
     private func finish(_ result: Result<Date, Error>, _ visit: Visit) {
@@ -189,8 +191,9 @@ nonisolated struct BackupCopies {
 
     private var own: URL { folders(in: root).first(where: isOwn) ?? root.appending(path: "\(macName) \(macID)") }
 
-    /// Keeps the latest backup of each day, and lets go of old ones as on this Mac.
-    func add(_ backup: Backup, calendar: Calendar) throws {
+    /// Keeps the latest backup of each day, and lets go of old ones as on this Mac. Each image is only copied once, and
+    /// stays: finding out whether an old backup still needs it could mean downloading them all.
+    func add(_ backup: Backup, pictures: URL?, calendar: Calendar) throws {
         let own = own
         try files.createDirectory(at: own, withIntermediateDirectories: true)
         // Gets its name once it's whole, so one that was cut short is never taken for a backup.
@@ -198,6 +201,8 @@ nonisolated struct BackupCopies {
         try? files.removeItem(at: unfinished)
         try files.copyItem(at: backup.folder, to: unfinished)
         let copy = own.appending(path: backup.folder.lastPathComponent)
+        // First, so a backup is never there without them.
+        if let pictures { try PictureStore.copyMissing(from: pictures, to: Backup(in: own, date: backup.date).pictures) }
         if files.fileExists(atPath: copy.path) { try files.removeItem(at: copy) }
         try files.moveItem(at: unfinished, to: copy)
 

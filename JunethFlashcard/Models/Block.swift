@@ -4,18 +4,27 @@ import Foundation
 nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case title, subtitle, heading, strong, body, bullet, code
-        /// A line across the page, with no text in it.
+        /// A line across the page.
         case separator
+        /// An image.
+        case image
+        /// A YouTube video.
+        case video
 
         var isHeading: Bool {
             switch self {
             case .title, .subtitle, .heading, .strong: true
-            case .body, .bullet, .code, .separator: false
+            case .body, .bullet, .code, .separator, .image, .video: false
             }
         }
 
         /// Whether a block of this kind turns into the title when it's put at the top.
-        var canBeTitle: Bool { self != .code && self != .separator }
+        var canBeTitle: Bool { self != .code && hasText }
+
+        /// One without any has nowhere for the caret to go, so it's selected whole instead.
+        var hasText: Bool { self != .separator && !isMedia }
+
+        var isMedia: Bool { self == .image || self == .video }
     }
 
     /// Goes on top of any text, without changing how the text itself is set.
@@ -47,6 +56,10 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
     var decoration: Decoration?
     /// Only for a separator.
     var weight: Weight?
+    /// Only for an image.
+    var picture: Picture?
+    /// Only for a video.
+    var video: Video?
 
     static func separator(_ weight: Weight) -> Block {
         var block = Block(.separator)
@@ -54,8 +67,20 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
         return block
     }
 
+    static func image(_ picture: Picture) -> Block {
+        var block = Block(.image)
+        block.picture = picture
+        return block
+    }
+
+    static func video(_ video: Video) -> Block {
+        var block = Block(.video)
+        block.video = video
+        return block
+    }
+
     /// Whether there's nothing on it to see.
-    var isBlank: Bool { kind != .separator && text.isBlank }
+    var isBlank: Bool { kind.hasText && text.isBlank }
 
     /// Only its bar or box stays as it was.
     mutating func makeTitle() {

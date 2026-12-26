@@ -28,6 +28,8 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
     var codePadding = 16.0
     /// Above and below a separator.
     var separatorSpace = 16.0
+    /// Above and below an image or a video.
+    var mediaSpace = 14.0
     /// How much darker than the card the block with the caret in it is.
     var caretShade = 0.06
 
@@ -44,8 +46,8 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
         case .subtitle: \.subtitle
         case .heading: \.heading
         case .strong: \.strong
-        // A separator has no text to set.
-        case .body, .separator: \.body
+        // The others have no text to set.
+        case .body, .separator, .image, .video: \.body
         case .bullet: \.bullet
         case .code: \.code
         }
@@ -62,7 +64,7 @@ nonisolated struct PageTuning: Codable, Hashable, Sendable {
         case .subtitle: (.bold, -0.2)
         case .heading: (.semibold, -0.1)
         case .strong: (.semibold, 0)
-        case .body, .bullet, .code, .separator: (.regular, 0)
+        case .body, .bullet, .code, .separator, .image, .video: (.regular, 0)
         }
         return TextStyle(
             face: kind == .code ? .mono : face,
@@ -167,6 +169,10 @@ nonisolated struct PageMetrics {
     /// A separator keeps to its own space on both sides, and so does a heading, which holds it close to what it's the heading of.
     private static func gap(_ upper: Block, _ lower: Block, _ tuning: PageTuning) -> CGFloat {
         if upper.kind == .separator || lower.kind == .separator { return tuning.separatorSpace }
+        if upper.kind.isMedia || lower.kind.isMedia {
+            // A heading below still keeps to what it's the heading of.
+            return max(tuning.mediaSpace, lower.kind.isHeading ? tuning[lower.kind].above : 0)
+        }
         if upper.kind.isHeading { return tuning[upper.kind].below }
         if lower.kind.isHeading { return tuning[lower.kind].above }
         return max(tuning[upper.kind].below, tuning[lower.kind].above)

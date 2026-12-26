@@ -4,10 +4,10 @@ import Foundation
 /// them is worked out here, away from any views.
 ///
 /// The first block is always the title, and the only one. Whatever takes its place becomes it, apart from code
-/// and separators, which stay under it.
+/// and blocks without text, which stay under it.
 nonisolated struct Page: Equatable, Sendable {
     private(set) var blocks: [Block]
-    /// The block the caret is in. A separator has no text for one, so it's selected whole instead.
+    /// The block the caret is in. One without text, such as a separator or an image, is selected whole instead.
     private(set) var focus: Block.ID
     /// What's selected in that block. Empty for a plain caret.
     private(set) var selection: Range<Int>
@@ -109,10 +109,10 @@ nonisolated struct Page: Equatable, Sendable {
         typing = nil
     }
 
-    /// Types text at the caret. Each line of it becomes a block, except in code. On a separator, it goes on a new
-    /// line below.
+    /// Types text at the caret. Each line of it becomes a block, except in code. On a block without text, it
+    /// goes on a new line below.
     mutating func insert(_ string: String) {
-        if block.kind == .separator { leaveBlock() }
+        if !block.kind.hasText { leaveBlock() }
         let lines = block.kind == .code ? [string] : string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         for (number, line) in lines.enumerated() {
             if number > 0 { pressReturn() }
@@ -132,7 +132,7 @@ nonisolated struct Page: Equatable, Sendable {
 
     mutating func pressReturn() {
         if block.kind == .code { return insert("\n") }
-        if block.kind == .separator { return leaveBlock() }
+        if !block.kind.hasText { return leaveBlock() }
         if !selection.isEmpty { delete(selection) }
         if block.text.isEmpty {
             if block.kind == .bullet {
@@ -176,7 +176,7 @@ nonisolated struct Page: Equatable, Sendable {
         if isInTitle {
             // An empty title gives its place to the line below.
             if block.text.isEmpty, blocks.count > 1, blocks[1].kind.canBeTitle { removeTitle() } else { self.block.decoration = nil }
-        } else if block.kind == .separator {
+        } else if !block.kind.hasText {
             blocks.remove(at: index)
             moveToEnd(of: index - 1)
         } else if block.kind == .code {
@@ -190,10 +190,13 @@ nonisolated struct Page: Equatable, Sendable {
             let above = blocks[index - 1]
             if index == 1, above.text.isEmpty {
                 removeTitle()
-            } else if above.kind == .separator, block.text.isEmpty {
+            } else if !above.kind.hasText, block.text.isEmpty {
                 // Takes back the Return that made the line.
                 blocks.remove(at: index)
                 putCaret(in: index - 1, at: 0)
+            } else if above.kind.isMedia {
+                // Only selected at first, as it's more of a loss than a separator.
+                moveToEnd(of: index - 1)
             } else if above.text.isEmpty {
                 // This also takes away a separator.
                 blocks.remove(at: index - 1)
@@ -217,7 +220,7 @@ nonisolated struct Page: Equatable, Sendable {
     /// Forward delete where the text view has nothing of its own to delete.
     mutating func pressDeleteAtEnd() {
         let index = index
-        if block.kind == .separator {
+        if !block.kind.hasText {
             blocks.remove(at: index)
             return index < blocks.count ? putCaret(in: index, at: 0) : moveToEnd(of: index - 1)
         }
@@ -225,6 +228,8 @@ nonisolated struct Page: Equatable, Sendable {
         let below = blocks[index + 1]
         if below.kind == .separator {
             blocks.remove(at: index + 1)
+        } else if below.kind.isMedia, !block.text.isEmpty || index == 0 {
+            putCaret(in: index + 1, at: 0)
         } else if block.text.isEmpty, index == 0 {
             if below.kind.canBeTitle { removeTitle() }
         } else if block.text.isEmpty {
@@ -269,30 +274,39 @@ nonisolated struct Page: Equatable, Sendable {
         }
     }
 
-    /// Puts a separator in place of an empty line, below a line with text in it, or above one from its very start.
-    /// The separator is then selected.
-    mutating func insertSeparator(_ weight: Block.Weight) {
-        let index = index, separator = Block.separator(weight)
+    mutating func insertSeparator(_ weight: Block.Weight) { insertWhole(.separator(weight)) }
+
+    /// Puts a block without text in place of an empty line, below a line with text in it, or above one from its very
+    /// start. It's then selected.
+    mutating func insertWhole(_ new: Block) {
+        if !selection.isEmpty { delete(selection) }
+        let index = index
         if isInTitle {
-            blocks.insert(separator, at: 1)
+            blocks.insert(new, at: 1)
+        } else if !block.kind.hasText {
+            blocks.insert(new, at: index + 1)
         } else if block.text.isEmpty {
-            blocks[index] = separator
+            blocks[index] = new
         } else {
-            blocks.insert(separator, at: selection.lowerBound == 0 ? index : index + 1)
+            blocks.insert(new, at: selection.lowerBound == 0 ? index : index + 1)
         }
-        focus = separator.id
+        focus = new.id
         selection = 0..<0
         typing = nil
     }
 
+    mutating func resize(_ id: Block.ID, to size: Picture.Size) {
+        if let index = blocks.firstIndex(where: { $0.id == id }) { blocks[index].picture?.size = size }
+    }
+
     mutating func toggle(_ decoration: Block.Decoration) {
-        guard block.kind != .code else { return }
+        guard block.kind != .code, block.kind.hasText else { return }
         block.decoration = block.decoration == decoration ? nil : decoration
     }
 
     /// Changes the selected words, or what's typed next when nothing is selected.
     mutating func toggle(_ style: InlineStyles) {
-        guard block.kind != .code, block.kind != .separator else { return }
+        guard block.kind != .code, block.kind.hasText else { return }
         if selection.isEmpty {
             typing = typingStyles.symmetricDifference(style)
         } else {

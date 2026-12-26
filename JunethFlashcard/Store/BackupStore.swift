@@ -1,6 +1,7 @@
 import Foundation
 
-/// A copy of the library, its cards' histories and the learner's settings, as they were at one moment.
+/// A copy of the library, its cards' histories and the learner's settings, as they were at one moment. It only names the
+/// images on the cards. On this Mac, they stay with the library for as long as a backup does.
 nonisolated struct Backup: Identifiable, Hashable, Sendable {
     let folder: URL
     let date: Date
@@ -12,6 +13,8 @@ nonisolated struct Backup: Identifiable, Hashable, Sendable {
     var id: URL { folder }
     var library: URL { folder.appending(path: "library.json") }
     var history: URL { folder.appending(path: "history") }
+    /// In the learner's own folder, and in one fetched from there, the images are beside the backups that share them.
+    var pictures: URL { folder.deletingLastPathComponent().appending(path: "images") }
     private var settingsFile: URL { folder.appending(path: "settings.json") }
 
     private static let restoringSuffix = " before restoring"
@@ -55,7 +58,21 @@ nonisolated struct Backup: Identifiable, Hashable, Sendable {
                 try Data(contentsOf: file).write(to: copy.history.appending(path: file.lastPathComponent))
             }
         }
+        try fetchPictures(for: copy)
         return copy
+    }
+}
+
+private nonisolated extension Backup {
+    /// Only those that the copy names. One that's missing doesn't keep the rest from being restored.
+    func fetchPictures(for copy: Backup) throws {
+        let files = FileManager.default
+        let histories = (try? files.contentsOfDirectory(at: copy.history, includingPropertiesForKeys: nil)) ?? []
+        let named = try ([copy.library] + histories).reduce(into: Set<String>()) { try $0.formUnion(Picture.files(namedIn: Data(contentsOf: $1))) }
+        let present = named.filter { files.fileExists(atPath: pictures.appending(path: $0).path) }
+        guard !present.isEmpty else { return }
+        try files.createDirectory(at: copy.pictures, withIntermediateDirectories: true)
+        for name in present { try Data(contentsOf: pictures.appending(path: name)).write(to: copy.pictures.appending(path: name)) }
     }
 }
 
@@ -143,13 +160,15 @@ nonisolated struct BackupStore: Sendable {
         return backup
     }
 
-    /// Makes today's backup if there isn't one yet, and lets go of old ones.
-    func makeDaily(at date: Date, settings: BackedUpSettings, calendar: Calendar) throws {
+    /// Makes today's backup if there isn't one yet, and lets go of old ones. Returns whether it made one.
+    @discardableResult
+    func makeDaily(at date: Date, settings: BackedUpSettings, calendar: Calendar) throws -> Bool {
         let today = calendar.studyDay(for: date)
         guard files.fileExists(atPath: library.path),
-              !all.contains(where: { !$0.isBeforeRestoring && calendar.studyDay(for: $0.date) == today }) else { return }
+              !all.contains(where: { !$0.isBeforeRestoring && calendar.studyDay(for: $0.date) == today }) else { return false }
         try make(at: date, settings: settings)
         for backup in Self.outdated(all, at: date, calendar: calendar) { try? files.removeItem(at: backup.folder) }
+        return true
     }
 
     /// The backups to let go of. The latest daily ones always stay, however long the app was closed. Of those before

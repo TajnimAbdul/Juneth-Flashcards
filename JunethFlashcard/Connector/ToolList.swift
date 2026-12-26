@@ -137,7 +137,10 @@ nonisolated extension LibraryTools {
                     ],
                     "level": ["type": "integer", "minimum": 0, "maximum": 2, "description": "How far a bullet is indented."],
                     "decoration": ["type": "string", "enum": ["focus", "block"]],
-                    "weight": ["type": "string", "enum": .array(Block.Weight.allCases.map { .string($0.rawValue) }), "description": "Only for a separator."]
+                    "weight": ["type": "string", "enum": .array(Block.Weight.allCases.map { .string($0.rawValue) }), "description": "Only for a separator."],
+                    "file": ["type": "string", "description": "Only for an image. The file it had when it was read."],
+                    "size": ["type": "string", "enum": .array(Picture.Size.allCases.map { .string($0.rawValue) }), "description": "Only for an image."],
+                    "url": ["type": "string", "description": "Only for a video. A link to it on YouTube."]
                 ]
             ]
         ]

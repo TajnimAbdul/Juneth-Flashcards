@@ -25,7 +25,7 @@ struct PageView: View {
                     .layoutValue(key: PageLayout.Slot.self, value: .group(group.blocks))
             }
             if let editor, let index = blocks.firstIndex(where: { $0.id == editor.page.focus }) {
-                BlockPlate(block: blocks[index], color: palette.shaded(tuning.caretShade).color())
+                BlockPlate(block: blocks[index], color: palette.shaded(tuning.caretShade).color(), ink: palette.ink)
                     .keepsUp(isLifted: index == lifted)
                     .accessibilityHidden(true)
                     .layoutValue(key: PageLayout.Slot.self, value: .block(index, isPlate: true))
@@ -46,7 +46,7 @@ struct PageView: View {
                 )
                 .background {
                     if index == lifted {
-                        BlockPlate(block: block, color: palette.shaded(tuning.caretShade).color())
+                        BlockPlate(block: block, color: palette.shaded(tuning.caretShade).color(), ink: palette.ink)
                             .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
                             .transition(.opacity)
                     }
@@ -88,6 +88,7 @@ struct PageView: View {
         switch block.kind {
         case .separator: SeparatorLine.height / 2
         case .code: tuning.codePadding + tuning.code.lineHeight / 2
+        case .image, .video: BlockHandle.size.height / 2
         default: tuning[block.kind].lineHeight / 2
         }
     }
@@ -113,10 +114,17 @@ struct PageView: View {
 private struct BlockPlate: View {
     let block: Block
     let color: Color
+    let ink: Color
 
     var body: some View {
         switch (block.kind, block.decoration) {
         case (.code, _): RoundedRectangle(cornerRadius: Radius.field).fill(color)
+        case (.image, _), (.video, _):
+            // Beside an image that doesn't fill the page, or else only a rim around it.
+            RoundedRectangle(cornerRadius: Radius.field + Spacing.xs)
+                .fill(color)
+                .strokeBorder(ink.opacity(0.35), lineWidth: 1.5)
+                .padding(-Spacing.xs)
         case (_, .block): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, Spacing.xs).padding(.vertical, -Spacing.xs)
         case (.separator, _): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -SeparatorLine.reach)
         default: RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -Spacing.xs)
@@ -201,7 +209,10 @@ private struct BlockView: View {
     let prompt: String?
     let mark: BlockMark?
 
+    @Environment(\.enlarger) private var enlarger
     @State private var codeWidth: CGFloat = 0
+    /// Where an image is on the card, in global coordinates.
+    @State private var pictureFrame = CGRect.zero
 
     /// Fills the page's width. The page takes the clicks on it, along with those near it.
     private func separator(_ weight: Block.Weight) -> some View {
@@ -225,6 +236,72 @@ private struct BlockView: View {
             .accessibilityLabel(label)
     }
 
+    /// An image or a video. While the page is written on, a click selects it. Otherwise it enlarges the image or plays
+    /// the video.
+    @ViewBuilder
+    private var media: some View {
+        let content = Group {
+            if let picture = block.picture {
+                PictureFrame(picture: picture) { self.picture(picture) }
+            } else if let video = block.video {
+                VideoView(video: video, palette: palette, canPlay: editor == nil).allowsHitTesting(editor == nil)
+            }
+        }
+        .opacity(mark == .removed ? 0.3 : 1)
+        .background {
+            if let mark, mark != .removed {
+                RoundedRectangle(cornerRadius: Radius.field + Spacing.xs).fill(palette.wash.color()).padding(-Spacing.xs)
+            }
+        }
+        if let editor {
+            content
+                .contentShape(.rect)
+                .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { _ in editor.selectWhole(block.id) })
+                .contextMenu { choices(editor) }
+                .overlay(alignment: .top) {
+                    BlockTextEditor(block: block, editor: editor, look: look, label: label).frame(width: 0, height: 0)
+                }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.frames[block.id] = $0 }
+        } else {
+            content
+        }
+    }
+
+    @ViewBuilder
+    private func picture(_ picture: Picture) -> some View {
+        let view = PictureView(picture: picture, palette: palette)
+        if editor == nil, let enlarger {
+            view
+                .opacity(enlarger.current == block.id ? 0 : 1)
+                .contentShape(PictureView.shape)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { pictureFrame = $0 }
+                .onTapGesture { enlarger.open(block.id, picture, pictureFrame) }
+                .pointerStyle(.zoomIn)
+                .accessibilityElement()
+                .accessibilityLabel(label)
+                .accessibilityAddTraits([.isImage, .isButton])
+                .accessibilityAction { enlarger.open(block.id, picture, pictureFrame) }
+        } else {
+            view.accessibilityElement().accessibilityLabel(label).accessibilityAddTraits(.isImage)
+        }
+    }
+
+    @ViewBuilder
+    private func choices(_ editor: PageEditor) -> some View {
+        if let size = block.picture?.size {
+            Picker("Size", selection: Binding { size } set: { editor.resize(block.id, to: $0) }) {
+                ForEach(Picture.Size.allCases) { Text($0.name) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        Button(block.kind == .image ? "Copy image" : "Copy link", systemImage: "doc.on.doc") {
+            editor.selectWhole(block.id)
+            editor.copyBlock()
+        }
+        Button("Delete", systemImage: "trash", role: .destructive) { editor.remove(block.id) }
+    }
+
     private var style: TextStyle { tuning.style(block.kind, face) }
 
     private var look: TextLook {
@@ -234,6 +311,8 @@ private struct BlockView: View {
     var body: some View {
         if block.kind == .separator {
             separator(block.weight ?? .regular).transition(.identity)
+        } else if block.kind.isMedia {
+            media.transition(.identity)
         } else if block.kind == .code {
             code.transition(.identity)
         } else {
@@ -277,6 +356,8 @@ private struct BlockView: View {
         case .bullet: "Bullet"
         case .code: "Code"
         case .separator: "Separator"
+        case .image: "Image"
+        case .video: "Video"
         }
     }
 

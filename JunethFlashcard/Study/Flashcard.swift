@@ -83,6 +83,7 @@ struct Flashcard: View {
             .id(card.id)
             .transition(.opacity)
         }
+        .environment(\.isFaceUp, isFlipped == (side == .back))
         .contentTransition(.identity)
         .padding(Spacing.card)
         .background {

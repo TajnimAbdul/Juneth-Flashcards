@@ -38,6 +38,52 @@ extension StudyScreenTests {
 }
 
 extension StudyScreenTests {
+    /// Enlarges an image on the card being studied.
+    @MainActor
+    @Suite(.serialized, .timeLimit(.minutes(1)))
+    struct Enlarging {
+        @Test func aClickEnlargesAndEscapeSpaceOrAClickPutsItBack() async throws {
+            let store = LibraryStore(fileURL: nil), deck = store.createDeck("Images")
+            let picture = try #require(store.pictures.add(TestImage.data(1200, 600)))
+            _ = store.addCards([CardText(front: [Block(.title, "What is it?"), .image(picture)], back: [Block(.title, "A")])], toDeck: deck.id)
+            let screen = try await StudyScreen(store: store, deck: deck.id)
+            defer { screen.window.close() }
+            for way in ["escape", "space", "click"] {
+                try await screen.click("Image")
+                #expect(await screen.becomes { screen.find("Enlarged image") != nil }, "\(way)")
+                try await screen.settle(500)
+                switch way {
+                case "escape": try await screen.press("\u{1B}", code: 53)
+                case "space": try await screen.press(" ", code: 49)
+                default: try await screen.click(at: CGPoint(x: 20, y: 450))
+                }
+                #expect(await screen.becomes { screen.find("Enlarged image") == nil }, "\(way)")
+                #expect(!screen.session.isFlipped && !screen.hasLeft)
+            }
+            try await screen.press(" ", code: 49)
+            #expect(await screen.becomes { screen.session.isFlipped })
+        }
+
+        @Test func whileEditingAClickSelectsInstead() async throws {
+            let store = LibraryStore(fileURL: nil), deck = store.createDeck("Images")
+            let picture = try #require(store.pictures.add(TestImage.data(1200, 600)))
+            _ = store.addCards([CardText(front: [Block(.title, "What is it?"), .image(picture)], back: [Block(.title, "A"), .image(picture)])], toDeck: deck.id)
+            let screen = try await StudyScreen(store: store, deck: deck.id)
+            defer { screen.window.close() }
+            let id = try #require(screen.session.activeID)
+            try await screen.press("e", code: 14, .command)
+            #expect(await screen.becomes { store.cardBeingWritten == id })
+            try await screen.click("Image")
+            #expect(store.cardBeingWritten == id && screen.find("Enlarged image") == nil)
+            try await screen.click("Large")
+            #expect(store.cardBeingWritten == id)
+            try await screen.press("e", code: 14, .command)
+            #expect(store.card(id)?.front.last?.picture?.size == .large)
+        }
+    }
+}
+
+extension StudyScreenTests {
     /// What the study screen does when Claude changes the cards on it.
     @MainActor
     @Suite(.serialized, .timeLimit(.minutes(1)))

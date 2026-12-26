@@ -90,15 +90,16 @@ private extension CALayer {
     }
 }
 
-/// Types into itself, and leaves everything that reaches past its own block to the `PageEditor`. A separator has
-/// one too, never seen and always empty, to take the keys while it's selected.
+/// Types into itself, and leaves everything that reaches past its own block to the `PageEditor`. A block
+/// without text, such as a separator or an image, has one too, never seen and always empty, to take the keys while it's
+/// selected.
 final class BlockTextView: NSTextView {
     static let unlimited = CGSize(width: 100_000, height: 100_000)
 
     let id: Block.ID
     let editor: PageEditor
 
-    private let isSeparator: Bool
+    private let isWhole: Bool
     private var look: TextLook?
     /// True while the text or selection is being set from the page, which has no need to hear of it.
     private var isAdopting = false
@@ -115,7 +116,7 @@ final class BlockTextView: NSTextView {
         let isCode = kind == .code
         self.id = id
         self.editor = editor
-        isSeparator = kind == .separator
+        isWhole = !kind.hasText
         let storage = NSTextContentStorage()
         let manager = NSTextLayoutManager()
         let container = NSTextContainer(size: Self.unlimited)
@@ -170,7 +171,7 @@ final class BlockTextView: NSTextView {
         self.look = look
         setText(text)
         if isRestyled {
-            insertionPointColor = isSeparator ? .clear : look.ink.nsColor
+            insertionPointColor = isWhole ? .clear : look.ink.nsColor
             // The system's selection colour suits the app's appearance, which a deck's colours can go against.
             selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]
             typingAttributes = look.attributes(isFirstResponder ? editor.page.typingStyles : [])
@@ -276,7 +277,7 @@ final class BlockTextView: NSTextView {
     // MARK: Typing
 
     override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
-        guard !isSeparator, super.shouldChangeText(in: range, replacementString: replacementString) else { return false }
+        guard !isWhole, super.shouldChangeText(in: range, replacementString: replacementString) else { return false }
         inserted = replacementString ?? ""
         return true
     }
@@ -296,7 +297,7 @@ final class BlockTextView: NSTextView {
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         // Dictation can put in several lines at once, each of which is a block.
-        guard editor.page.focus == id, !isSeparator, !text.contains("\n") else { return editor.type(text) }
+        guard editor.page.focus == id, !isWhole, !text.contains("\n") else { return editor.type(text) }
         super.insertText(string, replacementRange: replacementRange)
     }
 
@@ -342,6 +343,8 @@ final class BlockTextView: NSTextView {
         switch item.action {
         case #selector(undo(_:)): editor.undoManager.canUndo
         case #selector(redo(_:)): editor.undoManager.canRedo
+        case #selector(paste(_:)): Pasted.isAvailable(on: editor.board)
+        case #selector(copy(_:)), #selector(cut(_:)): isWhole ? editor.page.block.kind.isMedia : super.validateUserInterfaceItem(item)
         default: super.validateUserInterfaceItem(item)
         }
     }
@@ -351,8 +354,16 @@ final class BlockTextView: NSTextView {
     override var writablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
     override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
 
-    override func paste(_ sender: Any?) {
-        if let string = NSPasteboard.general.string(forType: .string) { editor.insert(string) }
+    override func paste(_ sender: Any?) { editor.paste() }
+
+    override func copy(_ sender: Any?) {
+        if isWhole { editor.copyBlock() } else { super.copy(sender) }
+    }
+
+    override func cut(_ sender: Any?) {
+        guard isWhole else { return super.cut(sender) }
+        editor.copyBlock()
+        editor.remove(id)
     }
 
     // MARK: Places

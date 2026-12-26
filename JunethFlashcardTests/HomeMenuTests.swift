@@ -214,6 +214,8 @@ struct HomeMenuTests {
             eventNumber: 0, clickCount: 0, pressure: 0
         ))
         window.pointer = event.locationInWindow
+        // Nothing is hovered over in a window that's under another.
+        window.orderFrontRegardless()
         window.contentView?.mouseMoved(with: event)
         try await settle()
     }
