@@ -15,7 +15,11 @@ struct JunethFlashcardApp: App {
         FontLibrary.registerBundledFonts()
         let store = LibraryStore(fileURL: AppInfo.isRunningTests ? nil : LibraryStore.defaultFileURL)
         _store = State(initialValue: store)
-        if !AppInfo.isRunningTests { LibraryLink.listen { LibraryTools(store: store).run($0) } }
+        guard !AppInfo.isRunningTests else { return }
+        LibraryLink.listen { LibraryTools(store: store).run($0) }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { store.prepareToQuit() }
+        }
     }
 
     var body: some Scene {
@@ -41,7 +45,7 @@ enum AppInfo {
 }
 
 /// The learner's light or dark choice. Follows the system until they pick one.
-enum Appearance: String {
+nonisolated enum Appearance: String {
     case system, light, dark
 
     static let storageKey = "appearance"

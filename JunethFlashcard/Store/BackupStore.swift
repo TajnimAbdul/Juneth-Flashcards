@@ -1,0 +1,168 @@
+import Foundation
+
+/// A copy of the library, its cards' histories and the learner's settings, as they were at one moment.
+nonisolated struct Backup: Identifiable, Hashable, Sendable {
+    let folder: URL
+    let date: Date
+    /// Made just before an older backup was restored, so that can be undone. The others are made once a day.
+    let isBeforeRestoring: Bool
+    /// The date of the backup that was restored then. The first ones made before restoring don't say.
+    let restored: Date?
+
+    var id: URL { folder }
+    var library: URL { folder.appending(path: "library.json") }
+    var history: URL { folder.appending(path: "history") }
+    private var settingsFile: URL { folder.appending(path: "settings.json") }
+
+    private static let restoringSuffix = " before restoring"
+    /// In UTC, so the order holds in any time zone. A colon isn't allowed in a file's name.
+    private static let format = Date.ISO8601FormatStyle(timeSeparator: .omitted)
+
+    init(in parent: URL, date: Date, isBeforeRestoring: Bool = false, restored: Date? = nil) {
+        self.date = date
+        self.isBeforeRestoring = isBeforeRestoring || restored != nil
+        self.restored = restored
+        let suffix = self.isBeforeRestoring ? Self.restoringSuffix + (restored.map { " " + $0.formatted(Self.format) } ?? "") : ""
+        folder = parent.appending(path: date.formatted(Self.format) + suffix)
+    }
+
+    /// `nil` for a folder that isn't a backup, or is one that wasn't finished.
+    init?(folder: URL) {
+        let parts = folder.lastPathComponent.components(separatedBy: Self.restoringSuffix)
+        guard let date = try? Date(parts[0], strategy: Self.format) else { return nil }
+        isBeforeRestoring = parts.count > 1
+        restored = parts.count > 1 ? try? Date(parts[1].trimmingCharacters(in: .whitespaces), strategy: Self.format) : nil
+        self.folder = folder
+        self.date = date
+    }
+
+    func read() throws -> Library { try JSONDecoder().decode(Library.self, from: Data(contentsOf: library)) }
+
+    /// `nil` in backups from before settings were kept.
+    var settings: BackedUpSettings? {
+        (try? Data(contentsOf: settingsFile)).flatMap { try? JSONDecoder().decode(BackedUpSettings.self, from: $0) }
+    }
+
+    /// Copies it to a temporary folder. It's read file by file, which waits for any that are still in the cloud.
+    func fetched() throws -> Backup {
+        let files = FileManager.default
+        let copy = Backup(in: files.temporaryDirectory.appending(path: UUID().uuidString), date: date, isBeforeRestoring: isBeforeRestoring, restored: restored)
+        try files.createDirectory(at: copy.history, withIntermediateDirectories: true)
+        try Data(contentsOf: library).write(to: copy.library)
+        if files.fileExists(atPath: settingsFile.path) { try Data(contentsOf: settingsFile).write(to: copy.settingsFile) }
+        if files.fileExists(atPath: history.path) {
+            for file in try files.contentsOfDirectory(at: history, includingPropertiesForKeys: nil) {
+                try Data(contentsOf: file).write(to: copy.history.appending(path: file.lastPathComponent))
+            }
+        }
+        return copy
+    }
+}
+
+/// The settings that aren't in the library but should come along to a new Mac.
+nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
+    var appearance: String?
+    var savedColors: String?
+
+    init(from defaults: UserDefaults) {
+        appearance = defaults.string(forKey: Appearance.storageKey)
+        savedColors = defaults.string(forKey: SavedColors.storageKey)
+    }
+
+    func apply(to defaults: UserDefaults) {
+        for (key, value) in [(Appearance.storageKey, appearance), (SavedColors.storageKey, savedColors)] {
+            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+        }
+    }
+}
+
+/// A backup and how much is in it, for the list to choose from.
+nonisolated struct BackupSummary: Identifiable, Hashable, Sendable {
+    let backup: Backup
+    let deckCount: Int
+    let cardCount: Int
+    /// The other Mac it was made on. `nil` for one from this Mac.
+    let mac: String?
+
+    var id: Backup.ID { backup.id }
+
+    /// `nil` if it can't be read, and so can't be restored.
+    init?(_ backup: Backup, from mac: String? = nil) {
+        guard let library = try? backup.read() else { return nil }
+        self.backup = backup
+        self.mac = mac
+        deckCount = library.decks.count
+        cardCount = library.decks.map(\.cards.count).reduce(0, +)
+    }
+}
+
+/// Keeps the backups in a folder beside the library. The files are copied as they are, which takes next to no room on
+/// a Mac's disk: a copy shares its data with the original until one of them changes.
+nonisolated struct BackupStore: Sendable {
+    /// How many daily backups are kept before they're thinned out to one a week.
+    static let dailyCount = 14
+    /// How many days a weekly backup is kept: 13 weeks.
+    static let weeklyDays = 91
+    /// How many days one made before restoring is kept.
+    static let restoringDays = 30
+
+    let library: URL
+    let history: URL
+
+    private var folder: URL { library.deletingLastPathComponent().appending(path: "backups") }
+    private var files: FileManager { .default }
+
+    /// Newest first.
+    var all: [Backup] { Self.backups(in: folder) }
+
+    static func backups(in folder: URL) -> [Backup] {
+        let folders = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return folders.compactMap(Backup.init).sorted { $0.date > $1.date }
+    }
+
+    /// Goes beside the others unless it's given another `folder`. Pass `restored`, a backup's date, for one made just
+    /// before that's restored.
+    @discardableResult
+    func make(at date: Date, settings: BackedUpSettings, restored: Date? = nil, in other: URL? = nil) throws -> Backup {
+        let folder = other ?? folder
+        var backup = Backup(in: folder, date: date, restored: restored)
+        while files.fileExists(atPath: backup.folder.path) {
+            backup = Backup(in: folder, date: backup.date.addingTimeInterval(1), restored: restored)
+        }
+        // Gets its name once it's whole, so one that was cut short is never taken for a backup.
+        let unfinished = folder.appending(path: "unfinished")
+        try? files.removeItem(at: unfinished)
+        try files.createDirectory(at: unfinished, withIntermediateDirectories: true)
+        try files.copyItem(at: library, to: unfinished.appending(path: library.lastPathComponent))
+        if files.fileExists(atPath: history.path) {
+            try files.copyItem(at: history, to: unfinished.appending(path: history.lastPathComponent))
+        }
+        try JSONEncoder().encode(settings).write(to: unfinished.appending(path: "settings.json"))
+        try files.moveItem(at: unfinished, to: backup.folder)
+        return backup
+    }
+
+    /// Makes today's backup if there isn't one yet, and lets go of old ones.
+    func makeDaily(at date: Date, settings: BackedUpSettings, calendar: Calendar) throws {
+        let today = calendar.studyDay(for: date)
+        guard files.fileExists(atPath: library.path),
+              !all.contains(where: { !$0.isBeforeRestoring && calendar.studyDay(for: $0.date) == today }) else { return }
+        try make(at: date, settings: settings)
+        for backup in Self.outdated(all, at: date, calendar: calendar) { try? files.removeItem(at: backup.folder) }
+    }
+
+    /// The backups to let go of. The latest daily ones always stay, however long the app was closed. Of those before
+    /// them, the first of each week does, so the choice is the same every day.
+    static func outdated(_ backups: [Backup], at date: Date, calendar: Calendar) -> [Backup] {
+        func age(_ backup: Backup) -> Int {
+            calendar.dateComponents([.day], from: calendar.studyDay(for: backup.date), to: calendar.studyDay(for: date)).day ?? 0
+        }
+        func week(_ backup: Backup) -> Date? { calendar.dateInterval(of: .weekOfYear, for: calendar.studyDay(for: backup.date))?.start }
+
+        let daily = backups.filter { !$0.isBeforeRestoring }.sorted { $0.date < $1.date }
+        var weeks: Set<Date?> = []
+        let firstOfWeek = Set(daily.filter { weeks.insert(week($0)).inserted })
+        return daily.dropLast(dailyCount).filter { age($0) > weeklyDays || !firstOfWeek.contains($0) }
+            + backups.filter { $0.isBeforeRestoring && age($0) > restoringDays }
+    }
+}

@@ -13,6 +13,11 @@ final class LibraryStore {
     @ObservationIgnored var cardBeingWritten: Card.ID?
     @ObservationIgnored private let histories: HistoryStore
     @ObservationIgnored private let fileURL: URL?
+    @ObservationIgnored private let backups: BackupStore?
+    /// Where backups are copied to as well, if the learner has chosen somewhere.
+    let backupFolder: BackupFolder
+    @ObservationIgnored private let settings: UserDefaults
+    @ObservationIgnored private var isQuitting = false
     @ObservationIgnored private let now: () -> Date
     /// The last day the screens were told about.
     @ObservationIgnored private var knownDay: Date
@@ -20,16 +25,28 @@ final class LibraryStore {
     @ObservationIgnored private let logger = Logger(subsystem: "me.abdul.tajnim.JunethFlashcard", category: "Library")
 
     /// Pass `fileURL: nil` to keep the library in memory, as tests and previews do.
-    init(fileURL: URL?, now: @escaping () -> Date = { .now }) {
+    init(fileURL: URL?, settings: UserDefaults = .standard, now: @escaping () -> Date = { .now }) {
         self.fileURL = fileURL
         self.now = now
-        histories = HistoryStore(folder: fileURL?.deletingLastPathComponent().appending(path: "history"))
+        self.settings = settings
+        backupFolder = BackupFolder(settings: settings)
+        let history = fileURL?.deletingLastPathComponent().appending(path: "history")
+        histories = HistoryStore(folder: history)
+        backups = if let fileURL, let history { BackupStore(library: fileURL, history: history) } else { nil }
         let today = calendar.studyDay(for: now())
         knownDay = today
         library = Self.load(from: fileURL) ?? SampleLibrary.make(
             today: today,
             tomorrow: calendar.date(byAdding: .day, value: 1, to: today) ?? today
         )
+        // Before anything changes. A file that couldn't be read has been moved, so it isn't backed up.
+        backUpForToday()
+        tidyUp()
+        copyToFolder()
+    }
+
+    /// For a library that has just been read.
+    private func tidyUp() {
         library.tidyOrder()
         // A card is deleted if it's left blank, unless the app didn't get to quit properly.
         for card in library.decks.flatMap(\.cards) where card.isBlank { putAwayBlank(card.id) }
@@ -83,6 +100,8 @@ final class LibraryStore {
     func noticeNewDay() {
         let day = calendar.studyDay(for: now())
         guard day != knownDay else { return }
+        backUpForToday()
+        copyToFolder()
         withMutation(keyPath: \.today) { knownDay = day }
     }
 
@@ -498,6 +517,98 @@ final class LibraryStore {
         }
     }
 
+    // MARK: Backups
+
+    private func backUpForToday() {
+        do {
+            try backups?.makeDaily(at: now(), settings: BackedUpSettings(from: settings), calendar: calendar)
+        } catch {
+            logger.error("Could not back up the library: \(error.localizedDescription)")
+        }
+    }
+
+    /// Starts copying backups to a folder, beginning with how things are now.
+    func chooseBackupFolder(_ url: URL) throws {
+        try backupFolder.choose(url)
+        copyToFolder()
+    }
+
+    /// Copies how things are now to the learner's folder, in place of today's earlier copy.
+    private func copyToFolder() {
+        guard let backup = makeCopy() else { return }
+        let folder = backupFolder, calendar = calendar
+        if isQuitting {
+            // One that doesn't answer isn't asked again.
+            isQuitting = folder.copyNow(backup, calendar: calendar)
+        } else {
+            Task { await folder.copy(backup, calendar: calendar) }
+        }
+    }
+
+    /// A backup in a temporary folder, so it can be sent off while the library goes on changing. `nil` if there's
+    /// nowhere to send it, or nothing has been saved yet.
+    private func makeCopy() -> Backup? {
+        guard backupFolder.isChosen, let backups, let fileURL, FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        do {
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            return try backups.make(at: now(), settings: BackedUpSettings(from: settings), in: folder)
+        } catch {
+            logger.error("Could not copy the library: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// Makes a last copy. Screens save what's being written as the app quits, and may do so after this, so until then
+    /// every save makes another.
+    func prepareToQuit() {
+        isQuitting = true
+        copyToFolder()
+    }
+
+    /// Backups from other Macs, out of the learner's folder, and how many of them couldn't be read.
+    func backupsFromOtherMacs() async -> (backups: [BackupSummary], unreadable: Int) { await backupFolder.fromOtherMacs() }
+
+    /// This Mac's own, newest first, without any that can't be read. They're read away from the main thread, as there
+    /// can be dozens.
+    func backupSummaries() async -> [BackupSummary] {
+        guard let backups else { return [] }
+        return await Task.detached { backups.all.compactMap { BackupSummary($0) } }.value
+    }
+
+    /// One from another Mac is brought over first.
+    func restore(_ summary: BackupSummary) async throws {
+        guard summary.mac != nil else { return try restore(summary.backup) }
+        let backup = try await backupFolder.fetch(summary.backup)
+        defer { try? FileManager.default.removeItem(at: backup.folder.deletingLastPathComponent()) }
+        try restore(backup)
+    }
+
+    /// Puts everything back to how it was in a backup, after making one of how it is now. If it can't, it throws, and
+    /// everything stays as it was.
+    func restore(_ backup: Backup) throws {
+        guard let backups else { return }
+        var restored = try backup.read()
+        // What was in the bin has as many days left as it had then.
+        let elapsed = now().timeIntervalSince(backup.date)
+        for index in restored.bin.indices { restored.bin[index].deletedOn += elapsed }
+
+        // The library is only on disk once something in it has changed.
+        try write(library)
+        let current = try backups.make(at: now(), settings: BackedUpSettings(from: settings), restored: backup.date)
+        do {
+            try histories.replaceAll(with: backup.history)
+            try write(restored)
+        } catch {
+            try? histories.replaceAll(with: current.history)
+            throw error
+        }
+        library = restored
+        pastSchedules = [:]
+        backup.settings?.apply(to: settings)
+        tidyUp()
+        copyToFolder()
+    }
+
     // MARK: Disk
 
     private static func load(from url: URL?) -> Library? {
@@ -522,14 +633,19 @@ final class LibraryStore {
     }
 
     private func save() {
-        guard let fileURL else { return }
         do {
-            try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(library).write(to: fileURL, options: .atomic)
+            try write(library)
         } catch {
             logger.error("Could not save the library: \(error.localizedDescription)")
         }
+        if isQuitting { copyToFolder() }
+    }
+
+    private func write(_ library: Library) throws {
+        guard let fileURL else { return }
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(library).write(to: fileURL, options: .atomic)
     }
 }

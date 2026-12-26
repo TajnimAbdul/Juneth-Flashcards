@@ -6,6 +6,7 @@ struct HomeActions {
     let createDeck: (() -> Void)?
     /// `nil` inside a folder, as folders don't go in one another.
     let addFolder: (() -> Void)?
+    let restoreFromBackup: () -> Void
 }
 
 /// What the study screen lets the menu bar do. Missing on the home screen.
@@ -43,6 +44,8 @@ struct AppCommands: Commands {
                 Button("Finish Review", action: store.finishReview).disabled(home == nil)
             }
             NewCardLimitPicker(store: store).labelStyle(.titleOnly)
+            Divider()
+            Button("Restore from Backup…") { home?.restoreFromBackup() }.disabled(home == nil)
         }
         CommandGroup(before: .toolbar) {
             Button(study?.isFocused == true ? "Exit Focus Mode" : "Enter Focus Mode") { study?.toggleFocus() }

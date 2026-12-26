@@ -19,6 +19,7 @@ struct HomeView: View {
         var limit: CGFloat = 0
     }
     @State private var carouselPosition = 0.0
+    @State private var isChoosingBackup = false
 
     private static let contentWidth: CGFloat = 1152
 
@@ -51,7 +52,7 @@ struct HomeView: View {
                     )
                 }
 
-            SettingsMenu()
+            SettingsMenu(restoreFromBackup: restoreFromBackup)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(Spacing.lg)
         }
@@ -60,6 +61,7 @@ struct HomeView: View {
         .draggedTileOnTop()
         .ignoresSafeArea()
         .focusedSceneValue(\.homeActions, actions)
+        .sheet(isPresented: $isChoosingBackup) { BackupPicker() }
         .onDisappear(perform: finishNaming)
         // Claude can delete the folder that's open.
         .onChange(of: openFolderID != nil && openFolder == nil) { _, isGone in
@@ -73,7 +75,8 @@ struct HomeView: View {
     private var actions: HomeActions {
         HomeActions(
             createDeck: isBinOpen ? nil : { createDeck() },
-            addFolder: openFolderID == nil ? { addFolder() } : nil
+            addFolder: openFolderID == nil ? { addFolder() } : nil,
+            restoreFromBackup: restoreFromBackup
         )
     }
 
@@ -126,6 +129,11 @@ struct HomeView: View {
             let folder = store.createFolder()
             naming = Naming(id: folder.id, name: folder.title, isNew: true)
         }
+    }
+
+    private func restoreFromBackup() {
+        finishNaming()
+        isChoosingBackup = true
     }
 
     private func finishNaming() {
@@ -374,6 +382,8 @@ private struct ReviewGreeting: View {
 }
 
 private struct SettingsMenu: View {
+    let restoreFromBackup: () -> Void
+
     @Environment(LibraryStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
@@ -392,6 +402,11 @@ private struct SettingsMenu: View {
                 Button("Finish review", systemImage: "checkmark.circle", action: store.finishReview)
             }
             NewCardLimitPicker(store: store)
+            Divider()
+            if store.backupFolder.hasProblem {
+                Button("Backups aren't being copied…", systemImage: "exclamationmark.triangle", action: restoreFromBackup)
+            }
+            Button("Restore from backup…", systemImage: "clock.arrow.circlepath", action: restoreFromBackup)
         } label: {
             Image(systemName: "gearshape")
                 .font(.system(size: 16, weight: .medium))
@@ -402,7 +417,12 @@ private struct SettingsMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Settings")
-        .accessibilityLabel("Settings")
+        .overlay(alignment: .topTrailing) {
+            if store.backupFolder.hasProblem {
+                Circle().fill(Color.hard).frame(width: 10, height: 10).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .help(store.backupFolder.hasProblem ? "Settings. Backups aren't being copied." : "Settings")
+        .accessibilityLabel(store.backupFolder.hasProblem ? "Settings, backups aren't being copied" : "Settings")
     }
 }

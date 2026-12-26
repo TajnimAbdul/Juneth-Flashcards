@@ -36,6 +36,25 @@ final class HistoryStore {
         }
     }
 
+    /// Puts the histories from a backup in place of all of these. An old backup may have none.
+    func replaceAll(with copy: URL) throws {
+        guard let folder else { return }
+        let files = FileManager.default
+        let incoming = folder.deletingLastPathComponent().appending(path: "history-incoming")
+        try? files.removeItem(at: incoming)
+        if files.fileExists(atPath: copy.path) {
+            try files.copyItem(at: copy, to: incoming)
+        } else {
+            try files.createDirectory(at: incoming, withIntermediateDirectories: true)
+        }
+        if files.fileExists(atPath: folder.path) {
+            _ = try files.replaceItemAt(folder, withItemAt: incoming)
+        } else {
+            try files.moveItem(at: incoming, to: folder)
+        }
+        histories = [:]
+    }
+
     /// For cards that are gone for good.
     func forget(_ ids: some Sequence<Card.ID>) {
         for id in ids {
