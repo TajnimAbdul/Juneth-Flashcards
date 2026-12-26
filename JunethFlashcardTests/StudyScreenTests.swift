@@ -93,6 +93,34 @@ extension StudyScreenTests {
             #expect(await review.becomes { !review.hasLeft && review.session.queue.count < queue.count && review.session.queue.allSatisfy { store.card($0) != nil } })
         }
 
+        /// The learner's own new card isn't taken for one of Claude's, which would put it in the queue twice.
+        @Test(arguments: [[], ["A"]]) func aCardTheLearnerAddsIsInTheQueueOnce(titles: [String]) async throws {
+            let deck = store.createDeck("Studied").id
+            _ = store.addCards(titles.map { CardText(front: [Block(.title, $0)], back: [Block(.title, "Answer")]) }, toDeck: deck)
+            let screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            try await screen.click("Add a card to Studied")
+            #expect(await screen.becomes { store.cardBeingWritten != nil })
+            try await screen.settle(400)
+            let ids = try #require(store.deck(deck)).cards.map(\.id)
+            #expect(ids.count == titles.count + 1)
+            #expect(screen.session.queue == ids && screen.session.allCards == ids)
+            #expect(screen.session.activeID == ids.last && screen.session.turn == 0)
+        }
+
+        /// It's still in the deck for a moment after it has left the session, and mustn't be put back.
+        @Test func aCardTheLearnerDeletesStaysGone() async throws {
+            let deck = makeDeck("A", "B"), screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            let ids = screen.session.queue
+            try await screen.click("Show inspector")
+            try await screen.click("Delete card")
+            #expect(await screen.becomes { store.card(ids[0]) == nil })
+            try await screen.settle(400)
+            #expect(screen.session.allCards == [ids[1]] && screen.session.queue == [ids[1]])
+            #expect(screen.session.activeID == ids[1] && screen.session.turn == 1)
+        }
+
         @Test func aCardComesUpInADeckThatWasEmpty() async throws {
             let deck = store.createDeck("Empty").id, screen = try await StudyScreen(store: store, deck: deck)
             defer { screen.window.close() }

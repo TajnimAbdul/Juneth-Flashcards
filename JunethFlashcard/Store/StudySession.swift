@@ -62,8 +62,9 @@ final class StudySession: Identifiable {
     }
 
     /// Puts cards that were made elsewhere at the end of the queue. The one on the stage stays there, and if there's
-    /// none, the first of them comes up.
+    /// none, the first of them comes up. Any it already has are left out.
     func join(_ ids: [Card.ID]) {
+        let ids = ids.filter { !allCards.contains($0) }
         allCards += ids
         queue += ids
         guard activeID == nil, let first = ids.first else { return }

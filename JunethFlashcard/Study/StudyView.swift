@@ -132,7 +132,7 @@ struct StudyView: View {
         .background { shortcuts }
         .background {
             LibraryWatcher(session: session, cardsGone: cardsAreGone, cardsAdded: { ids in
-                withAnimation(Motion.queue) { session.join(ids) }
+                withAnimation(Motion.queue) { session.join(ids.filter { store.card($0) != nil }) }
             }, deckGone: leave)
         }
         .background {
@@ -716,8 +716,13 @@ struct StudyView: View {
             edit(card)
             return nil
         }
-        guard let id = store.addBlankCard(toDeck: deckID) else { return nil }
-        withAnimation(Motion.flip(reduced: reduceMotion)) { session.add(id) }
+        // Both at once. In between, `LibraryWatcher` would take it for a card of Claude's and add it as well.
+        let added = withAnimation(Motion.flip(reduced: reduceMotion)) {
+            let id = store.addBlankCard(toDeck: deckID)
+            if let id { session.add(id) }
+            return id
+        }
+        guard let id = added else { return nil }
         newCardID = id
         if let card = store.card(id) { edit(card) }
         return id
