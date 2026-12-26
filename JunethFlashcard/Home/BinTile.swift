@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The folder of recently deleted things. Unlike the neat stack in `FolderTile`, its cards lie all over the place
-/// behind the front one, and spill out on hover. It has grid lines in place of a ribbon.
+/// behind the front one, and spill out on hover. There's one for each thing in it, up to six. It has grid lines in
+/// place of a ribbon.
 struct BinTile: View {
     /// Marks that what's being dragged would be deleted.
     var isTarget = false
@@ -23,7 +24,7 @@ struct BinTile: View {
         let spilled: (x: CGFloat, y: CGFloat, angle: Double)
     }
 
-    /// From the back to the front.
+    /// From the back to the front. They're filled from the front, where a card shows the most.
     private static let places = [
         Place(size: CGSize(width: 168, height: 100), rest: (-70, -42, -7), spilled: (-77, -45, -10)),
         Place(size: CGSize(width: 160, height: 96), rest: (78, -40, 6), spilled: (85, -44, 8)),
@@ -42,9 +43,7 @@ struct BinTile: View {
                 .scaleEffect(isHovered ? 0.93 : 1)
                 .offset(y: isHovered ? 3 : 0)
                 .animation(spring(), value: isHovered)
-                .background {
-                    if !store.binnedItems.isEmpty { heap.transition(.opacity) }
-                }
+                .background { heap }
                 .padding(Spacing.lg)
                 .background { Color.clear.glassEffect(.regular, in: .rect(cornerRadius: Radius.card)) }
                 .overlay {
@@ -87,58 +86,39 @@ struct BinTile: View {
     }
 
     private var heap: some View {
-        let looks = looks
+        // The last deleted come first, and the front of the heap is drawn last.
+        let cards = Array(zip(store.binnedItems, Self.places.reversed()).enumerated()).reversed()
         return ZStack {
-            ForEach(Self.places.indices, id: \.self) { index in
-                let place = Self.places[index], position = isHovered ? place.spilled : place.rest
-                card(looks[index], isLighter: index.isMultiple(of: 2), isLow: place.rest.y > 0)
+            ForEach(cards, id: \.element.0.id) { index, card in
+                let (item, place) = card, position = isHovered ? place.spilled : place.rest
+                self.card(item, isLow: place.rest.y > 0)
                     .frame(width: place.size.width, height: place.size.height)
                     .compositingGroup()
                     .shadow(color: .ambientShadow.opacity(0.22), radius: 4, y: 2)
                     .rotationEffect(.degrees(position.angle))
                     .offset(x: position.x, y: position.y)
-                    .animation(spring(after: Self.places.count - 1 - index), value: isHovered)
+                    .animation(spring(after: index), value: isHovered)
+                    .transition(.opacity)
             }
         }
         .accessibilityHidden(true)
     }
 
-    private struct Look {
-        let title: String
-        let palette: CardPalette
-        let face: Typeface?
-    }
-
-    /// What's in the bin, with `nil` for the blank cards that fill the heap.
-    private var looks: [Look?] {
-        let binned = store.binnedItems.flatMap { item in
-            item.decks.map { Look(title: item.title, palette: CardPalette($0.style, colorScheme), face: $0.style.typeface) }
-        }
-        return Self.places.indices.map { index in
-            // The last are at the front of the heap, where they show the most.
-            let place = Self.places.count - 1 - index
-            return place < binned.count ? binned[place] : nil
-        }
-    }
-
-    /// The writing goes at the end that shows: the bottom of a card that's low in the heap.
-    private func card(_ look: Look?, isLighter: Bool, isLow: Bool) -> some View {
-        let ink = look?.palette.ink ?? .inkMuted
+    /// A folder looks like its first deck. The writing goes at the end that shows: the bottom of a card that's low in
+    /// the heap.
+    private func card(_ item: BinnedItem, isLow: Bool) -> some View {
+        let style = item.decks.first?.style ?? CardStyle(), palette = CardPalette(style, colorScheme)
         return RoundedRectangle(cornerRadius: Radius.field)
-            .fill(look?.palette.background ?? (isLighter ? .surfaceLow : .surfaceMid))
-            .strokeBorder(look?.palette.border ?? .hairline)
+            .fill(palette.background)
+            .strokeBorder(palette.border)
             .overlay(alignment: isLow ? .bottomLeading : .topLeading) {
                 let lines = VStack(alignment: .leading, spacing: 7) {
-                    Capsule().fill(ink.opacity(0.16)).frame(width: 96, height: 3)
-                    Capsule().fill(ink.opacity(0.16)).frame(width: 72, height: 3)
+                    Capsule().fill(palette.ink.opacity(0.16)).frame(width: 96, height: 3)
+                    Capsule().fill(palette.ink.opacity(0.16)).frame(width: 72, height: 3)
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     if isLow { lines }
-                    if let look {
-                        Text(look.title).textStyle(.label.face(look.face)).foregroundStyle(ink).lineLimit(1)
-                    } else {
-                        Capsule().fill(ink.opacity(0.3)).frame(width: 64, height: 5)
-                    }
+                    Text(item.title).textStyle(.label.face(style.typeface)).foregroundStyle(palette.ink).lineLimit(1)
                     if !isLow { lines }
                 }
                 .padding(.horizontal, Spacing.md)
