@@ -158,6 +158,8 @@ private struct RingPlacement: ViewModifier, Animatable {
 private struct CarouselCard: View {
     let card: Card
 
+    private static let width: CGFloat = 496
+
     @Environment(LibraryStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
 
@@ -169,8 +171,7 @@ private struct CarouselCard: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 DeckBadge(title: deck?.title ?? "", palette: palette, face: style.typeface)
                 Spacer(minLength: 0)
-                Text(card.title)
-                    .textStyle(.display.face(style.typeface))
+                CardTitle(card: card, style: .display.face(style.typeface), width: Self.width - 2 * Spacing.card, lines: 2)
                     .lineLimit(2)
                     .minimumScaleFactor(0.6)
                     .foregroundStyle(palette.ink)
@@ -178,7 +179,7 @@ private struct CarouselCard: View {
                 footer(palette, style.typeface)
             }
             .padding(Spacing.card)
-            .frame(width: 496, height: 276, alignment: .leading)
+            .frame(width: Self.width, height: 276, alignment: .leading)
             .background(palette.background, in: .rect(cornerRadius: Radius.card))
             .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(isHovered ? palette.ink : palette.border))
             .contentShape(.rect(cornerRadius: Radius.card))

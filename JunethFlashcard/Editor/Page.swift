@@ -3,8 +3,8 @@ import Foundation
 /// One side of a card while it's being written: its blocks, and where the caret is. What each key does to
 /// them is worked out here, away from any views.
 ///
-/// The first block is always the title, and the only one. Whatever takes its place becomes it, apart from code
-/// and blocks without text, which stay under it.
+/// The first block is always the title, and the only one. Whatever takes its place becomes it, apart from code,
+/// equations and blocks without text, which stay under it.
 nonisolated struct Page: Equatable, Sendable {
     private(set) var blocks: [Block]
     /// The block the caret is in. One without text, such as a separator or an image, is selected whole instead.
@@ -32,7 +32,7 @@ nonisolated struct Page: Equatable, Sendable {
     }
 
     var typingStyles: InlineStyles {
-        block.kind == .code ? [] : typing ?? block.text.styles(before: selection.lowerBound)
+        block.kind.isSource ? [] : typing ?? block.text.styles(before: selection.lowerBound)
     }
 
     // MARK: Caret
@@ -43,8 +43,8 @@ nonisolated struct Page: Equatable, Sendable {
         let index = max(1, index)
         let above = blocks.indices.contains(index - 1) ? blocks[index - 1] : nil
         let below = blocks.indices.contains(index) ? blocks[index] : nil
-        if let above, above.isBlank, above.kind != .code { return moveToEnd(of: index - 1) }
-        if let below, below.isBlank, below.kind != .code { return putCaret(in: index, at: 0) }
+        if let above, above.isBlank, !above.kind.isSource { return moveToEnd(of: index - 1) }
+        if let below, below.isBlank, !below.kind.isSource { return putCaret(in: index, at: 0) }
         var line = Block(.body)
         // Inside a list, a bar or a box, it's one more line of it.
         if let above, let below {
@@ -109,18 +109,33 @@ nonisolated struct Page: Equatable, Sendable {
         typing = nil
     }
 
-    /// Types text at the caret. Each line of it becomes a block, except in code. On a block without text, it
-    /// goes on a new line below.
-    mutating func insert(_ string: String) {
+    /// Types text at the caret. Each line of it becomes a block, except in code or an equation block. On a block
+    /// without text, it goes on a new line below.
+    ///
+    /// - Parameter readsEquations: Whether what's between dollar signs is an equation, as in text that's pasted.
+    mutating func insert(_ string: String, readsEquations: Bool = false) {
         if !block.kind.hasText { leaveBlock() }
-        let lines = block.kind == .code ? [string] : string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let string = block.kind == .equation && readsEquations ? Self.withoutDelimiters(string) : string
+        let lines = block.kind.isSource ? [string] : string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         for (number, line) in lines.enumerated() {
             if number > 0 { pressReturn() }
             let styles = typing
-            block.text.replace(selection, with: RichText(line, typingStyles))
-            putCaret(in: index, at: selection.lowerBound + line.utf16.count)
+            let isPlain = !readsEquations || block.kind.isSource || typingStyles.contains(.code)
+            let text = isPlain ? RichText(line, typingStyles) : RichText(readingEquationsIn: line, typingStyles)
+            block.text.replace(selection, with: text)
+            putCaret(in: index, at: selection.lowerBound + text.length)
             typing = styles
         }
+    }
+
+    /// LaTeX copied from elsewhere often comes between signs that say it's an equation, which this block does already.
+    private static func withoutDelimiters(_ string: String) -> String {
+        let string = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        for (start, end) in [("$$", "$$"), ("\\[", "\\]"), ("\\(", "\\)"), ("$", "$")]
+        where string.count > start.count + end.count && string.hasPrefix(start) && string.hasSuffix(end) {
+            return string.dropFirst(start.count).dropLast(end.count).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        return string
     }
 
     mutating func delete(_ range: Range<Int>) {
@@ -132,7 +147,8 @@ nonisolated struct Page: Equatable, Sendable {
 
     mutating func pressReturn() {
         if block.kind == .code { return insert("\n") }
-        if !block.kind.hasText { return leaveBlock() }
+        if block.kind == .equation, block.text.isEmpty { return block.kind = .body }
+        if !block.kind.hasText || block.kind == .equation { return leaveBlock() }
         if !selection.isEmpty { delete(selection) }
         if block.text.isEmpty {
             if block.kind == .bullet {
@@ -179,7 +195,7 @@ nonisolated struct Page: Equatable, Sendable {
         } else if !block.kind.hasText {
             blocks.remove(at: index)
             moveToEnd(of: index - 1)
-        } else if block.kind == .code {
+        } else if block.kind.isSource {
             if block.text.isEmpty { self.block.kind = .body } else { moveToEnd(of: index - 1) }
         } else if block.kind != .body {
             self.block.kind = .body
@@ -200,7 +216,7 @@ nonisolated struct Page: Equatable, Sendable {
             } else if above.text.isEmpty {
                 // This also takes away a separator.
                 blocks.remove(at: index - 1)
-            } else if above.kind != .code || block.text.isEmpty {
+            } else if !above.kind.isSource || block.text.isEmpty {
                 blocks[index - 1].text = above.text + block.text
                 blocks.remove(at: index)
                 putCaret(in: index - 1, at: above.text.length)
@@ -235,7 +251,7 @@ nonisolated struct Page: Equatable, Sendable {
         } else if block.text.isEmpty {
             blocks.remove(at: index)
             putCaret(in: index, at: 0)
-        } else if below.text.isEmpty || (block.kind != .code && below.kind != .code) {
+        } else if below.text.isEmpty || (!block.kind.isSource && !below.kind.isSource) {
             block.text = block.text + below.text
             blocks.remove(at: index + 1)
         }
@@ -258,14 +274,14 @@ nonisolated struct Page: Equatable, Sendable {
 
     /// The title keeps its kind, and no other line can have it.
     mutating func setKind(_ kind: Block.Kind) {
-        if kind == .code {
+        if kind.isSource {
             if block.text.isEmpty, !isInTitle {
-                block.kind = .code
+                block.kind = kind
                 block.level = 0
                 block.decoration = nil
                 putCaret(in: index, at: 0)
             } else {
-                blocks.insert(Block(.code), at: index + 1)
+                blocks.insert(Block(kind), at: index + 1)
                 putCaret(in: index + 1, at: 0)
             }
         } else if !isInTitle, kind != .title {
@@ -300,13 +316,13 @@ nonisolated struct Page: Equatable, Sendable {
     }
 
     mutating func toggle(_ decoration: Block.Decoration) {
-        guard block.kind != .code, block.kind.hasText else { return }
+        guard !block.kind.isSource, block.kind.hasText else { return }
         block.decoration = block.decoration == decoration ? nil : decoration
     }
 
     /// Changes the selected words, or what's typed next when nothing is selected.
     mutating func toggle(_ style: InlineStyles) {
-        guard block.kind != .code, block.kind.hasText else { return }
+        guard !block.kind.isSource, block.kind.hasText else { return }
         if selection.isEmpty {
             typing = typingStyles.symmetricDifference(style)
         } else {
@@ -324,6 +340,26 @@ nonisolated struct Page: Equatable, Sendable {
         return true
     }
 
+    // MARK: Equations in a line
+
+    /// Puts an empty equation at the caret, which goes after it. Returns where it is.
+    mutating func insertEquation() -> Int? {
+        guard !block.kind.isSource else { return nil }
+        if !block.kind.hasText { leaveBlock() }
+        let place = selection.lowerBound, styles = typingStyles.subtracting(.code)
+        block.text.replace(selection, with: RichText(runs: [.equation("")]))
+        putCaret(in: index, at: place + 1)
+        typing = styles
+        return place
+    }
+
+    /// Changes the LaTeX of the equation at a place. `nil` takes the equation away.
+    mutating func setEquation(at place: Int, in id: Block.ID, to latex: String?) {
+        guard let index = blocks.firstIndex(where: { $0.id == id }), blocks[index].text.equation(at: place) != nil else { return }
+        blocks[index].text.replace(place..<place + 1, with: RichText(runs: latex.map { [.equation($0)] } ?? []))
+        if latex == nil, focus == id, selection.lowerBound > place { putCaret(in: index, at: place) }
+    }
+
     // MARK: Typed shortcuts
 
     private static let lineShortcuts: [(typed: String, apply: @Sendable (inout Page) -> Void)] = [
@@ -334,6 +370,7 @@ nonisolated struct Page: Equatable, Sendable {
         ("- ", { $0.setKind(.bullet) }),
         ("> ", { if $0.block.decoration != .focus { $0.toggle(.focus) } }),
         ("```", { $0.setKind(.code) }),
+        ("$$", { $0.setKind(.equation) }),
         ("---", { $0.insertSeparator(.regular) }),
         // The system may have made a dash of the first two.
         ("—-", { $0.insertSeparator(.regular) })
@@ -344,9 +381,9 @@ nonisolated struct Page: Equatable, Sendable {
 
     /// Turns a shortcut that has just been typed into what it stands for. Returns whether there was one.
     mutating func expandShortcut() -> Bool {
-        guard selection.isEmpty, block.kind != .code else { return false }
+        guard selection.isEmpty, !block.kind.isSource else { return false }
         let caret = selection.lowerBound
-        let typed = block.text[0..<caret].string
+        let typed = block.text[0..<caret].marked
         let isAllowed = isInTitle ? !Self.styleShortcuts.contains(typed) : typed != "# "
         if isAllowed, let shortcut = Self.lineShortcuts.first(where: { $0.typed == typed }) {
             delete(0..<caret)
@@ -359,14 +396,25 @@ nonisolated struct Page: Equatable, Sendable {
             leaveInlineCode()
             return true
         }
-        return expandInline(before: caret)
+        return expandEquation(before: caret) || expandInline(before: caret)
+    }
+
+    /// `$x^2$`, as its last `$` is typed.
+    private mutating func expandEquation(before caret: Int) -> Bool {
+        guard let start = RichText.equation(closedAt: caret - 1, in: Array(block.text[0..<caret].marked.utf16)),
+              block.text[start..<caret].runs.allSatisfy({ $0.styles.isDisjoint(with: [.code, .equation]) }) else { return false }
+        let after = block.text.styles(before: start + 1)
+        block.text.replace(start..<caret, with: RichText(runs: [.equation(block.text[start + 1..<caret - 1].string)]))
+        putCaret(in: index, at: start + 1)
+        typing = after
+        return true
     }
 
     private static let inlineShortcuts: [(mark: String, style: InlineStyles)] = [("**", .bold), ("*", .italic), ("`", .code)]
 
     /// `**bold**`, `*italic*` and `` `code` ``, as their last mark is typed.
     private mutating func expandInline(before caret: Int) -> Bool {
-        let units = Array(block.text[0..<caret].string.utf16)
+        let units = Array(block.text[0..<caret].marked.utf16)
         for (mark, style) in Self.inlineShortcuts {
             let mark = Array(mark.utf16), length = mark.count
             guard units.count > 2 * length, Array(units.suffix(length)) == mark else { continue }
@@ -379,8 +427,8 @@ nonisolated struct Page: Equatable, Sendable {
             }) else { continue }
             let inside = start + length..<end
             // In "2 * 3 * 4" and "2*3*4" the marks are only stars.
-            guard units[end - 1] != mark[0], !Self.isSpace(units[inside.lowerBound]), !Self.isSpace(units[end - 1]),
-                  start == 0 || !Self.isWordUnit(units[start - 1]),
+            guard units[end - 1] != mark[0], !RichText.isSpace(units[inside.lowerBound]), !RichText.isSpace(units[end - 1]),
+                  start == 0 || !RichText.isWordUnit(units[start - 1]),
                   block.text[start..<caret].runs.allSatisfy({ !$0.styles.contains(.code) }) else { continue }
             var words = block.text[inside]
             words = RichText(runs: words.runs.map { .init(text: $0.text, styles: $0.styles.union(style)) })
@@ -392,7 +440,4 @@ nonisolated struct Page: Equatable, Sendable {
         }
         return false
     }
-
-    private static func isSpace(_ unit: UInt16) -> Bool { Unicode.Scalar(unit).map(CharacterSet.whitespacesAndNewlines.contains) ?? false }
-    private static func isWordUnit(_ unit: UInt16) -> Bool { Unicode.Scalar(unit).map(CharacterSet.alphanumerics.contains) ?? true }
 }

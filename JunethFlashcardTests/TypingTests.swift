@@ -33,6 +33,10 @@ struct TypingTests {
             ZStack {
                 Flashcard(card: deck.cards[0], deck: deck, isFlipped: editor.side == .back, room: 700, editor: editor)
                     .frame(maxWidth: 576, maxHeight: 700)
+                if let equation = editor.equation {
+                    EquationPanel(equation: equation, editor: editor, palette: StudyPalette(card: CardPalette(deck.style, .light)), window: CGSize(width: 800, height: 800))
+                        .id(equation.id)
+                }
                 if let menu = editor.shownMenu {
                     SlashMenuView(menu: menu, editor: editor, palette: StudyPalette(card: CardPalette(deck.style, .light)), window: CGSize(width: 800, height: 800))
                 }
@@ -838,5 +842,152 @@ struct TypingTests {
         editor.finish = { hasFinished = true }
         press(.escape)
         #expect(hasFinished)
+    }
+    // MARK: Equations
+
+    private var isWritingLatex: Bool { (window.firstResponder as? NSTextView)?.delegate is NSTextField }
+
+    @Test func dollarsDrawAnEquationInTheLine() async throws {
+        defer { window.close() }
+        type("Is $x^2$ or $y$, big")
+        #expect(editor.page.block.text.copied == "Is $x^2$ or $y$, big" && editor.page.block.text.length == 14)
+        try await settle()
+        try expectViewsToMatch()
+        press(.left, .left, .left, .left, .left)
+        #expect(editor.page.selection == 9..<9)
+        press(.backspace)
+        #expect(editor.page.block.text.copied == "Is $x^2$ or , big")
+        try expectViewsToMatch()
+        undo()
+        undo()
+        #expect(editor.page.block.text.hasEquation)
+    }
+
+    @Test func backspaceGivesBackTheDollars() async throws {
+        defer { window.close() }
+        type("$x$")
+        #expect(editor.page.block.text.runs == [.equation("x")])
+        press(.backspace)
+        #expect(editor.page.block.text.runs == [.init(text: "$x$")])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func theMenuAddsAnEquationToWriteInAPanel() async throws {
+        defer { window.close() }
+        type("One\nSo ")
+        try await settle()
+        type("/inline eq")
+        press(.enter)
+        #expect(editor.page.block.text.runs == [.init(text: "So "), .equation("")])
+        #expect(editor.draft.last?.text.string == "So ")
+        try await settle()
+        #expect(isWritingLatex && editor.equationFrame.width > 200)
+        type("\\frac{a}{b}")
+        #expect(editor.page.block.text.runs == [.init(text: "So "), .equation("\\frac{a}{b}")])
+        press(.enter)
+        #expect(editor.equation == nil)
+        type(" is")
+        #expect(editor.page.block.text.copied == "So $\\frac{a}{b}$ is")
+        try await settle()
+        try expectViewsToMatch()
+        #expect(editor.equationFrame == .zero)
+        for _ in 0..<3 { undo() }
+        #expect(outline == ["title One", "body So /inline eq"])
+        redo()
+        #expect(editor.page.block.text.copied == "So $\\frac{a}{b}$")
+    }
+
+    @Test func anEquationLeftEmptyGoesAway() async throws {
+        defer { window.close() }
+        type("a /inline eq")
+        press(.enter)
+        try await settle()
+        press(.backspace)
+        #expect(editor.equation == nil && editor.page.block.text.runs == [.init(text: "a ")])
+        type("b")
+        #expect(outline == ["title a b"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func clickOpensAnEquationAndAClickElsewhereClosesIt() async throws {
+        defer { window.close() }
+        type("$x+y+z$ one\nTwo")
+        try await getReadyToClick()
+        let title = try frame(0)
+        try await click(title.minX + 20, title.midY)
+        #expect(editor.equation?.latex == "x+y+z" && isWritingLatex)
+        // The page keeps what can be drawn while the rest is typed.
+        type("^{2")
+        #expect(editor.equation?.latex == "x+y+z^{2" && editor.page.blocks[0].text.runs.first == .equation("x+y+z^"))
+        type("}")
+        #expect(editor.page.blocks[0].text.runs.first == .equation("x+y+z^{2}"))
+        let two = try frame(1)
+        try await click(two.minX + 200, two.midY)
+        #expect(editor.equation == nil && editor.page.index == 1)
+        #expect(outline == ["title x+y+z^{2} one", "body Two"])
+        try expectViewsToMatch()
+        undo()
+        #expect(outline == ["title x+y+z one", "body Two"])
+    }
+
+    @Test func arrowsLeaveAnEquationOnEitherSide() async throws {
+        defer { window.close() }
+        type("a$x$b")
+        #expect(!editor.page.block.text.hasEquation)
+        for _ in 0..<5 { press(.backspace) }
+        type("a $x$ b")
+        for isBefore in [true, false] {
+            editor.openEquation(at: 2, in: editor.page.focus)
+            try await settle()
+            #expect(isWritingLatex)
+            if isBefore { press(.left, .left) } else { press(.right) }
+            #expect(editor.equation == nil && editor.page.selection == (isBefore ? 2..<2 : 3..<3))
+            try expectViewsToMatch()
+        }
+    }
+
+    @Test func anEquationBlockShowsItsLatexWhileTheCaretIsInIt() async throws {
+        defer { window.close() }
+        type("One\n$$")
+        #expect(outline == ["title One", "equation "])
+        type("\\frac{a}{b}")
+        #expect(outline.last == "equation \\frac{a}{b}")
+        try await Task.sleep(for: .milliseconds(500))
+        try expectViewsToMatch()
+        let open = try frame(1).height
+        press(.enter)
+        type("Three")
+        #expect(outline == ["title One", "equation \\frac{a}{b}", "body Three"])
+        try await Task.sleep(for: .milliseconds(500))
+        let closed = try frame(1).height
+        #expect(open - closed > 40 && closed > 30)
+        try expectViewsToMatch()
+        press(.up)
+        #expect(editor.page.index == 1 && editor.openSource == editor.page.focus)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(try frame(1).height == open)
+        press(.up)
+        #expect(editor.page.index == 0 && editor.openSource == nil)
+    }
+
+    /// The box closes as the caret leaves, which moves what's under it.
+    @Test func clickingInAndOutOfAnEquationBlockSelectsNothing() async throws {
+        defer { window.close() }
+        type("One\n$$x+y\nThree words here")
+        #expect(outline == ["title One", "equation x+y", "body Three words here"])
+        try await getReadyToClick()
+        let drawn = try frame(1)
+        try await click(drawn.midX, drawn.midY)
+        #expect(editor.page.index == 1 && editor.page.selection == 3..<3)
+        try expectViewsToMatch()
+        let last = try frame(2)
+        try mouse(.leftMouseDown, last.minX + 60, last.midY)
+        try await Task.sleep(for: .milliseconds(200))
+        try mouse(.leftMouseUp, last.minX + 60, last.midY)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(editor.page.index == 2 && editor.page.selection.isEmpty && editor.openSource == nil)
+        try expectViewsToMatch()
     }
 }

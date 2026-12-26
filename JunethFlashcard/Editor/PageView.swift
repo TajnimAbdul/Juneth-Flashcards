@@ -86,6 +86,7 @@ struct PageView: View {
         switch block.kind {
         case .separator: SeparatorLine.height / 2
         case .code: PageStyle.codePadding + PageStyle.code.lineHeight / 2
+        case .equation: max(EquationArt.leastHeight, EquationArt.block(block.text.string, ink: palette.font)?.height ?? 0) / 2
         case .image, .video: BlockHandle.size.height / 2
         default: PageStyle.text(block.kind).lineHeight / 2
         }
@@ -123,6 +124,7 @@ private struct BlockPlate: View {
                 .fill(color)
                 .strokeBorder(ink.opacity(0.35), lineWidth: 1.5)
                 .padding(-Spacing.xs)
+        case (.equation, _): RoundedRectangle(cornerRadius: Radius.field).fill(color).padding(.horizontal, -10).padding(.vertical, -10)
         case (_, .block): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, Spacing.xs).padding(.vertical, -Spacing.xs)
         case (.separator, _): RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -SeparatorLine.reach)
         default: RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(color).padding(.horizontal, -10).padding(.vertical, -Spacing.xs)
@@ -312,6 +314,8 @@ private struct BlockView: View {
             media.transition(.identity)
         } else if block.kind == .code {
             code.transition(.identity)
+        } else if block.kind == .equation {
+            equation.transition(.identity)
         } else {
             text(look, leading: place.leading, trailing: place.trailing)
                 .overlay(alignment: .topLeading) {
@@ -352,6 +356,7 @@ private struct BlockView: View {
         case .body: "Body"
         case .bullet: "Bullet"
         case .code: "Code"
+        case .equation: "Equation"
         case .separator: "Separator"
         case .image: "Image"
         case .video: "Video"
@@ -374,6 +379,41 @@ private struct BlockView: View {
         .offset(x: place.leading - PageStyle.bulletIndent / 2 - size / 2 - 1, y: look.baseline - (font.xHeight + size) / 2)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// Its LaTeX is always there while the page is written on, to take the caret, but only shows once it has it.
+    private var equation: some View {
+        let latex = block.text.string, isOpen = editor?.openSource == block.id
+        return EquationBlock(latex: latex, palette: palette, isOpen: isOpen, isWriting: editor != nil, select: { editor?.openSource(of: block.id) }) {
+            if let editor {
+                BlockTextEditor(block: block, editor: editor, look: look, label: "LaTeX")
+                    .pointerStyle(.horizontalText)
+                    .overlay(alignment: .topLeading) {
+                        if latex.isEmpty {
+                            BlockText(text: RichText("LaTeX"), look: look).opacity(0.4).allowsHitTesting(false).accessibilityHidden(true).transition(.identity)
+                        }
+                    }
+                    .padding(.trailing, 24)
+                    .overlay(alignment: .topTrailing) { LatexWarning(latex: latex, color: palette.muted).frame(height: look.style.lineHeight) }
+                    .padding(.horizontal, PageStyle.sourceSides)
+                    .padding(.vertical, PageStyle.sourceEnds)
+                    .background(palette.inset, in: .rect(cornerRadius: Radius.field))
+                    .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(palette.border).allowsHitTesting(false))
+                    .padding(.top, PageStyle.sourceGap)
+                    .frame(height: isOpen ? nil : 0, alignment: .top)
+                    .opacity(isOpen ? 1 : 0)
+                    .allowsHitTesting(isOpen)
+            }
+        }
+        .opacity(mark == .removed ? 0.35 : 1)
+        .background {
+            if let mark, mark != .removed {
+                RoundedRectangle(cornerRadius: Radius.field).fill(palette.wash.color()).padding(.vertical, -Spacing.xs)
+            }
+        }
+        .padding(.leading, place.leading)
+        .padding(.trailing, place.trailing)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor?.frames[block.id] = $0 }
     }
 
     private var code: some View {

@@ -118,7 +118,15 @@ struct BinTile: View {
                 }
                 VStack(alignment: .leading, spacing: 7) {
                     if isLow { lines }
-                    Text(item.title).textStyle(.label.face(style.typeface)).foregroundStyle(palette.ink).lineLimit(1)
+                    Group {
+                        if case .card(let card, _) = item.content {
+                            CardTitle(card: card, style: .label.face(style.typeface))
+                        } else {
+                            Text(item.title).textStyle(.label.face(style.typeface))
+                        }
+                    }
+                    .foregroundStyle(palette.ink)
+                    .lineLimit(1)
                     if !isLow { lines }
                 }
                 .padding(.horizontal, Spacing.md)

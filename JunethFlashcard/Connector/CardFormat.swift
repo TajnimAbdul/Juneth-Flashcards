@@ -13,11 +13,15 @@ nonisolated struct ToolError: LocalizedError, Hashable {
 nonisolated enum CardFormat {
     static let guide = """
     A side of a card is a list of blocks, from top to bottom. Each has a "kind": title, subtitle, heading, strong, \
-    body, bullet, code, separator, image or video. The first block is always a title, and there's only one. Its "text" can be empty \
-    when the side starts with something else, such as code.
+    body, bullet, code, equation, separator, image or video. The first block is always a title, and there's only one. Its "text" can be empty \
+    when the side starts with something else, such as code or an equation.
     "text" is a string, or a list of parts to style words inside a line: \
     [{"text": "Use "}, {"text": "heapq", "styles": ["code"]}]. The styles are bold, italic and code. Markdown isn't \
-    read, so ** and ` would show as they are. Each block is one paragraph or list item; only code usually has line breaks.
+    read, so ** and ` would show as they are.
+    Maths is LaTeX without dollar signs, which would show as they are too. An "equation" block has its LaTeX as its \
+    "text", and is drawn large in the middle of the card. An equation inside a line is a part with "equation" in place of \
+    "text": [{"text": "It takes "}, {"equation": "O(n \\log n)"}, {"text": " time."}]. LaTeX that can't be drawn is refused.
+    Each block is one paragraph or list item; only code usually has line breaks.
     Optional: "level" (0 to 2) indents a bullet. "decoration" is "focus" for a bar beside the block, or "block" for a \
     box around it. "weight" is for a separator, which has no text: extraLight, light, regular or heavy.
     Images and videos have no text either. An "image" has a "file", and a "size": fill (cropped to a wide band), fit or \
@@ -49,6 +53,7 @@ nonisolated enum CardFormat {
     private static func value(_ text: RichText) -> Value {
         guard text.runs.contains(where: { !$0.styles.isEmpty }) else { return .string(text.string) }
         return .array(text.runs.map { run in
+            if run.isEquation { return .object(["equation": .string(run.text)]) }
             var part: [String: Value] = ["text": .string(run.text)]
             if !run.styles.isEmpty { part["styles"] = .array(run.styles.savedNames.map(Value.string)) }
             return .object(part)
@@ -115,9 +120,10 @@ nonisolated enum CardFormat {
         guard fields["text"] != nil else { throw ToolError("\(place) has no text.") }
         guard weight == nil else { throw ToolError("\(place): only a separator can have a weight.") }
         block.text = text
-        if kind == .code, text.runs.contains(where: { !$0.styles.isEmpty }) {
-            throw ToolError("\(place): words in a code block can't have styles.")
+        if kind.isSource, text.runs.contains(where: { !$0.styles.isEmpty }) {
+            throw ToolError("\(place): the text of \(kind == .code ? "a code" : "an equation") block must be plain, without styles or equations in it.")
         }
+        if kind == .equation { try check(latex: text.string, place) }
         if let level = fields["level"], !level.isNull {
             guard let level = level.intValue, (0...Block.deepestLevel).contains(level) else {
                 throw ToolError("\(place): level must be 0, 1 or 2.")
@@ -132,21 +138,35 @@ nonisolated enum CardFormat {
         if let text = value.stringValue { return RichText(clean(text)) }
         guard let parts = value.arrayValue else { throw ToolError("\(place): text must be a string or a list of parts.") }
         return RichText(runs: try parts.map { part in
-            guard let fields = part.objectValue, let text = fields["text"]?.stringValue else {
-                throw ToolError("\(place): each part of the text must be an object with a text.")
+            guard let fields = part.objectValue else { throw ToolError("\(place): each part of the text must be an object.") }
+            try check(fields, ["text", "styles", "equation"], place)
+            if let latex = fields["equation"], !latex.isNull {
+                guard let latex = latex.stringValue, (fields["text"] ?? .null).isNull, (fields["styles"] ?? .null).isNull || fields["styles"] == [] else {
+                    throw ToolError("\(place): a part with an equation can only have its LaTeX, without a text or styles.")
+                }
+                try check(latex: latex, place)
+                return .equation(latex)
             }
-            try check(fields, ["text", "styles"], place)
+            guard let text = fields["text"]?.stringValue else {
+                throw ToolError("\(place): each part of the text must have a text or an equation.")
+            }
             guard let names = (fields["styles"] ?? .array([])).arrayValue?.map(\.stringValue) else {
                 throw ToolError("\(place): styles must be a list.")
             }
             let styles = try names.map { name in
-                guard let name, let style = InlineStyles(savedName: name) else {
+                guard let name, let style = InlineStyles(savedName: name), style != .equation else {
                     throw ToolError("\(place) has a style that isn't known. The styles are bold, italic and code.")
                 }
                 return style
             }
             return .init(text: clean(text), styles: InlineStyles(styles))
         })
+    }
+
+    private static func check(latex: String, _ place: String) throws {
+        guard latex.contains(where: { !$0.isWhitespace }) else { throw ToolError("\(place) has an equation without any LaTeX.") }
+        if latex.contains("$") { throw ToolError("\(place): leave out the dollar signs around the LaTeX.") }
+        if let problem = Latex.problem(in: latex) { throw ToolError("\(place): this LaTeX can't be drawn: \(latex). \(problem).") }
     }
 
     private static func clean(_ text: String) -> String { text.replacing("\r\n", with: "\n") }

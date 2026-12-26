@@ -175,8 +175,8 @@ struct StudyView: View {
             Button("Edit card", action: toggleEditing)
                 .keyboardShortcut("e")
                 .disabled(session.isComplete || preview != nil)
-            // Reached before the text gets to see the key, so the menu's turn comes first.
-            Button("Finish editing") { if editor?.menu != nil { editor?.closeMenu() } else { finishEditing() } }
+            // Reached before the text gets to see the key, so the menu's turn comes first, or an open equation's.
+            Button("Finish editing") { if editor?.closePopup() != true { finishEditing() } }
                 .keyboardShortcut(editor == nil ? nil : .cancelAction)
             if preview != nil, enlarged == nil {
                 Button("Cancel") { cancelPreview() }.keyboardShortcut(.cancelAction)
@@ -217,6 +217,9 @@ struct StudyView: View {
 
             if let editor, let menu = editor.shownMenu {
                 SlashMenuView(menu: menu, editor: editor, palette: palette, window: window)
+            }
+            if let editor, let equation = editor.equation {
+                EquationPanel(equation: equation, editor: editor, palette: palette, window: window).id(equation.id)
             }
             if let editor { PictureBar(editor: editor, palette: palette) }
 
@@ -270,7 +273,7 @@ struct StudyView: View {
                 .environment(\.enlarger, Enlarger(current: enlarged?.block, open: enlarge))
                 .background {
                     if let editor {
-                        let kept = [editor.menuFrame, editor.barFrame] + (isFocused ? [] : [editButton])
+                        let kept = [editor.menuFrame, editor.equationFrame, editor.barFrame] + (isFocused ? [] : [editButton])
                         Color.clear.onClickOutside(ignoring: kept, perform: finishEditing)
                     }
                 }

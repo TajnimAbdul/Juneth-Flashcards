@@ -4,6 +4,8 @@ import Foundation
 nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, CaseIterable, Sendable {
         case title, subtitle, heading, strong, body, bullet, code
+        /// Its text is LaTeX, which is drawn in the middle of the page.
+        case equation
         /// A line across the page.
         case separator
         /// An image.
@@ -14,12 +16,15 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
         var isHeading: Bool {
             switch self {
             case .title, .subtitle, .heading, .strong: true
-            case .body, .bullet, .code, .separator, .image, .video: false
+            case .body, .bullet, .code, .equation, .separator, .image, .video: false
             }
         }
 
         /// Whether a block of this kind turns into the title when it's put at the top.
-        var canBeTitle: Bool { self != .code && hasText }
+        var canBeTitle: Bool { !isSource && hasText }
+
+        /// Its text is for a computer to read, so it's kept just as it's typed: no styles, shortcuts or corrections.
+        var isSource: Bool { self == .code || self == .equation }
 
         /// One without any has nowhere for the caret to go, so it's selected whole instead.
         var hasText: Bool { self != .separator && !isMedia }

@@ -469,6 +469,110 @@ struct PageTests {
         #expect(EditorCommand.matching("sub", inTitle: true).isEmpty)
     }
 
+    @Test func menuFindsEquationsByManyNames() {
+        for word in ["eq", "math", "latex", "formula"] {
+            #expect(EditorCommand.matching(word, inTitle: false) == [.equation, .inlineEquation])
+        }
+        #expect(EditorCommand.matching("inline", inTitle: true) == [.inlineCode, .inlineEquation])
+    }
+
+    // MARK: Equations
+
+    @Test func dollarsMakeAnEquationInTheLine() {
+        var page = under(Block(.body))
+        type("Now $x^2$, $y$$ and", into: &page)
+        #expect(page.block.text.runs == [
+            .init(text: "Now "), .equation("x^2"), .init(text: ", "), .equation("y"), .init(text: "$ and")
+        ])
+        #expect(page.block.text.length == 13 && page.selection == 13..<13)
+        #expect(page.block.text.marked == "Now \u{FFFC}, \u{FFFC}$ and" && page.block.text.copied == "Now $x^2$, $y$$ and")
+    }
+
+    @Test(arguments: ["$5 and $6", "a$b$", "$ x$", "$x $", "\\$x$", "$x\\$"])
+    func dollarsCanBeOnlyDollars(typed: String) {
+        var page = under(Block(.body))
+        type(typed, into: &page)
+        #expect(!page.block.text.hasEquation && page.block.text.string == typed)
+    }
+
+    @Test func writingAfterAnEquationHasTheStylesFromBeforeIt() {
+        var page = under(Block(.body))
+        type("**a** ", into: &page)
+        page.toggle(.bold)
+        type("b $x$c", into: &page)
+        #expect(page.block.text.runs == [
+            .init(text: "a", styles: .bold), .init(text: " "), .init(text: "b ", styles: .bold), .equation("x"), .init(text: "c", styles: .bold)
+        ])
+        // Styles leave the equation alone.
+        page.select(3..<6, in: page.focus)
+        page.toggle(.code)
+        #expect(page.block.text[3..<6].runs.map(\.styles) == [[.bold, .code], .equation, [.bold, .code]])
+        page.toggle(.code)
+        #expect(page.block.text[3..<6].runs.map(\.styles) == [.bold, .equation, .bold])
+    }
+
+    @Test func anEquationIsOnePlace() {
+        let text = RichText(runs: [.init(text: "a"), .equation("\\frac12"), .equation("y"), .init(text: "b")])
+        #expect(text.length == 4 && text.runs.count == 4)
+        #expect(text[1..<2].runs == [.equation("\\frac12")] && text.equation(at: 2) == "y")
+        #expect(text.equation(at: 0) == nil && text.equation(at: 4) == nil && text.equation(at: -1) == nil)
+        var page = under(Block(.body, text), caret: 3)
+        page.delete(2..<3)
+        #expect(page.block.text.string == "a\\frac12b")
+        page.setEquation(at: 1, in: page.focus, to: nil)
+        #expect(page.block.text.runs == [.init(text: "ab")] && page.selection == 1..<1)
+    }
+
+    @Test func equationsAreSavedByName() throws {
+        let block = Block(.body, RichText(runs: [.init(text: "a "), .equation("x"), .equation("")]))
+        let data = try JSONEncoder().encode(block)
+        #expect(String(decoding: data, as: UTF8.self).contains(#""styles":["equation"]"#))
+        #expect(try JSONDecoder().decode(Block.self, from: data) == block)
+    }
+
+    @Test func pastedDollarsMakeEquationsButNotOfPrices() {
+        func read(_ text: String) -> [RichText.Run] { RichText(readingEquationsIn: text).runs }
+        #expect(read("$a$ and $b+c$.") == [.equation("a"), .init(text: " and "), .equation("b+c"), .init(text: ".")])
+        for text in ["From $5-$6", "$5 or $6", "$$x$$", "US$5$", "no signs", "$", "$$", ""] { #expect(read(text) == RichText(text).runs, "\(text)") }
+        var page = under(Block(.body))
+        page.insert("One $x$\n$y$ 👩‍👩‍👧 two", readsEquations: true)
+        #expect(page.blocks.map(\.text.copied) == ["Q", "One $x$", "$y$ 👩‍👩‍👧 two"])
+        #expect(page.selection.lowerBound == page.block.text.length)
+        var block = under(Block(.equation))
+        block.insert("$$\n\\frac{a}{b}\n$$ ", readsEquations: true)
+        #expect(outline(block) == ["title Q", "equation \\frac{a}{b}"])
+    }
+
+    @Test func anEquationBlockKeepsWhatIsTyped() {
+        var page = under(Block(.body))
+        type("$$", into: &page)
+        #expect(outline(page) == ["title Q", "equation "])
+        type("**a** `b` $c$ - ", into: &page)
+        #expect(outline(page) == ["title Q", "equation **a** `b` $c$ - "] && page.block.text.runs.count == 1)
+        page.toggle(.bold)
+        page.toggle(.focus)
+        #expect(page.block.text.runs[0].styles == [] && page.block.decoration == nil)
+        page.pressReturn()
+        #expect(outline(page).last == "body " && page.blocks.count == 3 && page.index == 2)
+        page.pressBackspaceAtStart()
+        #expect(page.index == 1 && page.blocks.count == 2)
+    }
+
+    @Test func anEmptyEquationBlockTurnsBackIntoALine() {
+        for usesReturn in [true, false] {
+            var page = under(Block(.equation))
+            if usesReturn { page.pressReturn() } else { page.pressBackspaceAtStart() }
+            #expect(outline(page) == ["title Q", "body "])
+        }
+        var written = under(Block(.body, "One"))
+        written.setKind(.equation)
+        #expect(outline(written) == ["title Q", "body One", "equation "])
+        var title = page(Block(.title))
+        type("$$", into: &title)
+        #expect(outline(title) == ["title ", "equation "] && title.index == 1)
+        #expect([Block(.equation, "x")].titled.map(\.kind) == [.title, .equation])
+    }
+
     // MARK: Spacing
 
     @Test func headingsKeepToTheirOwnSpace() {
@@ -547,5 +651,54 @@ struct TypesetTests {
                 #expect(short == 0 || (short == look.style.lineHeight && (text.isEmpty || text.string.hasSuffix("\n"))), "\(kind) \(short)")
             }
         }
+    }
+    /// The view and the finished card agree on the height, and a tall equation gets the room it needs.
+    @Test(arguments: Typeface.allCases)
+    func equationsFitInTheirLines(face: Typeface) {
+        let tall = "\\sum_{i=0}^{n} \\frac{\\frac{a}{b}}{c}", flat = "x + y"
+        for kind in [Block.Kind.title, .body, .bullet] {
+            let look = TextLook(style: PageStyle.style(kind, face), ink: .white, pill: .white, wash: .white, faded: .white)
+            func height(_ text: RichText, width: CGFloat = 504) -> CGFloat {
+                let typeset = Typeset.text(text, look, width: width)
+                let view = BlockTextView(id: UUID(), editor: PageEditor(Card(dueOn: .now), side: .front), kind: .body)
+                view.show(text, look)
+                #expect(view.written == text)
+                view.frame = CGRect(x: 0, y: 0, width: width, height: typeset.size.height)
+                let manager = view.textLayoutManager!
+                manager.ensureLayout(for: manager.documentRange)
+                #expect(abs(typeset.size.height - manager.usageBoundsForTextContainer.height) < 1.01)
+                #expect(typeset.size.width <= width)
+                return typeset.size.height
+            }
+            let line = look.style.lineHeight
+            #expect(height(RichText(runs: [.init(text: "So "), .equation(flat), .init(text: " it is")])) == line)
+            #expect(height(RichText(runs: [.equation("")])) == line)
+            let one = height(RichText(runs: [.init(text: "So "), .equation(tall), .init(text: " it is")]))
+            #expect(one >= InlineEquation(tall, look, ink: .white).art.height && one > line)
+            // Only its own line grows.
+            #expect(abs(height(RichText(runs: [.equation(tall), .init(text: "\nTwo\nThree")])) - one - 2 * line) < 1.01)
+            _ = height(RichText(runs: [.init(text: "So "), .equation(tall + tall + tall + tall + tall)]), width: 120)
+        }
+    }
+
+    /// Everything the menu's names and the spec promise, and what the learner is likely to try first.
+    @Test(arguments: [
+        "x^2", "\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}", "\\sum_{i=0}^{n} i^2", "\\int_0^\\infty e^{-x^2}\\,dx", "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}",
+        "\\begin{cases} x & x > 0 \\\\ -x & \\text{otherwise} \\end{cases}", "\\begin{aligned} a &= b \\\\ &= c \\end{aligned}", "\\lim_{h \\to 0} f(h)",
+        "O(n \\log n)", "\\mathbb{R}", "\\vec{F}", "\\binom{n}{k}", "\\left( \\frac{1}{2} \\right)^n", "p \\land q \\implies r", "a \\\\ b", "é 日本 😀"
+    ])
+    func commonLatexIsDrawn(latex: String) throws {
+        #expect(Latex.problem(in: latex) == nil)
+        for isInline in [true, false] {
+            let art = try #require(EquationArt.drawn(latex, size: 20, ink: .white, isInline: isInline))
+            #expect(art.width > 4 && art.height > 4)
+        }
+    }
+
+    @Test func unfinishedLatexSaysWhatIsWrong() {
+        for latex in ["\\frac{a}{", "\\fra", "{", "\\begin{pmatrix} a"] {
+            #expect(Latex.problem(in: latex)?.isEmpty == false && EquationArt.block(latex, ink: .white) == nil, "\(latex)")
+        }
+        #expect(Latex.problem(in: "") == nil && EquationArt.block(" ", ink: .white) == nil)
     }
 }

@@ -123,14 +123,15 @@ nonisolated extension LibraryTools {
                 "properties": [
                     "kind": ["type": "string", "enum": .array(Block.Kind.allCases.map { .string($0.rawValue) })],
                     "text": [
-                        "description": "A string, or a list of parts with styles.",
+                        "description": "A string, or a list of parts with styles or equations. For an equation block, its LaTeX.",
                         "anyOf": [
                             ["type": "string"],
                             ["type": "array", "items": [
-                                "type": "object", "required": ["text"], "additionalProperties": false,
+                                "type": "object", "additionalProperties": false,
                                 "properties": [
                                     "text": ["type": "string"],
-                                    "styles": ["type": "array", "items": ["type": "string", "enum": ["bold", "italic", "code"]]]
+                                    "styles": ["type": "array", "items": ["type": "string", "enum": ["bold", "italic", "code"]]],
+                                    "equation": ["type": "string", "description": "LaTeX, for an equation inside the line. It goes in place of a text and styles."]
                                 ]
                             ]]
                         ]

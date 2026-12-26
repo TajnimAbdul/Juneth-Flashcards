@@ -2,9 +2,9 @@ import Foundation
 
 /// What the `/` menu offers, in the order it's shown.
 nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
-    case title, subtitle, heading, strong, body, bullet, code
+    case title, subtitle, heading, strong, body, bullet, code, equation
     case extraLightSeparator, lightSeparator, separator, heavySeparator
-    case focus, block, bold, italic, inlineCode
+    case focus, block, bold, italic, inlineCode, inlineEquation
 
     var id: Self { self }
 
@@ -17,6 +17,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .body: "Body"
         case .bullet: "Bullet"
         case .code: "Code block"
+        case .equation: "Equation block"
         case .extraLightSeparator: "Extra light separator"
         case .lightSeparator: "Light separator"
         case .separator: "Separator"
@@ -26,6 +27,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .bold: "Bold"
         case .italic: "Italic"
         case .inlineCode: "Inline code"
+        case .inlineEquation: "Inline equation"
         }
     }
 
@@ -38,6 +40,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .body: "text.alignleft"
         case .bullet: "list.bullet"
         case .code: "curlybraces.square"
+        case .equation: "sum"
         // The menu draws the separator itself instead.
         case .extraLightSeparator, .lightSeparator, .separator, .heavySeparator: "minus"
         case .focus: "text.quote"
@@ -45,6 +48,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .bold: "bold"
         case .italic: "italic"
         case .inlineCode: "chevron.left.forwardslash.chevron.right"
+        case .inlineEquation: "x.squareroot"
         }
     }
 
@@ -69,6 +73,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .body: ["text", "paragraph", "plain"]
         case .bullet: ["list", "point"]
         case .code: ["snippet", "pre"]
+        case .equation: ["math", "latex", "tex", "formula"]
         case .extraLightSeparator: ["separator", "divider", "line", "dots"]
         case .lightSeparator: ["separator", "divider", "line", "dotted"]
         case .separator: ["divider", "line", "regular", "rule", "hr"]
@@ -78,6 +83,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .bold: []
         case .italic: ["emphasis"]
         case .inlineCode: ["code", "mono"]
+        case .inlineEquation: ["equation", "math", "latex", "tex", "formula"]
         }
     }
 
@@ -104,6 +110,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .body: page.setKind(.body)
         case .bullet: page.setKind(.bullet)
         case .code: page.setKind(.code)
+        case .equation: page.setKind(.equation)
         case .extraLightSeparator: page.insertSeparator(.extraLight)
         case .lightSeparator: page.insertSeparator(.light)
         case .separator: page.insertSeparator(.regular)
@@ -113,6 +120,7 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         case .bold: page.toggle(.bold)
         case .italic: page.toggle(.italic)
         case .inlineCode: page.toggle(.code)
+        case .inlineEquation: _ = page.insertEquation()
         }
     }
 }

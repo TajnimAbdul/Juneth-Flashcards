@@ -17,13 +17,19 @@ struct TextLook: Hashable {
     private static let codeSpace: CGFloat = 4
 
     /// A line's extra height all goes above its letters. Raising them this much puts half of it below.
-    private var lift: CGFloat {
+    var lift: CGFloat {
         let font = style.nsFont
         return ((style.lineHeight - (font.ascender - font.descender)) / 2).rounded()
     }
 
     /// Where letters stand, from the top of their line.
     var baseline: CGFloat { style.lineHeight + style.nsFont.descender.rounded() - lift }
+
+    /// How large equations are set in the text.
+    var equationSize: CGFloat { Self.equationSize(style) }
+
+    /// The maths font has small letters, so it's set a little larger than the words around it.
+    static func equationSize(_ style: TextStyle) -> CGFloat { style.size * 1.12 }
 
     func attributes(_ styles: InlineStyles) -> [NSAttributedString.Key: Any] {
         let paragraph = NSMutableParagraphStyle()
@@ -69,15 +75,32 @@ struct TextLook: Hashable {
 
     func string(_ text: RichText) -> NSAttributedString {
         let string = NSMutableAttributedString()
+        var isTall = false
         for (index, run) in text.runs.enumerated() {
-            let part = NSMutableAttributedString(string: run.text, attributes: attributes(run.styles))
+            let part: NSMutableAttributedString
+            if run.isEquation {
+                let equation = InlineEquation(run.text, self, ink: run.styles.contains(.removed) ? faded : ink)
+                isTall = isTall || equation.isTall
+                // Has the styles of the words before it, as what's typed after it takes them on.
+                let before = text.runs[..<index].last { !$0.isEquation }?.styles.subtracting(.code) ?? []
+                part = NSMutableAttributedString(string: RichText.equationMark, attributes: attributes(before.union(run.styles.subtracting(.equation))))
+                part.addAttribute(.attachment, value: equation, range: NSRange(location: 0, length: part.length))
+            } else {
+                part = NSMutableAttributedString(string: run.text, attributes: attributes(run.styles))
+            }
             let isCode = run.styles.contains(.code)
             if index + 1 < text.runs.count, isCode != text.runs[index + 1].styles.contains(.code) {
-                let last = (run.text as NSString).rangeOfComposedCharacterSequence(at: run.text.utf16.count - 1)
+                let last = (part.string as NSString).rangeOfComposedCharacterSequence(at: part.length - 1)
                 part.removeAttribute(.tracking, range: last)
                 part.addAttribute(.kern, value: Self.codeSpace, range: last)
             }
             string.append(part)
+        }
+        if isTall {
+            // Lets the lines with tall equations grow.
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = style.lineHeight
+            string.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: string.length))
         }
         return string
     }
@@ -98,8 +121,13 @@ extension NSAttributedString {
     /// The text with only the styles the learner can choose.
     var richText: RichText {
         var runs: [RichText.Run] = []
-        enumerateAttribute(.inlineStyles, in: NSRange(location: 0, length: length)) { value, range, _ in
-            runs.append(.init(text: attributedSubstring(from: range).string, styles: InlineStyles(rawValue: value as? Int ?? 0)))
+        enumerateAttributes(in: NSRange(location: 0, length: length)) { attributes, range, _ in
+            let text = (string as NSString).substring(with: range)
+            if let equation = attributes[.attachment] as? InlineEquation, text == RichText.equationMark {
+                runs.append(.equation(equation.latex))
+            } else {
+                runs.append(.init(text: text, styles: InlineStyles(rawValue: attributes[.inlineStyles] as? Int ?? 0)))
+            }
         }
         return RichText(runs: runs)
     }
@@ -117,7 +145,7 @@ extension NSAttributedString {
     }
 }
 
-/// Draws letters in the middle of their line, and pills behind inline code.
+/// Draws letters in the middle of their line, pills behind inline code, and equations.
 private final class PillFragment: NSTextLayoutFragment {
     /// How far the pill reaches past its text at the sides.
     private static let outset: CGFloat = 3
@@ -151,6 +179,18 @@ private final class PillFragment: NSTextLayoutFragment {
             }
         }
         super.draw(at: point, in: context)
+        for line in textLineFragments { drawEquations(of: line, at: point, in: context) }
+    }
+
+    private func drawEquations(of line: NSTextLineFragment, at point: CGPoint, in context: CGContext) {
+        line.attributedString.enumerateAttribute(.attachment, in: line.characterRange) { value, range, _ in
+            guard let equation = value as? InlineEquation else { return }
+            let start = CGPoint(
+                x: point.x + line.typographicBounds.minX + line.locationForCharacter(at: range.location).x,
+                y: point.y + line.typographicBounds.minY + line.glyphOrigin.y
+            )
+            equation.art.draw(at: start, scale: equation.scale(in: textLayoutManager?.textContainer), in: context)
+        }
     }
 
     /// Under everything else, and in one piece behind words that follow each other.
@@ -190,6 +230,17 @@ final class PillLayout: NSObject, NSTextLayoutManagerDelegate {
     ) -> NSTextLayoutFragment {
         PillFragment(textElement: element, range: element.elementRange)
     }
+
+    /// Keeps a comma after an equation, or a bracket before it, on the same line.
+    func textLayoutManager(
+        _ manager: NSTextLayoutManager, shouldBreakLineBefore location: any NSTextLocation, hyphenating: Bool
+    ) -> Bool {
+        guard let content = manager.textContentManager as? NSTextContentStorage, let text = content.textStorage?.string as NSString? else { return true }
+        let place = content.offset(from: content.documentRange.location, to: location)
+        guard place > 0, place < text.length else { return true }
+        let units = [text.character(at: place - 1), text.character(at: place)], mark = RichText.equationMark.utf16.first
+        return !units.contains { $0 == mark } || units.contains(where: RichText.isSpace)
+    }
 }
 
 /// A block's text laid out at a width, to be measured and drawn. Uses the same machinery as a text view.
@@ -226,17 +277,17 @@ final class Typeset {
         storage.addTextLayoutManager(manager)
         storage.textStorage?.setAttributedString(key.look.string(key.text))
         manager.ensureLayout(for: manager.documentRange)
-        // Counted, as an empty last line isn't always part of the layout.
-        var lines = 0
+        // Added up, as an empty last line isn't always part of the layout. Only equations make a line any taller.
+        let lineHeight = key.look.style.lineHeight, hasEquation = key.text.hasEquation
+        var height: CGFloat = 0
         manager.enumerateTextLayoutFragments(from: nil) { fragment in
-            lines += fragment.textLineFragments.count { $0.characterRange.length > 0 }
+            for line in fragment.textLineFragments where line.characterRange.length > 0 {
+                height += hasEquation ? max(lineHeight, line.typographicBounds.height) : lineHeight
+            }
             return true
         }
-        if key.text.isEmpty || key.text.string.hasSuffix("\n") { lines += 1 }
-        size = CGSize(
-            width: ceil(manager.usageBoundsForTextContainer.width),
-            height: CGFloat(lines) * key.look.style.lineHeight
-        )
+        if key.text.isEmpty || key.text.marked.hasSuffix("\n") { height += lineHeight }
+        size = CGSize(width: ceil(manager.usageBoundsForTextContainer.width), height: ceil(height))
     }
 
     func draw(at origin: CGPoint, in context: CGContext) {

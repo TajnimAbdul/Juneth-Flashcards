@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000042 /* MCP in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000041 /* MCP */; };
+		A10000000000000000000045 /* SwiftMath in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000044 /* SwiftMath */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -44,6 +45,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000042 /* MCP in Frameworks */,
+				A10000000000000000000045 /* SwiftMath in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -96,6 +98,7 @@
 			name = JunethFlashcard;
 			packageProductDependencies = (
 				A10000000000000000000041 /* MCP */,
+				A10000000000000000000044 /* SwiftMath */,
 			);
 			productName = JunethFlashcard;
 			productReference = A10000000000000000000001 /* Juneth Flashcard.app */;
@@ -148,6 +151,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				A10000000000000000000040 /* XCRemoteSwiftPackageReference "swift-sdk" */,
+				A10000000000000000000043 /* XCRemoteSwiftPackageReference "SwiftMath" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000006 /* Products */;
@@ -460,6 +464,14 @@
 				minimumVersion = 1.0.0;
 			};
 		};
+		A10000000000000000000043 /* XCRemoteSwiftPackageReference "SwiftMath" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/mgriebling/SwiftMath.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.8.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -467,6 +479,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A10000000000000000000040 /* XCRemoteSwiftPackageReference "swift-sdk" */;
 			productName = MCP;
+		};
+		A10000000000000000000044 /* SwiftMath */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000043 /* XCRemoteSwiftPackageReference "SwiftMath" */;
+			productName = SwiftMath;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

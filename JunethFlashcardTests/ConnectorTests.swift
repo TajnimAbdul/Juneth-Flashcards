@@ -81,6 +81,7 @@ struct ConnectorTests {
         var bullet = Block(.bullet, RichText(runs: [.init(text: "Use "), .init(text: "heapq", styles: .code), .init(text: " é 👩‍👩‍👧", styles: [.bold, .italic])]), decoration: .focus)
         bullet.level = 2
         let front = [Block(.title), Block(.code, "    return 1\n\tx"), bullet] + Block.Weight.allCases.map(Block.separator) + [Block(.body)]
+            + [Block(.body, RichText(runs: [.init(text: "So "), .equation("\\frac{a}{b}"), .equation("x"), .init(text: ".", styles: .bold)]))]
             + Block.Kind.allCases.filter { $0.hasText && ![.title, .bullet, .code].contains($0) }.map { Block($0, "\($0)", decoration: .block) }
         store.write(CardText(front: front, back: [Block(.title, "Answer")]), of: card.id, by: .you)
         let text = card.text, versions = store.versions(of: card.id)
@@ -193,6 +194,15 @@ struct ConnectorTests {
         ([["kind": "title", "text": "x"], ["kind": "separator", "text": "y"]], "separator"),
         ([["kind": "title", "text": "x"], ["kind": "separator", "weight": "huge"]], "huge"),
         ([["kind": "title", "text": 5]], "text must be"),
+        ([["kind": "equation", "text": "x"]], "first block must be a title"),
+        ([["kind": "title", "text": "x"], ["kind": "equation", "text": "\\frobnicate{x}"]], "frobnicate"),
+        ([["kind": "title", "text": "x"], ["kind": "equation", "text": "$x$"]], "dollar"),
+        ([["kind": "title", "text": "x"], ["kind": "equation", "text": " "]], "without any LaTeX"),
+        ([["kind": "title", "text": "x"], ["kind": "equation", "text": [["equation": "x"]]]], "plain"),
+        ([["kind": "title", "text": [["equation": "{x"]]]], "drawn"),
+        ([["kind": "title", "text": [["equation": "x", "styles": ["bold"]]]]], "only have its LaTeX"),
+        ([["kind": "title", "text": [["text": "x", "styles": ["equation"]]]]], "bold, italic and code"),
+        ([["kind": "title", "text": [["styles": []]]]], "a text or an equation"),
         ("Just a string", "list of blocks")
     ] as [(Value, String)]) func refusesWhatACardCantHave(front: Value, reason: String) {
         #expect(refusal("add_cards", ["deck_id": id(deck.id), "cards": [["front": front]]]).localizedCaseInsensitiveContains(reason))

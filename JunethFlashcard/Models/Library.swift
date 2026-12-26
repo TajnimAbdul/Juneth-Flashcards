@@ -38,12 +38,20 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
 
     var title: String {
         if let name { return name }
-        if let line = front.lazy.map({ $0.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) { return line }
+        if let line = firstLine { return line.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }
         return switch front.first(where: \.kind.isMedia)?.kind {
         case .image: "Image"
         case .video: "Video"
         default: "New card"
         }
+    }
+
+    private var firstLine: Block? { front.first { !$0.text.isBlank } }
+
+    /// The title with its equations.
+    var richTitle: RichText {
+        guard name == nil, let line = firstLine else { return RichText(title) }
+        return line.kind == .equation ? RichText(runs: [.equation(line.text.string)]) : line.text
     }
 
     /// True until its first rating. Cards rated before FSRS have no log of it, but their mastery or date shows it.

@@ -366,7 +366,15 @@ struct DeckTile: View {
         VStack(alignment: .trailing, spacing: 0) {
             Spacer(minLength: 0)
             Text("First card").textStyle(.labelSmall.face(deck.style.typeface)).foregroundStyle(palette.muted)
-            Text(deck.cards.first?.title ?? "Open to write it").textStyle(.title.face(deck.style.typeface)).foregroundStyle(palette.ink).lineLimit(1)
+            Group {
+                if let card = deck.cards.first {
+                    CardTitle(card: card, style: .title.face(deck.style.typeface))
+                } else {
+                    Text("Open to write it").textStyle(.title.face(deck.style.typeface))
+                }
+            }
+            .foregroundStyle(palette.ink)
+            .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .modifier(TileCard(fill: palette.isCustom ? palette.background : .surfaceLow, border: palette.border))

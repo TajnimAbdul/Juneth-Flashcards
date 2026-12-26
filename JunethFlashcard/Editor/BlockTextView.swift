@@ -112,7 +112,6 @@ final class BlockTextView: NSTextView {
     private var isArriving = false
 
     init(id: Block.ID, editor: PageEditor, kind: Block.Kind) {
-        let isCode = kind == .code
         self.id = id
         self.editor = editor
         isWhole = !kind.hasText
@@ -120,7 +119,7 @@ final class BlockTextView: NSTextView {
         let manager = NSTextLayoutManager()
         let container = NSTextContainer(size: Self.unlimited)
         container.lineFragmentPadding = 0
-        container.widthTracksTextView = !isCode
+        container.widthTracksTextView = kind != .code
         manager.textContainer = container
         manager.delegate = PillLayout.shared
         storage.addTextLayoutManager(manager)
@@ -137,7 +136,7 @@ final class BlockTextView: NSTextView {
         isHorizontallyResizable = false
         textContainerInset = .zero
         clipsToBounds = false
-        if isCode {
+        if kind.isSource {
             isAutomaticQuoteSubstitutionEnabled = false
             isAutomaticDashSubstitutionEnabled = false
             isAutomaticTextReplacementEnabled = false
@@ -249,6 +248,13 @@ final class BlockTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         super.mouseDown(with: event)
         editor.finishClick()
+        guard event.clickCount == 1, selection.count <= 1 else { return }
+        if let place = equation(at: convert(event.locationInWindow, from: nil)) { editor.openEquation(at: place, in: id) }
+    }
+
+    private func equation(at point: CGPoint) -> Int? {
+        let nearest = characterIndexForInsertion(at: point)
+        return [nearest - 1, nearest].first { written.equation(at: $0) != nil && frame(of: NSRange(location: $0, length: 1)).contains(point) }
     }
 
     // MARK: Caret
@@ -287,8 +293,9 @@ final class BlockTextView: NSTextView {
         self.inserted = nil
         if !hasMarkedText() {
             let text = written
-            // The room around inline code belongs to its last letter, which may be a new one.
-            if textStorage?.hasForeignText == true || text.runs.contains(where: { $0.styles.contains(.code) }) { setText(text) }
+            // The room around inline code belongs to its last letter, which may be a new one. After an equation, a new
+            // letter still has what goes with one.
+            if textStorage?.hasForeignText == true || text.runs.contains(where: { !$0.styles.isDisjoint(with: [.code, .equation]) }) { setText(text) }
         }
         editor.take(from: self, inserted: inserted)
     }
@@ -355,6 +362,11 @@ final class BlockTextView: NSTextView {
 
     override func paste(_ sender: Any?) { editor.paste() }
 
+    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        // Other apps would only get a mark in place of an equation.
+        type == .string && written.hasEquation ? board.setString(written[selection].copied, forType: .string) : super.writeSelection(to: board, type: type)
+    }
+
     override func copy(_ sender: Any?) {
         if isWhole { editor.copyBlock() } else { super.copy(sender) }
     }
@@ -385,8 +397,8 @@ final class BlockTextView: NSTextView {
     private var caretFrame: CGRect { frame(of: NSRange(location: selectedRange().location, length: 0)) }
 
     /// Where a letter is, from the top left of the block.
-    func frameInHost(of index: Int) -> CGRect {
-        frame(of: NSRange(location: index, length: 0)).offsetBy(dx: self.frame.minX, dy: self.frame.minY)
+    func frameInHost(of index: Int, length: Int = 0) -> CGRect {
+        frame(of: NSRange(location: index, length: length)).offsetBy(dx: self.frame.minX, dy: self.frame.minY)
     }
 
     var isCaretInFirstLine: Bool { caretFrame.minY < 1 }

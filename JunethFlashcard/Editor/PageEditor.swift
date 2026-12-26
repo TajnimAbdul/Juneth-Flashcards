@@ -11,6 +11,21 @@ struct SlashMenu: Equatable {
     var selected = 0
 }
 
+/// The equation inside a line whose LaTeX is being written, in a panel beside it.
+struct OpenEquation: Equatable, Identifiable {
+    /// Each time it's opened is another, as the last panel may still be fading out.
+    let id = UUID()
+    let block: Block.ID
+    /// Where it is in the text.
+    let place: Int
+    /// What's written in the panel. The page only follows while it can be drawn.
+    var latex: String
+    /// Where it is on screen, from the top left of its block.
+    var anchor: CGRect
+    /// The page to go back to when it's undone. `nil` for a new equation, as adding it is a step already.
+    let before: Page?
+}
+
 /// Edits one side of a card. Each block has a text view of its own, and this holds what they show between them.
 ///
 /// Text views type into themselves, then hand over the result. Everything else a key does is worked out by
@@ -25,6 +40,10 @@ final class PageEditor: Identifiable {
     private(set) var menu: SlashMenu?
     /// The menu, once there's a line on screen to put it beside.
     var shownMenu: SlashMenu? { frames[page.focus] == nil ? nil : menu }
+    private(set) var equation: OpenEquation?
+    /// The equation block whose LaTeX shows. That's the one with the caret, but it only closes once a click elsewhere is
+    /// over, as the text would move under the pointer.
+    private(set) var openSource: Block.ID?
     /// Where each block is, in global coordinates.
     var frames: [Block.ID: CGRect] = [:]
     /// The part of the card the page shows through, in global coordinates.
@@ -36,6 +55,8 @@ final class PageEditor: Identifiable {
     private(set) var drag: BlockDrag?
     /// The menu, in global coordinates. A click there doesn't count as leaving the card.
     var menuFrame = CGRect.zero
+    /// The panel with an equation's LaTeX, in global coordinates. Nor does a click there.
+    var equationFrame = CGRect.zero
     /// The sizes for the selected image, in global coordinates. A click there doesn't either. They still report where
     /// they are while they fade out.
     var barFrame: CGRect {
@@ -83,6 +104,7 @@ final class PageEditor: Identifiable {
         guard view.id == page.focus else { return }
         settle()
         if let menu { self.menu?.anchor = view.frameInHost(of: menu.start) }
+        aimEquation()
     }
 
     func unregister(_ view: BlockTextView) {
@@ -97,6 +119,8 @@ final class PageEditor: Identifiable {
         }
         settled = page.focus
         guard let view = views[page.focus]?.view, view.window != nil else { return }
+        // The panel has the keyboard.
+        if equation != nil { return view.correct(page.block.text) }
         view.adopt(page.block.text, selection: page.selection, typing: page.typing)
         for (id, other) in views where id != page.focus { other.view?.dropSelection() }
     }
@@ -120,8 +144,16 @@ final class PageEditor: Identifiable {
     private func show(_ new: Page) {
         expanded = nil
         column = nil
-        withAnimation(Self.spring) { page = new }
+        withAnimation(Self.spring) {
+            page = new
+            followFocus()
+        }
         settle()
+    }
+
+    private func followFocus() {
+        let source = page.block.kind == .equation ? page.focus : nil
+        if openSource != source { openSource = source }
     }
 
     private func remember(as step: Step) {
@@ -145,8 +177,15 @@ final class PageEditor: Identifiable {
         if isOurs { undoManager.endUndoGrouping() }
     }
 
-    func undo() { step(undoManager.undo) { undoManager.canUndo } }
-    func redo() { step(undoManager.redo) { undoManager.canRedo } }
+    func undo() {
+        closeEquation()
+        step(undoManager.undo) { undoManager.canUndo }
+    }
+
+    func redo() {
+        closeEquation()
+        step(undoManager.redo) { undoManager.canRedo }
+    }
 
     /// A line that was made and then left blank is already gone, so the step that made it has nothing to undo.
     private func step(_ go: () -> Void, while canGo: () -> Bool) {
@@ -189,7 +228,7 @@ final class PageEditor: Identifiable {
 
     /// Puts in text that wasn't typed, such as from the pasteboard.
     func insert(_ string: String) {
-        change { $0.insert(string.replacing("\r\n", with: "\n")) }
+        change { $0.insert(string.replacing("\r\n", with: "\n"), readsEquations: true) }
     }
 
     func paste() {
@@ -199,7 +238,7 @@ final class PageEditor: Identifiable {
             let pictures = images.compactMap(pictures.add)
             guard !pictures.isEmpty else { return NSSound.beep() }
             change { page in pictures.forEach { page.insertWhole(.image($0)) } }
-        case .video(let video, let link) where page.block.kind != .code:
+        case .video(let video, let link) where !page.block.kind.isSource:
             // Undoing it leaves the link as text, for when that's what was wanted.
             let before = page
             insert(link)
@@ -210,6 +249,71 @@ final class PageEditor: Identifiable {
         case .video(_, let text), .text(let text): insert(text)
         case nil: break
         }
+    }
+
+    // MARK: Equations
+
+    /// Selects the LaTeX of an equation block, or goes on with it.
+    func openSource(of id: Block.ID) {
+        guard let view = views[id]?.view else { return }
+        if page.focus != id { moveCaret(to: view, at: view.written.length) } else { settle() }
+    }
+
+    /// Opens the equation at a place in a line, to change its LaTeX.
+    func openEquation(at place: Int, in id: Block.ID) {
+        closeMenu()
+        closeEquation()
+        guard let block = page.blocks.first(where: { $0.id == id }), let latex = block.text.equation(at: place) else { return }
+        let before = page
+        page.select(place + 1..<place + 1, in: id)
+        open(at: place, latex, before: before)
+    }
+
+    private func open(at place: Int, _ latex: String, before: Page?) {
+        // A new block's text view says where it is when it arrives.
+        equation = OpenEquation(block: page.focus, place: place, latex: latex, anchor: .zero, before: before)
+        aimEquation()
+    }
+
+    private func aimEquation() {
+        guard let equation, let view = views[equation.block]?.view else { return }
+        let anchor = view.frameInHost(of: equation.place, length: 1)
+        if anchor != equation.anchor { self.equation?.anchor = anchor }
+    }
+
+    /// Takes on what's been written in the panel. The page keeps the last LaTeX that could be drawn.
+    func write(_ latex: String) {
+        guard let equation, equation.latex != latex else { return }
+        self.equation?.latex = latex
+        guard Latex.problem(in: latex) == nil else { return }
+        var new = page
+        new.setEquation(at: equation.place, in: equation.block, to: latex)
+        withAnimation(Self.spring) { page = new }
+        settle()
+        aimEquation()
+    }
+
+    /// Puts the caret back in the line, after the equation or before it. One that was left empty goes away.
+    func closeEquation(isBefore: Bool = false) {
+        guard let open = equation else { return }
+        equation = nil
+        equationFrame = .zero
+        let latex = open.latex.trimmingCharacters(in: .whitespacesAndNewlines)
+        var new = page
+        let place = isBefore ? open.place : open.place + 1
+        new.select(place..<place, in: open.block)
+        new.setEquation(at: open.place, in: open.block, to: latex.isEmpty ? nil : latex)
+        if let before = open.before, before.blocks != new.blocks { registerUndo(to: before) }
+        lastStep = .own
+        show(new)
+    }
+
+    /// Closes the menu or an equation, if one is open.
+    func closePopup() -> Bool {
+        let isOpen = menu != nil || equation != nil
+        closeMenu()
+        closeEquation()
+        return isOpen
     }
 
     // MARK: Images
@@ -252,6 +356,7 @@ final class PageEditor: Identifiable {
     func select(_ range: Range<Int>, in view: BlockTextView) {
         guard page.focus != view.id || page.selection != range else { return }
         page.select(range, in: view.id)
+        if NSApp.currentEvent?.type != .leftMouseDown { followFocus() }
         lastStep = .own
         expanded = nil
         column = nil
@@ -299,20 +404,24 @@ final class PageEditor: Identifiable {
 
     /// Called once a click in a text view is over. Any sooner, and the text would move under the pointer.
     func finishClick() {
+        withAnimation(Self.spring) { followFocus() }
         if page.focus != opened { removeOpenedIfBlank() }
     }
 
     /// The page as it's saved while it's still being written. Nothing on screen changes, not even a line that a click
     /// has made and that's still blank.
     var draft: [Block] {
-        guard let opened else { return page.blocks }
         var page = page
-        page.removeBlank(opened)
+        if let equation, page.blocks.first(where: { $0.id == equation.block })?.text.equation(at: equation.place)?.isEmpty == true {
+            page.setEquation(at: equation.place, in: equation.block, to: nil)
+        }
+        if let opened { page.removeBlank(opened) }
         return page.blocks
     }
 
     /// The page as it's to be saved.
     func finished() -> [Block] {
+        closeEquation()
         removeOpenedIfBlank()
         return page.blocks
     }
@@ -402,6 +511,7 @@ final class PageEditor: Identifiable {
         guard let index = page.blocks.firstIndex(where: { $0.id == id }), index > 0,
               let row = row(page.blocks[index]) else { return }
         closeMenu()
+        closeEquation()
         let heights = page.blocks.map { block in (block.id, self.row(block).map { $0.upperBound - $0.lowerBound } ?? 0) }
         drag = BlockDrag(
             id: id, grip: y - row.lowerBound, pageTop: top, heights: Dictionary(uniqueKeysWithValues: heights),
@@ -559,7 +669,7 @@ final class PageEditor: Identifiable {
 
     private func openMenu() {
         let start = page.selection.lowerBound - 1
-        guard page.block.kind != .code, start >= 0, start == 0 || page.block.text[start - 1..<start].isBlank,
+        guard !page.block.kind.isSource, start >= 0, start == 0 || page.block.text[start - 1..<start].isBlank,
               !page.block.text.styles(before: start + 1).contains(.code) else { return }
         // A new block's text view says where it is when it arrives.
         let anchor = views[page.focus]?.view?.frameInHost(of: start) ?? .zero
@@ -591,10 +701,12 @@ final class PageEditor: Identifiable {
     func choose(_ command: EditorCommand) {
         guard let menu else { return }
         closeMenu()
+        var equation: Int?
         change {
             $0.delete(menu.start..<$0.selection.upperBound)
-            command.apply(to: &$0)
+            if command == .inlineEquation { equation = $0.insertEquation() } else { command.apply(to: &$0) }
         }
+        if let equation { open(at: equation, "", before: nil) }
     }
 
     private func handleInMenu(_ command: Selector) -> Bool {

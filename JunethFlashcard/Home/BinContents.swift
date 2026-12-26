@@ -139,7 +139,7 @@ struct CardTile: View {
             .textStyle(.mono.face(face))
             .lineLimit(1)
             Spacer(minLength: Spacing.md)
-            Text(card.title).textStyle(.deckTitle.face(face)).foregroundStyle(palette.ink).lineLimit(line == nil ? 2 : 1)
+            CardTitle(card: card, style: .deckTitle.face(face), lines: line == nil ? 2 : 1).foregroundStyle(palette.ink).lineLimit(line == nil ? 2 : 1)
             if let line { Text(line).textStyle(.bodySmall.face(face)).foregroundStyle(palette.muted).lineLimit(2) }
         }
         .modifier(TileCard(fill: palette.background, border: palette.border))

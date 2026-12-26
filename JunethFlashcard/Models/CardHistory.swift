@@ -134,11 +134,13 @@ nonisolated enum BlockChange: Codable, Hashable, Sendable {
 
     private static func retyping(_ old: Block, as new: Block) -> BlockChange? {
         guard old.text != new.text else { return nil }
-        struct Letter: Equatable { let scalar: Unicode.Scalar; let styles: InlineStyles }
-        func letters(_ text: RichText) -> [Letter] {
-            text.runs.flatMap { run in run.text.unicodeScalars.map { Letter(scalar: $0, styles: run.styles) } }
+        // An equation is one letter, as it can only change as a whole.
+        func letters(_ text: RichText) -> [RichText.Run] {
+            text.runs.flatMap { run in
+                run.isEquation ? [run] : run.text.unicodeScalars.map { .init(text: String($0), styles: run.styles) }
+            }
         }
-        func width(_ letters: ArraySlice<Letter>) -> Int { letters.reduce(0) { $0 + UTF16.width($1.scalar) } }
+        func width(_ letters: ArraySlice<RichText.Run>) -> Int { letters.reduce(0) { $0 + $1.length } }
 
         let from = letters(old.text), to = letters(new.text)
         let start = zip(from, to).prefix { $0 == $1 }.count

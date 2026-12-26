@@ -579,7 +579,7 @@ private struct QueueRowText: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             HStack(spacing: Spacing.sm) {
-                Text(card.title).textStyle(.title).foregroundStyle(palette.text)
+                CardTitle(card: card, style: .title).foregroundStyle(palette.text)
                 Spacer(minLength: 0)
                 if card.isNew { NewTag(palette: palette.card) }
             }

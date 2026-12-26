@@ -17,7 +17,7 @@ struct SlashMenuView: View {
     private static let visibleRows = 8
     private static let padding: CGFloat = 6
     /// The clear glass that shows around the sheet the commands are on.
-    private static let rim: CGFloat = 4
+    static let rim: CGFloat = 4
     private static let gap: CGFloat = 6
     private static let margin: CGFloat = 12
 
@@ -58,23 +58,14 @@ struct SlashMenuView: View {
             // other and the ones just added. Grouped, they still move as one with the top of a menu above its line.
             .transaction { $0.animation = nil }
             .geometryGroup()
-            .clipShape(sheet)
-            .background(palette.menuSheet, in: sheet)
-            .overlay(sheet.strokeBorder(palette.menuEdge, lineWidth: 0.5))
-            // A tint can't make glass solid enough to keep the card's colour outside the card.
-            .glassEffect(.regular, in: sheet)
-            .padding(Self.rim)
-            .frame(width: Self.width, height: Self.height(menu.commands.count), alignment: .top)
-            .contentShape(glass)
-            .glassEffect(.clear, in: glass)
-            .environment(\.colorScheme, palette.sheetScheme)
+            .menuGlass(palette, width: Self.width, height: Self.height(menu.commands.count))
             .animation(PageEditor.spring, value: menu.commands)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 // It still reports while it fades out.
                 if editor.menu != nil { editor.menuFrame = frame }
             }
             .onClickOutside(ignoring: []) { editor.closeMenu() }
-            .transition(transition(from: CGPoint(x: left + Self.width / 2, y: edge)))
+            .transition(Self.transition(from: CGPoint(x: left + Self.width / 2, y: edge), in: window, isPlain: reduceMotion))
             .padding(.leading, left)
             .padding(.top, isAbove ? 0 : edge)
             .padding(.bottom, isAbove ? window.height - edge : 0)
@@ -82,8 +73,8 @@ struct SlashMenuView: View {
     }
 
     /// Springs out of the middle of its edge nearest the line, and shrinks back into it.
-    private func transition(from point: CGPoint) -> AnyTransition {
-        guard !reduceMotion else { return .opacity.animation(Self.fade) }
+    static func transition(from point: CGPoint, in window: CGSize, isPlain: Bool) -> AnyTransition {
+        guard !isPlain else { return .opacity.animation(Self.fade) }
         // A transition is for the whole view, which is as big as the window, so the point is a place in that.
         let anchor = UnitPoint(x: point.x / max(window.width, 1), y: point.y / max(window.height, 1))
         let scale = AnyTransition.scale(scale: Self.smallest, anchor: anchor)
@@ -92,9 +83,6 @@ struct SlashMenuView: View {
             removal: scale.combined(with: .opacity).animation(Self.fade)
         )
     }
-
-    private var sheet: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.tile) }
-    private var glass: RoundedRectangle { RoundedRectangle(cornerRadius: Radius.tile + Self.rim) }
 
     private var rows: some View {
         ScrollViewReader { scroll in
@@ -142,6 +130,24 @@ struct SlashMenuView: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+extension View {
+    /// A sheet of frosted glass in the card's colour, in a ring of clear glass.
+    func menuGlass(_ palette: StudyPalette, width: CGFloat, height: CGFloat? = nil) -> some View {
+        let sheet = RoundedRectangle(cornerRadius: Radius.tile)
+        let glass = RoundedRectangle(cornerRadius: Radius.tile + SlashMenuView.rim)
+        return clipShape(sheet)
+            .background(palette.menuSheet, in: sheet)
+            .overlay(sheet.strokeBorder(palette.menuEdge, lineWidth: 0.5))
+            // A tint can't make glass solid enough to keep the card's colour outside the card.
+            .glassEffect(.regular, in: sheet)
+            .padding(SlashMenuView.rim)
+            .frame(width: width, height: height, alignment: .top)
+            .contentShape(glass)
+            .glassEffect(.clear, in: glass)
+            .environment(\.colorScheme, palette.sheetScheme)
     }
 }
 

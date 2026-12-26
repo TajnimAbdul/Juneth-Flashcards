@@ -28,6 +28,15 @@ nonisolated struct MarkedPage: Hashable, Sendable {
                 marks[block.id] = .added
                 continue
             }
+            // Half of one version's LaTeX and half of the other's can't be drawn, so both are shown whole.
+            if block.kind == .equation || last.kind == .equation, block.kind != last.kind || block.text != last.text {
+                var gone = last.marked(.removed)
+                gone.id = UUID()
+                blocks += [gone, block.marked([.washed, .underlined])]
+                marks[gone.id] = .removed
+                marks[block.id] = .added
+                continue
+            }
             var marked = block
             marked.text = Self.compare(last.text, block.text)
             if BlockChange.Style(last) != .init(block) {
@@ -47,15 +56,16 @@ nonisolated struct MarkedPage: Hashable, Sendable {
 
     // MARK: Text
 
-    /// A word, a space or a sign, with its styles.
+    /// A word, a space, a sign or an equation, with its styles.
     private struct Token: Hashable {
         var text: String
         var styles: InlineStyles
-        var isSpace: Bool { text.allSatisfy(\.isWhitespace) }
+        var isSpace: Bool { !styles.contains(.equation) && text.allSatisfy(\.isWhitespace) }
     }
 
     private static func tokens(_ text: RichText) -> [Token] {
         text.runs.flatMap { run in
+            if run.isEquation { return [Token(text: run.text, styles: run.styles)] }
             var tokens: [Token] = [], isInWord = false
             for letter in run.text {
                 let isWord = letter.isLetter || letter.isNumber
@@ -71,7 +81,7 @@ nonisolated struct MarkedPage: Hashable, Sendable {
         guard old != new else { return new }
         let before = tokens(old), after = tokens(new)
         var removed = Set<Int>(), added = Set<Int>()
-        for change in after.difference(from: before, by: { $0.text == $1.text }) {
+        for change in after.difference(from: before, by: { $0.text == $1.text && $0.styles.contains(.equation) == $1.styles.contains(.equation) }) {
             switch change {
             case .remove(let offset, _, _): removed.insert(offset)
             case .insert(let offset, _, _): added.insert(offset)

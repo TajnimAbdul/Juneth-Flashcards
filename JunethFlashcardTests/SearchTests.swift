@@ -29,6 +29,17 @@ struct SearchTests {
         #expect(store.matches(for: "quokka").isEmpty)
     }
 
+    @Test func findsEquationsByTheirLatexAndNamesCardsAfterThem() throws {
+        let id = try #require(store.addBlankCard(toDeck: store.decks[0].id))
+        store.write([Block(.title, RichText(runs: [.init(text: "Why "), .equation("e^{i\\pi} = -1"), .init(text: "?")]))], on: .front, of: id)
+        store.write([Block(.title), Block(.equation, "\\cos\\pi")], on: .back, of: id)
+        #expect(store.matches(for: "i\\pi").cards.map(\.id) == [id])
+        #expect(store.matches(for: "cos").cards.map(\.line) == ["\\cos\\pi"])
+        #expect(store.card(id)?.title == "Why e^{i\\pi} = -1?" && store.card(id)?.richTitle.hasEquation == true)
+        store.write([Block(.title), Block(.equation, "a+b")], on: .front, of: id)
+        #expect(store.card(id)?.title == "a+b" && store.card(id)?.richTitle.runs == [.equation("a+b")])
+    }
+
     @Test func aLongLineIsCutDownToThePartWithTheText() {
         let line = String(repeating: "a", count: 100) + "needle" + String(repeating: "b", count: 100)
         #expect(line.excerpt(around: "Needle", longest: 80, before: 2, after: 3) == "…aaneedlebbb…")

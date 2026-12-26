@@ -1,6 +1,6 @@
 # Card editor spec
 
-Built into the app's edit mode, apart from equations.
+Built into the app's edit mode.
 
 **The idea:** each side of a card is a small page you write freely, line by line. Type `/` to choose what a line is. It should look and behave like Craft, scaled to fit a card.
 
@@ -29,7 +29,7 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 | Body | 16 | 16 | 24 | Regular | 13 / 13 | 16 / 16 |
 | Bullet | 16 | 16 | 24 | Regular | 4 / 4 | 8 / 8 |
 | Code block | 14 | 14 | 22 | Regular, mono | 13 / 13 | 18 / 18 |
-| Equation block | – | 18 | – | Maths font | – | 16 / 16 |
+| Equation block | – | 20 | – | Maths font | – | 18 / 18 |
 
 - Body is the smallest text you write in, apart from code.
 - The first block on a side has no space above it.
@@ -40,7 +40,7 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 
 **Code block:** a box with a thin border and 16 of padding. Long lines scroll sideways instead of wrapping.
 
-**Equation block:** centred. While you edit it, the LaTeX sits in a small code box under the drawn equation, on the card itself, and the drawing keeps up with every key. Craft leaves the page for a separate full-window editor instead, which breaks the flow. If the LaTeX isn't finished or has a mistake, the last good version stays, faded. In Craft, a half-typed equation collapsed into a row of dots.
+**Equation block:** centred, and made smaller if it's wider than the card. While the cursor is in it, the LaTeX sits in a small code box under the drawn equation, on the card itself, and the drawing keeps up with every key. A click on the equation opens it. Craft leaves the page for a separate full-window editor instead, which breaks the flow. If the LaTeX isn't finished or has a mistake, the last good version stays, faded, and a small warning in the box says what's wrong when you point at it. Once you leave it, LaTeX that can't be drawn is shown as it is. In Craft, a half-typed equation collapsed into a row of dots.
 
 **Separators:** a line across the page, with no text in it. There are four, with Craft's shapes:
 
@@ -92,7 +92,11 @@ These are decorations: they go on top of a Title, Subtitle, Heading, Strong, Bod
 | Inline code | no shortcut | `` `text` `` |
 | Inline equation | no shortcut | `$x^2$` |
 
-Inline code sits in a small bordered pill in the mono font. An inline equation lines up with the text around it, and is drawn the moment you type the closing `$`, as in Craft. Clicking one opens its LaTeX for editing.
+Inline code sits in a small bordered pill in the mono font. An inline equation lines up with the text around it, and is drawn the moment you type the closing `$`, as in Craft. It counts as one letter, so the cursor steps over it and Backspace takes away all of it. A line with a tall one grows to fit it.
+
+Clicking one opens its LaTeX in a small glass panel beside it. The equation in the line keeps up with every key, as long as it can be drawn. Return, Escape, Tab or a click elsewhere closes the panel, and so does moving past either end of the LaTeX with the arrow keys. All that was changed is one step to undo. An equation left empty goes away.
+
+Dollar signs in prices stay as they are: "$5 and $6" has a space before the second one, and "US$5$" a letter before the first. Text pasted with `$x^2$` in it is drawn too, unless a number follows the last sign, and copied equations come out as `$x^2$`.
 
 Strong and bold are different. Strong is a style for a whole line, and bold is for any words you select.
 
@@ -139,6 +143,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 | Return | Empty bullet | Ends the list |
 | Return | Empty line with a decoration | Ends the decoration |
 | Return | Code block | New line of code |
+| Return | Equation block | New Body line below. An empty one turns into Body |
 | ⌘Return | Code or equation block | Leaves it for a new Body line below |
 | Shift-Return | Any text | New line inside the same block |
 | Backspace | Start of a heading or bullet | Turns it into Body |
@@ -249,7 +254,7 @@ A card is centred and grows with its text, unlike a page. When a new line makes 
 ## Colours and fonts
 
 - Every colour comes from the deck's own style, so the editor suits any deck. Focus bars use the text colour. Block fills, borders and pills use the shades the card already has for its boxes.
-- The deck's typeface applies to everything except code and equations. The sizes above were measured in the system font, so the serif, sans and mono faces each need a check by eye.
+- The deck's typeface applies to everything except code and equations. Cards are also listed with the equations in their title drawn. The sizes above were measured in the system font, so the serif, sans and mono faces each need a check by eye.
 
 ## Cards you already have
 
@@ -268,11 +273,11 @@ Mastery, due dates and the order of cards don't change. In the study queue and o
 
 ## Equations
 
-Drawing LaTeX needs a library. [SwiftMath](https://github.com/mgriebling/SwiftMath) looks like the best fit: it is written in Swift and has an MIT licence, which suits this project's AGPL. Before adding it, check the licences of the fonts it includes and that inline equations line up with text.
+They're drawn by [SwiftMath](https://github.com/mgriebling/SwiftMath), which is written in Swift and has an MIT licence, which suits this project's AGPL. Its fonts are under the SIL Open Font License and the GUST Font License, and come with both. Equations are set in Latin Modern, the usual LaTeX font.
 
 ## Order of work
 
 1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles and the `/` menu.
 2. **Tuning:** done. The values are fixed in `PageStyle`, and the panel of sliders is gone.
-3. **Equations:** as blocks and inside a line.
+3. **Equations:** done, as blocks and inside a line.
 4. **Finish:** selecting across several blocks, VoiceOver, true italics for the bundled fonts, and every typeface.

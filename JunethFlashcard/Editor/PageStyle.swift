@@ -16,6 +16,8 @@ nonisolated enum PageStyle {
     static let body = Text(size: 16, lineHeight: 24, above: 16, below: 16)
     static let bullet = Text(size: 16, lineHeight: 24, above: 8, below: 8)
     static let code = Text(size: 14, lineHeight: 22, above: 18, below: 18)
+    /// The LaTeX of an equation block.
+    static let equation = Text(size: 13, lineHeight: 20, above: 18, below: 18)
 
     static let bulletIndent = 27.0
     static let bulletDot = 6.0
@@ -26,6 +28,12 @@ nonisolated enum PageStyle {
     static let blockSides = 14.0
     static let blockEnds = 12.0
     static let codePadding = 16.0
+    /// How large the equation in an equation block is drawn. The maths font looks smaller than others do.
+    static let equationSize = 20.0
+    /// Between an equation and the box with its LaTeX.
+    static let sourceGap = 12.0
+    static let sourceSides = 12.0
+    static let sourceEnds = 8.0
     /// Above and below a separator.
     static let separatorSpace = 24.0
     /// Above and below an image or a video.
@@ -49,6 +57,7 @@ nonisolated enum PageStyle {
         case .body, .separator, .image, .video: body
         case .bullet: bullet
         case .code: code
+        case .equation: equation
         }
     }
 
@@ -59,10 +68,10 @@ nonisolated enum PageStyle {
         case .subtitle: (.bold, -0.2)
         case .heading: (.semibold, -0.1)
         case .strong: (.semibold, 0)
-        case .body, .bullet, .code, .separator, .image, .video: (.regular, 0)
+        case .body, .bullet, .code, .equation, .separator, .image, .video: (.regular, 0)
         }
         return TextStyle(
-            face: kind == .code ? .mono : face,
+            face: kind.isSource ? .mono : face,
             size: text.size, weight: weight, lineHeight: text.lineHeight, tracking: tracking
         )
     }

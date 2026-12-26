@@ -37,6 +37,21 @@ struct VersionPreviewTests {
         }
     }
 
+    @Test func marksEquationsWhole() {
+        let x = RichText(runs: [.init(text: "So "), .equation("x^2"), .init(text: " grows")])
+        let y = RichText(runs: [.init(text: "So "), .equation("x^3"), .init(text: " grows")])
+        #expect(written(MarkedPage.compare(x, y)) == "So [-x^2-]{+x^3+} grows")
+        #expect(written(MarkedPage.compare(RichText("So x^2 grows"), x)) == "So [-x^2-]{+x^2+} grows")
+
+        let title = Block(.title, "Q"), old = Block(.equation, "a + b")
+        var new = old
+        new.text = RichText("a + c")
+        let page = MarkedPage([title, new], since: [title, old])
+        #expect(page.blocks.map(\.text.string) == ["Q", "a + b", "a + c"])
+        #expect(page.marks[page.blocks[1].id] == .removed && page.marks[new.id] == .added)
+        #expect(MarkedPage([title, old], since: [title, old]).marks.isEmpty)
+    }
+
     @Test func marksWholeBlocks() {
         let title = Block(.title, "Heap"), body = Block(.body, "A tree"), code = Block(.code, "x = 1"), line = Block.separator(.light)
         var bullet = body

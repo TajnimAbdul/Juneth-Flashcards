@@ -78,7 +78,7 @@ struct CardHistoryTests {
             blocks[index].decoration = [nil, .focus, .block].randomElement(using: &random)!
             blocks[index].level = Int.random(in: 0...2, using: &random)
         case 4:
-            let styles: InlineStyles = [[], .bold, .code, [.bold, .italic]].randomElement(using: &random)!
+            let styles: InlineStyles = [[], .bold, .code, .equation, [.bold, .italic]].randomElement(using: &random)!
             blocks[index].text = blocks[index].text + RichText(words.randomElement(using: &random)!, styles)
         default:
             blocks[index].text = RichText(String(blocks[index].text.string.dropFirst())) + RichText(words.randomElement(using: &random)!)
