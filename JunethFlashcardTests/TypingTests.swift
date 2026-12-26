@@ -39,6 +39,7 @@ struct TypingTests {
                 }
                 if let menu = editor.shownMenu {
                     SlashMenuView(menu: menu, editor: editor, palette: StudyPalette(card: CardPalette(deck.style, .light)), window: CGSize(width: 800, height: 800))
+                        .id(menu.id)
                 }
             }
             .frame(width: 800, height: 800)
@@ -863,6 +864,54 @@ struct TypingTests {
             guard line == "title" else { return }
             type("\n/\(style)\ntwo ")
         }
+    }
+
+    @Test func deletingBackToAMatchOpensTheMenuAgain() async throws {
+        defer { window.close() }
+        type("One\nso /blick")
+        #expect(editor.menu == nil)
+        press(.backspace, .backspace)
+        #expect(editor.menu == nil)
+        press(.backspace)
+        #expect(editor.menu?.commands == [.block])
+        try await settle()
+        // Where it was, and a click on it doesn't count as leaving the card.
+        #expect(editor.menuFrame.width > 200)
+        type("x")
+        #expect(editor.menu == nil && editor.menuFrame == .zero)
+        for _ in 0..<3 { press(.backspace) }
+        #expect(editor.menu?.commands == EditorCommand.offered(inTitle: false))
+        type("wrong")
+        #expect(editor.menu == nil)
+        for _ in 0..<5 { press(.backspace) }
+        #expect(editor.menu?.commands == EditorCommand.offered(inTitle: false))
+        type("foc")
+        press(.enter)
+        #expect(outline == ["title One", "body so "] && editor.page.block.decoration == .focus)
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func aMenuClosedOnPurposeStaysClosed() async throws {
+        defer { window.close() }
+        type("One\n/bl")
+        press(.escape)
+        type("x")
+        press(.backspace, .backspace)
+        #expect(outline.last == "body /b" && editor.menu == nil)
+
+        // The `/` that didn't match is gone, and then the caret has been elsewhere.
+        press(.backspace, .backspace)
+        type("/zz")
+        for _ in 0..<3 { press(.backspace) }
+        type("b")
+        #expect(outline.last == "body b" && editor.menu == nil)
+        press(.backspace)
+        type("/blz")
+        try await settle()
+        press(.up, .down)
+        press(.backspace)
+        #expect(outline.last?.hasPrefix("body /") == true && editor.menu == nil)
     }
 
     // MARK: Equations

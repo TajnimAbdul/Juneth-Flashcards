@@ -216,7 +216,7 @@ struct StudyView: View {
                 .contentTransition(.identity)
 
             if let editor, let menu = editor.shownMenu {
-                SlashMenuView(menu: menu, editor: editor, palette: palette, window: window)
+                SlashMenuView(menu: menu, editor: editor, palette: palette, window: window).id(menu.id)
             }
             if let editor, let equation = editor.equation {
                 EquationPanel(equation: equation, editor: editor, palette: palette, window: window).id(equation.id)

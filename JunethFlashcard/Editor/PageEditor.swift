@@ -2,7 +2,9 @@ import AppKit
 import SwiftUI
 
 /// The open `/` menu.
-struct SlashMenu: Equatable {
+struct SlashMenu: Equatable, Identifiable {
+    /// Each time it's opened is another, as the last one may still be fading out.
+    let id = UUID()
     /// Where the `/` is in the text.
     let start: Int
     /// Where the `/` is on screen, from the top left of its block.
@@ -85,6 +87,9 @@ final class PageEditor: Identifiable {
     /// How far across the window the caret keeps to as it moves up and down through blocks.
     @ObservationIgnored private var column: CGFloat?
 
+    /// The `/` whose menu closed because nothing matched. Deleting back to something that does opens it again.
+    @ObservationIgnored private var unmatched: (block: Block.ID, start: Int)?
+
     private struct Weak { weak var view: BlockTextView? }
     /// Typing and deleting go on as one step to undo. Everything else is a step each.
     private enum Step { case typing, deleting, own }
@@ -142,6 +147,7 @@ final class PageEditor: Identifiable {
     }
 
     private func show(_ new: Page) {
+        if new.focus != unmatched?.block { unmatched = nil }
         expanded = nil
         column = nil
         withAnimation(Self.spring) {
@@ -223,7 +229,7 @@ final class PageEditor: Identifiable {
             show(new)
             expanded = new
         }
-        if menu != nil { filterMenu() } else if inserted == "/" { openMenu() }
+        if menu != nil { filterMenu() } else if inserted == "/" { openMenu(at: page.selection.lowerBound - 1) } else { reopenMenu() }
     }
 
     /// Puts in text that wasn't typed, such as from the pasteboard.
@@ -360,6 +366,7 @@ final class PageEditor: Identifiable {
         lastStep = .own
         expanded = nil
         column = nil
+        if let unmatched, unmatched.block != view.id || range.lowerBound <= unmatched.start { self.unmatched = nil }
         if let menu, range.lowerBound <= menu.start || !range.isEmpty { closeMenu() } else if menu != nil { filterMenu() }
     }
 
@@ -625,6 +632,7 @@ final class PageEditor: Identifiable {
                 change { $0.pressBackspaceAtStart() }
             } else if isStale {
                 change(.deleting) { $0.delete(selection.isEmpty ? selection.lowerBound - 1..<selection.lowerBound : selection) }
+                follow("")
             } else {
                 return false
             }
@@ -667,8 +675,8 @@ final class PageEditor: Identifiable {
 
     // MARK: Menu
 
-    private func openMenu() {
-        let start = page.selection.lowerBound - 1
+    private func openMenu(at start: Int) {
+        unmatched = nil
         guard !page.block.kind.isSource, start >= 0, start == 0 || page.block.text[start - 1..<start].isBlank,
               !page.block.text.styles(before: start + 1).contains(.code) else { return }
         // A new block's text view says where it is when it arrives.
@@ -676,22 +684,38 @@ final class PageEditor: Identifiable {
         withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.offered(inTitle: page.isInTitle, isStyled: !page.typingStyles.isEmpty)) }
     }
 
+    /// The commands that match what's typed after a `/`. `nil` if the `/` is gone, or the caret isn't after it.
+    private func commands(after start: Int) -> [EditorCommand]? {
+        let caret = page.selection.lowerBound, text = page.block.text
+        guard caret > start, text.length > start, text[start..<start + 1].string == "/" else { return nil }
+        return EditorCommand.matching(text[start + 1..<caret].string, inTitle: page.isInTitle, isStyled: !page.typingStyles.isEmpty)
+    }
+
     /// Narrows the menu to what's typed after the `/`, and closes it when nothing is left.
     private func filterMenu() {
         guard let menu else { return }
-        let caret = page.selection.lowerBound
-        guard caret > menu.start, page.block.text.length > menu.start,
-              page.block.text[menu.start..<menu.start + 1].string == "/" else { return closeMenu() }
-        let commands = EditorCommand.matching(
-            page.block.text[menu.start + 1..<caret].string, inTitle: page.isInTitle, isStyled: !page.typingStyles.isEmpty
-        )
-        guard !commands.isEmpty else { return closeMenu() }
+        guard let commands = commands(after: menu.start) else { return closeMenu() }
+        guard !commands.isEmpty else {
+            closeMenu()
+            unmatched = (page.focus, menu.start)
+            return
+        }
         guard commands != menu.commands else { return }
         self.menu?.commands = commands
         self.menu?.selected = 0
     }
 
+    /// Opens the menu again once enough of what didn't match has been deleted.
+    private func reopenMenu() {
+        guard let unmatched else { return }
+        guard unmatched.block == page.focus, let commands = commands(after: unmatched.start) else { return self.unmatched = nil }
+        guard !commands.isEmpty else { return }
+        openMenu(at: unmatched.start)
+        filterMenu()
+    }
+
     func closeMenu() {
+        unmatched = nil
         if menu != nil { menu = nil }
         menuFrame = .zero
     }

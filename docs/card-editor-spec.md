@@ -122,7 +122,7 @@ It is one flat list. Craft uses submenus because it has far more commands.
 
 - Typing narrows the list at once. The best match is always selected.
 - Names that start with what you typed come first, then other words people use: `eq`, `math` and `latex` find equations, `list` finds Bullet, and `quote` finds Focus. In Craft, neither `/math` nor `/equation` finds equations, because the command is called "Insert TeX Formula".
-- When nothing matches, the menu closes and your text stays as typed.
+- When nothing matches, the menu closes and your text stays as typed. Deleting back to something that matches opens it again: from `/blick` to `/bl`, or from `/wrong` to `/`. After Escape, or once the cursor has gone somewhere else, it stays closed.
 
 **Keys:** up and down move, Return or Tab chooses, Escape closes the menu and keeps the text. Choosing removes the `/` and anything typed after it.
 
