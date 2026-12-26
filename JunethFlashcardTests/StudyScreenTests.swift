@@ -84,6 +84,64 @@ extension StudyScreenTests {
 }
 
 extension StudyScreenTests {
+    /// Drags the card on the stage by what's on it.
+    @MainActor
+    @Suite(.serialized, .timeLimit(.minutes(1)))
+    struct MovingTheCard {
+        /// How far the card gets from its place, while it's dragged and after it's let go.
+        private func reach(from label: String, side: Card.Side = .front) async throws -> (held: CGFloat, letGo: CGFloat) {
+            let store = LibraryStore(fileURL: nil), deck = store.createDeck("Videos")
+            let video = Block.video(try #require(Video(link: "youtu.be/hWelS7nCObo")))
+            _ = store.addCards([CardText(front: [Block(.title, "What is it?"), video], back: [Block(.title, "An answer")])], toDeck: deck.id)
+            let screen = try await StudyScreen(store: store, deck: deck.id)
+            defer { screen.window.close() }
+            if side == .back {
+                try await screen.press(" ", code: 49)
+                try await screen.settle(700)
+            }
+            let title = side == .front ? "What is it?" : "An answer"
+            #expect(await screen.becomes { screen.find(label) != nil && screen.find(title) != nil })
+            try await screen.settle(350)
+            let home = try #require(screen.find(title)).frame
+            func distance() -> CGFloat { screen.find(title).map { hypot($0.frame.midX - home.midX, $0.frame.midY - home.midY) } ?? 0 }
+
+            let frame = screen.window.convertFromScreen(try #require(screen.find(label)).frame)
+            let start = CGPoint(x: frame.midX, y: screen.window.contentView!.frame.height - frame.midY)
+            // Ends beside the card.
+            let end = CGPoint(x: 1260, y: start.y)
+            try await screen.mouse(.leftMouseDown, at: start)
+            for step in 1...8 {
+                try await screen.mouse(.leftMouseDragged, at: CGPoint(x: start.x + (end.x - start.x) * CGFloat(step) / 8, y: start.y))
+            }
+            let held = distance()
+            try await screen.mouse(.leftMouseUp, at: end)
+            var letGo: CGFloat = 0
+            for _ in 0..<20 {
+                letGo = max(letGo, distance())
+                try await screen.settle(15)
+            }
+            return (held, letGo)
+        }
+
+        @Test func theCardFollowsADragOnItsText() async throws {
+            #expect(try await reach(from: "What is it?").held > 100)
+        }
+
+        /// A button only gives up the mouse once it's let go, when the card would jump to it.
+        @Test(arguments: ["Play video", "YouTube", "Open on YouTube"])
+        func theCardStaysPutWhenAVideoIsDragged(by part: String) async throws {
+            let reach = try await reach(from: part)
+            #expect(reach.held < 1 && reach.letGo < 1, "\(reach)")
+        }
+
+        @Test func theCardStaysPutWhenAButtonOnItIsDragged() async throws {
+            let reach = try await reach(from: "Back to question", side: .back)
+            #expect(reach.held < 1 && reach.letGo < 1, "\(reach)")
+        }
+    }
+}
+
+extension StudyScreenTests {
     /// What the study screen does when Claude changes the cards on it.
     @MainActor
     @Suite(.serialized, .timeLimit(.minutes(1)))
@@ -454,15 +512,18 @@ extension StudyScreen {
 
     /// From the window's top left.
     func click(at point: CGPoint) async throws {
-        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            NSApp.postEvent(try #require(NSEvent.mouseEvent(
-                with: type, location: CGPoint(x: point.x, y: window.contentView!.frame.height - point.y), modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
-            )), atStart: false)
-            try await Task.sleep(for: .milliseconds(40))
-        }
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { try await mouse(type, at: point) }
         try await settle(200)
+    }
+
+    /// From the window's top left.
+    func mouse(_ type: NSEvent.EventType, at point: CGPoint) async throws {
+        NSApp.postEvent(try #require(NSEvent.mouseEvent(
+            with: type, location: CGPoint(x: point.x, y: window.contentView!.frame.height - point.y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+        )), atStart: false)
+        try await Task.sleep(for: .milliseconds(40))
     }
 
     func press(_ character: String, _ modifiers: NSEvent.ModifierFlags) async throws { try await press(character, code: 0, modifiers) }

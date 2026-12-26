@@ -129,6 +129,15 @@ struct Flashcard: View {
                 .padding(.vertical, -6)
         }
         .buttonStyle(.plain)
+        .staysPut()
+    }
+}
+
+extension View {
+    /// Something on the card that it can't be dragged by. A button holds on to the mouse until it's let go, and
+    /// only then would the card get the drag, all at once, and jump there.
+    func staysPut() -> some View {
+        gesture(DragGesture(minimumDistance: 3)).pointerStyle(.default)
     }
 }
 

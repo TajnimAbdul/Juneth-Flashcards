@@ -39,6 +39,8 @@ struct VideoView: View {
         .background(palette.inset)
         .clipShape(Self.shape)
         .overlay(Self.shape.strokeBorder(palette.border).allowsHitTesting(false))
+        .contentShape(Self.shape)
+        .staysPut()
         .task(id: video.id) {
             poster = await youTube?.poster(of: video)
             details = await youTube?.details(of: video)
