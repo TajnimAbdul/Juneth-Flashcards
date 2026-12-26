@@ -589,6 +589,107 @@ struct PageTests {
         #expect([Block(.equation, "x")].titled.map(\.kind) == [.title, .equation])
     }
 
+    // MARK: Selected blocks
+
+    /// A title and lines called A to D, with some of them selected.
+    private func selecting(_ anchor: Int, _ head: Int, _ blocks: [Block]? = nil) -> Page {
+        let blocks = blocks ?? [Block(.title, "Q")] + ["A", "B", "C", "D"].map { Block(.body, $0) }
+        var page = Page(blocks)
+        page.select(0..<0, in: blocks[anchor].id)
+        page.selectBlocks(from: blocks[anchor].id, to: blocks[head].id)
+        return page
+    }
+
+    @Test func aSelectionGrowsAndShrinksFromWhereItStarted() {
+        var page = selecting(2, 2)
+        page.extendBlocks(by: 1)
+        #expect(page.selectedBlocks == 2..<4)
+        page.extendBlocks(by: -2)
+        #expect(page.selectedBlocks == 1..<3)
+        page.extendBlocks(by: -9)
+        #expect(page.selectedBlocks == 0..<3)
+        page.extendBlocks(by: 9)
+        #expect(page.selectedBlocks == 2..<5)
+        page.selectAllBlocks()
+        #expect(page.selectedBlocks == 0..<5)
+        page.select(0..<1, in: page.blocks[1].id)
+        #expect(page.selectedBlocks == nil)
+    }
+
+    @Test(arguments: [(3, 1), (1, 3)]) func deletingBlocksLeavesTheCaretAbove(anchor: Int, head: Int) {
+        var page = selecting(anchor, head)
+        page.deleteBlocks()
+        #expect(outline(page) == ["title Q", "body D"] && page.index == 0 && page.selection == 1..<1 && page.selectedBlocks == nil)
+    }
+
+    @Test func deletingTheTitleTooEmptiesIt() {
+        var page = selecting(0, 2)
+        page.deleteBlocks()
+        #expect(outline(page) == ["title ", "body C", "body D"] && page.index == 0)
+        page.selectAllBlocks()
+        page.deleteBlocks()
+        #expect(outline(page) == ["title "])
+    }
+
+    @Test func whatIsTypedTakesTheirPlace() {
+        var page = selecting(1, 3)
+        page.insert("x")
+        #expect(outline(page) == ["title Q", "body x", "body D"] && page.index == 1 && page.selection == 1..<1)
+        page = selecting(0, 4)
+        page.insert("x\ny")
+        #expect(outline(page) == ["title x", "body y"])
+        page = selecting(2, 3)
+        page.insertSeparator(.light)
+        #expect(outline(page) == ["title Q", "body A", "separator ", "body D"] && page.index == 2)
+    }
+
+    @Test func copiedBlocksGoInWhole() {
+        let copied = [Block(.title, "T"), Block(.code, "x\ny"), Block.separator(.heavy)]
+        func paste(_ page: Page) -> Page {
+            var page = page
+            page.insert(copied)
+            #expect(Set(page.blocks.map(\.id)).count == page.blocks.count && !copied.contains { page.blocks.map(\.id).contains($0.id) })
+            return page
+        }
+        #expect(outline(paste(page(Block(.title)))) == ["title T", "code x\ny", "separator "])
+        #expect(outline(paste(page(Block(.title, "Q"), Block(.body, "A")))) == ["title Q", "subtitle T", "code x\ny", "separator ", "body A"])
+        #expect(outline(paste(under(Block(.body), Block(.body, "B")))) == ["title Q", "subtitle T", "code x\ny", "separator ", "body B"])
+        #expect(outline(paste(under(Block(.body, "A"), caret: 0))) == ["title Q", "subtitle T", "code x\ny", "separator ", "body A"])
+        #expect(outline(paste(under(Block(.body, "A"), caret: 1))) == ["title Q", "body A", "subtitle T", "code x\ny", "separator "])
+        let replaced = paste(selecting(1, 4))
+        #expect(outline(replaced) == ["title Q", "subtitle T", "code x\ny", "separator "] && replaced.index == 3)
+        #expect(outline(paste(selecting(0, 4))) == ["title T", "code x\ny", "separator "])
+    }
+
+    @Test func selectedBlocksAreStyledTogether() {
+        let code = Block(.code, "c"), bold = Block(.body, RichText("b", .bold))
+        var page = selecting(0, 4, [Block(.title, "Q"), Block(.body, "a"), bold, code, .separator(.light)])
+        for command in [EditorCommand.bullet, .focus, .bold] { command.apply(to: &page) }
+        #expect(outline(page) == ["title Q", "bullet a", "bullet b", "code c", "separator "])
+        #expect(page.blocks.map(\.decoration) == [.focus, .focus, .focus, nil, nil])
+        #expect(page.blocks.map { $0.text.isAll(.bold) } == [true, true, true, false, true])
+        page.pressTab(isBackwards: false)
+        #expect(page.blocks.map(\.level) == [0, 1, 1, 0, 0] && page.selectedBlocks == 0..<5)
+        for command in [EditorCommand.body, .focus, .bold] { command.apply(to: &page) }
+        #expect(page.blocks.map(\.decoration) == [nil, nil, nil, nil, nil] && page.blocks[1].level == 0)
+        #expect(page.blocks[2].text.runs == [.init(text: "b")])
+    }
+
+    @Test func selectedBlocksMoveTogether() {
+        var page = selecting(1, 2)
+        let ids = page.blocks[1..<3].map(\.id)
+        page.move(ids, to: 3)
+        #expect(outline(page) == ["title Q", "body C", "body D", "body A", "body B"] && page.selectedBlocks == 3..<5)
+        page.move(ids, to: 0)
+        #expect(outline(page) == ["title Q", "body A", "body B", "body C", "body D"])
+    }
+
+    @Test func blocksAreCopiedAsPlainTextToo() {
+        var bullet = Block(.bullet, RichText(runs: [.init(text: "a "), .equation("x^2")]))
+        bullet.level = 1
+        #expect([Block(.title, "Q"), bullet, .separator(.light), Block(.equation, "y"), Block(.code, "1\n2")].copied == "Q\n\t- a $x^2$\n---\n$$y$$\n1\n2")
+    }
+
     // MARK: Spacing
 
     @Test func headingsKeepToTheirOwnSpace() {

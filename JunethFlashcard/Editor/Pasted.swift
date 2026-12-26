@@ -3,6 +3,8 @@ import UniformTypeIdentifiers
 
 /// What's on the pasteboard, as a card can take it.
 enum Pasted {
+    /// Copied from a card.
+    case blocks([Block])
     case images([Data])
     /// Along with the link as it was copied.
     case video(Video, String)
@@ -12,6 +14,10 @@ enum Pasted {
     private static let imageTypes: [NSPasteboard.PasteboardType] = [UTType.png, .jpeg, .heic, .gif, .webP, .tiff].map { .init($0.identifier) }
 
     init?(_ board: NSPasteboard) {
+        if let data = board.data(forType: .cardBlocks), let blocks = try? JSONDecoder().decode([Block].self, from: data), !blocks.isEmpty {
+            self = .blocks(blocks)
+            return
+        }
         let files = Self.imageFiles(on: board).compactMap { try? Data(contentsOf: $0) }
         let string = board.string(forType: .string)
         if !files.isEmpty {
@@ -26,7 +32,7 @@ enum Pasted {
     }
 
     static func isAvailable(on board: NSPasteboard) -> Bool {
-        board.availableType(from: [.string] + imageTypes) != nil || !imageFiles(on: board).isEmpty
+        board.availableType(from: [.string, .cardBlocks] + imageTypes) != nil || !imageFiles(on: board).isEmpty
     }
 
     private static func imageFiles(on board: NSPasteboard) -> [URL] {
@@ -42,7 +48,20 @@ enum Pasted {
     }
 }
 
+extension NSPasteboard.PasteboardType {
+    static let cardBlocks = Self("me.abdul.tajnim.JunethFlashcard.blocks")
+}
+
 extension NSPasteboard {
+    /// Whole blocks, and what they say for other apps.
+    func write(_ blocks: [Block]) {
+        clearContents()
+        let item = NSPasteboardItem()
+        if let data = try? JSONEncoder().encode(blocks) { item.setData(data, forType: .cardBlocks) }
+        item.setString(blocks.copied, forType: .string)
+        writeObjects([item])
+    }
+
     /// Puts an image on it as it's saved, and as TIFF for apps that only take that.
     func write(_ image: Data, named file: String) {
         clearContents()

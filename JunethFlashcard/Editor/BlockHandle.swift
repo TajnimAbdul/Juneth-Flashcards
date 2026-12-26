@@ -2,8 +2,11 @@ import SwiftUI
 
 /// A block being dragged up or down the page.
 struct BlockDrag: Equatable {
+    /// The one it's held by.
     let id: Block.ID
-    /// From the block's top down to where it was picked up.
+    /// All that move along, in order.
+    let ids: [Block.ID]
+    /// From the first block's top down to where it was picked up.
     let grip: CGFloat
     /// Where the page started when it was picked up.
     let pageTop: CGFloat

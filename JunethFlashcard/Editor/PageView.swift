@@ -16,16 +16,23 @@ struct PageView: View {
     var body: some View {
         let metrics = PageMetrics(blocks)
         let drag = editor?.drag
-        let lifted = drag.flatMap { drag in blocks.firstIndex { $0.id == drag.id } }
+        let lifted = drag.flatMap { drag in blocks.firstIndex { $0.id == drag.ids[0] }.map { $0..<$0 + drag.ids.count } }
+        let selected = editor.flatMap { editor in drag == nil ? editor.page.selectedBlocks : lifted.flatMap { $0.count > 1 ? $0 : nil } }
         PageLayout(metrics: metrics, lifted: lifted, liftedTop: editor?.liftedTop ?? 0, visible: editor?.visible) {
             ForEach(metrics.groups) { group in
                 decoration(group)
                     .accessibilityHidden(true)
                     .layoutValue(key: PageLayout.Slot.self, value: .group(group.blocks))
             }
-            if let editor, let index = blocks.firstIndex(where: { $0.id == editor.page.focus }) {
+            if let selected {
+                SelectionPlate(palette: palette, isLifted: lifted != nil)
+                    .keepsUp(isLifted: lifted != nil)
+                    .accessibilityHidden(true)
+                    .layoutValue(key: PageLayout.Slot.self, value: .group(selected))
+                    .transition(.identity)
+            } else if let editor, let index = blocks.firstIndex(where: { $0.id == editor.page.focus }) {
                 BlockPlate(block: blocks[index], color: palette.shaded(PageStyle.caretShade).color(), ink: palette.ink)
-                    .keepsUp(isLifted: index == lifted)
+                    .keepsUp(isLifted: lifted?.contains(index) == true)
                     .accessibilityHidden(true)
                     .layoutValue(key: PageLayout.Slot.self, value: .block(index, isPlate: true))
                     // Changes line at once, as the caret does.
@@ -40,24 +47,25 @@ struct PageView: View {
                     palette: palette,
                     face: face,
                     prompt: index == 0 && block.text.isEmpty ? prompt : nil,
-                    mark: marks[block.id]
+                    mark: marks[block.id],
+                    isQuiet: selected != nil
                 )
                 .background {
-                    if index == lifted {
+                    if lifted == index..<index + 1 {
                         BlockPlate(block: block, color: palette.shaded(PageStyle.caretShade).color(), ink: palette.ink)
                             .shadow(color: .black.opacity(0.25), radius: 10, y: 4)
                             .transition(.opacity)
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    if let editor, index > 0 || index == lifted {
+                    if let editor, index > 0 || lifted?.contains(index) == true {
                         BlockHandle(id: block.id, editor: editor, palette: palette)
                             .offset(x: -Self.margin.width + 6, y: firstLine(block) - BlockHandle.size.height / 2)
                     }
                 }
-                .keepsUp(isLifted: index == lifted)
+                .keepsUp(isLifted: lifted?.contains(index) == true)
                 .layoutValue(key: PageLayout.Slot.self, value: .block(index))
-                .zIndex(index == lifted ? 1 : 0)
+                .zIndex(lifted?.contains(index) == true ? 1 : 0)
                 .transition(.identity)
             }
         }
@@ -109,6 +117,21 @@ struct PageView: View {
     }
 }
 
+/// Behind blocks that are selected together, in one piece. In the hand, it's solid, as they pass over others.
+private struct SelectionPlate: View {
+    let palette: CardPalette
+    let isLifted: Bool
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Radius.field - Spacing.xs)
+            .fill(isLifted ? palette.shaded(PageStyle.caretShade).color() : .clear)
+            .shadow(color: .black.opacity(isLifted ? 0.25 : 0), radius: 10, y: 4)
+            .overlay(RoundedRectangle(cornerRadius: Radius.field - Spacing.xs).fill(palette.ink.opacity(isLifted ? 0 : 0.14)))
+            .padding(.horizontal, -10)
+            .padding(.vertical, -Spacing.xs)
+    }
+}
+
 /// Behind a whole block, reaching a little way out of it.
 private struct BlockPlate: View {
     let block: Block
@@ -150,8 +173,8 @@ private struct PageLayout: Layout {
     }
 
     let metrics: PageMetrics
-    /// The block in the hand, and where its top is on the page. Its place is kept free for it.
-    let lifted: Int?
+    /// The blocks in the hand, and where the top of the first is on the page. Their place is kept free for them.
+    let lifted: Range<Int>?
     let liftedTop: CGFloat
     /// The part of a page too tall for the card that's in sight.
     let visible: ClosedRange<CGFloat>?
@@ -175,18 +198,18 @@ private struct PageLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var rows = rows(subviews, width: bounds.width)
         let slots = rows
-        if let lifted, rows.indices.contains(lifted) {
-            let height = rows[lifted].upperBound - rows[lifted].lowerBound
+        if let lifted, rows.indices.contains(lifted.upperBound - 1) {
+            let first = rows[lifted.lowerBound].lowerBound, height = rows[lifted.upperBound - 1].upperBound - first
             // It can only just leave the page, or the part of it that's in sight.
             let lowest = min(bounds.height, visible?.upperBound ?? .infinity) - height + Spacing.xs
             let top = max(max(0, visible?.lowerBound ?? 0) - Spacing.xs, min(liftedTop, lowest))
-            rows[lifted] = top...top + height
+            for index in lifted { rows[index] = rows[index].lowerBound - first + top...rows[index].upperBound - first + top }
         }
         for subview in subviews {
             let row: ClosedRange<CGFloat>? = switch subview[Slot.self] {
             case .block(let index, _): rows[index]
-            // A bar or box of its own goes along with the block. One it shares stays where it is.
-            case .group(let blocks) where blocks.count == 1: rows[blocks.lowerBound]
+            // A bar or box of their own goes along with the blocks. One they share stays where it is.
+            case .group(let blocks) where lifted?.contains(blocks) == true: rows[blocks.lowerBound].lowerBound...rows[blocks.upperBound - 1].upperBound
             case .group(let blocks): slots[blocks.lowerBound].lowerBound...slots[blocks.upperBound - 1].upperBound
             case nil: nil
             }
@@ -207,6 +230,7 @@ private struct BlockView: View {
     let face: Typeface
     let prompt: String?
     let mark: BlockMark?
+    let isQuiet: Bool
 
     @Environment(\.enlarger) private var enlarger
     @State private var codeWidth: CGFloat = 0
@@ -226,7 +250,7 @@ private struct BlockView: View {
             }
             .overlay(alignment: .leading) {
                 if let editor {
-                    BlockTextEditor(block: block, editor: editor, look: look, label: label).frame(width: 0, height: 0)
+                    BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, label: label).frame(width: 0, height: 0)
                 }
             }
             .allowsHitTesting(false)
@@ -255,10 +279,10 @@ private struct BlockView: View {
         if let editor {
             content
                 .contentShape(.rect)
-                .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { _ in editor.selectWhole(block.id) })
+                .selectsBlocks(editor) { _ in editor.selectWhole(block.id) }
                 .contextMenu { choices(editor) }
                 .overlay(alignment: .top) {
-                    BlockTextEditor(block: block, editor: editor, look: look, label: label).frame(width: 0, height: 0)
+                    BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, label: label).frame(width: 0, height: 0)
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.frames[block.id] = $0 }
         } else {
@@ -335,7 +359,7 @@ private struct BlockView: View {
     @ViewBuilder
     private func text(_ look: TextLook, leading: CGFloat = 0, trailing: CGFloat = 0) -> some View {
         if let editor {
-            BlockTextEditor(block: block, editor: editor, look: look, leading: leading, trailing: trailing, label: label)
+            BlockTextEditor(block: block, editor: editor, look: look, leading: leading, trailing: trailing, isQuiet: isQuiet, label: label)
                 .pointerStyle(.horizontalText)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.frames[block.id] = $0 }
         } else {
@@ -384,9 +408,9 @@ private struct BlockView: View {
     /// Its LaTeX is always there while the page is written on, to take the caret, but only shows once it has it.
     private var equation: some View {
         let latex = block.text.string, isOpen = editor?.openSource == block.id
-        return EquationBlock(latex: latex, palette: palette, isOpen: isOpen, isWriting: editor != nil, select: { editor?.openSource(of: block.id) }) {
+        return EquationBlock(latex: latex, palette: palette, isOpen: isOpen, editor: editor, select: { editor?.openSource(of: block.id) }) {
             if let editor {
-                BlockTextEditor(block: block, editor: editor, look: look, label: "LaTeX")
+                BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, label: "LaTeX")
                     .pointerStyle(.horizontalText)
                     .overlay(alignment: .topLeading) {
                         if latex.isEmpty {

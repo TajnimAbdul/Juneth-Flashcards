@@ -176,6 +176,32 @@ A line made by a click goes away again if the cursor leaves it with nothing on i
 
 If there's already a blank line there, the cursor goes in that instead of adding another. The clickable area beside a gap reaches 6 points over the lines on either side, as gaps can be as small as 8.
 
+## Selecting several blocks
+
+Inside a block, any text can be selected. Once a selection leaves the block it started in, it takes whole blocks, as in Craft. They have one shade behind them, and there's no cursor.
+
+| How | What happens |
+|---|---|
+| Drag from text into another block | Selects both blocks and all between them. Dragging back gives the text selection again |
+| Drag beside the text | Selects every block it passes |
+| Shift-click another block | Selects up to it, from the cursor or from where the selection started |
+| Shift with an arrow key | Selects to the end of the block first, then block by block |
+| ⌘A | All of the block, then all of the page |
+
+Held near the top or bottom of a card that doesn't fit, a drag scrolls it. With blocks selected:
+
+| Key | What happens |
+|---|---|
+| Backspace, Delete | Removes them. The title is only emptied |
+| Typing or pasting | Goes in their place |
+| ⌘C, ⌘X, ⌘V | Whole blocks, with their styles, also between cards. Other apps get the text |
+| `/` | The menu, for all of them, with the text styles, Bullet, Focus, Block, Bold, Italic and Inline code. Code, equations, separators, images and videos stay as they are |
+| ⌘B, ⌘I, Tab, Shift-Tab | For all of them |
+| Up or Left, Down or Right | Puts the cursor before or after them. Return does as Down |
+| Escape, or a click | Lets go of them |
+
+Dragging the dots of one moves all of them. None of them becomes the title then.
+
 ## The title
 
 The first line of each side is its title: the question on the front, and the answer on the back. It's always in the Title style, and no other line can be. It can have a Focus or Block, and bold, italic and inline code.
@@ -280,4 +306,4 @@ They're drawn by [SwiftMath](https://github.com/mgriebling/SwiftMath), which is 
 1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles and the `/` menu.
 2. **Tuning:** done. The values are fixed in `PageStyle`, and the panel of sliders is gone.
 3. **Equations:** done, as blocks and inside a line.
-4. **Finish:** selecting across several blocks, VoiceOver, true italics for the bundled fonts, and every typeface.
+4. **Finish:** selecting several blocks is done. Still to come are VoiceOver, true italics for the bundled fonts, and every typeface.

@@ -105,6 +105,20 @@ nonisolated struct Block: Codable, Identifiable, Hashable, Sendable {
 }
 
 nonisolated extension [Block] {
+    /// As they're copied into other apps.
+    var copied: String {
+        map { block in
+            switch block.kind {
+            case .bullet: String(repeating: "\t", count: block.level) + "- " + block.text.copied
+            case .equation: "$$\(block.text.string)$$"
+            case .separator: "---"
+            case .video: block.video?.link.absoluteString ?? ""
+            default: block.text.copied
+            }
+        }
+        .joined(separator: "\n")
+    }
+
     var isBlank: Bool { allSatisfy(\.isBlank) }
 
     /// Without the blank lines at either end, apart from an empty title with something under it.

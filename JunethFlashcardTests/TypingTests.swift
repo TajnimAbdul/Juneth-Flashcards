@@ -914,6 +914,174 @@ struct TypingTests {
         #expect(outline.last?.hasPrefix("body /") == true && editor.menu == nil)
     }
 
+    // MARK: Selected blocks
+
+    private var selected: Range<Int>? { editor.page.selectedBlocks }
+
+    private func drag(from start: CGPoint, to end: CGPoint, letsGo: Bool = true) async throws {
+        try mouse(.leftMouseDown, start.x, start.y)
+        for step in 1...8 {
+            let part = CGFloat(step) / 8
+            try mouse(.leftMouseDragged, start.x + (end.x - start.x) * part, start.y + (end.y - start.y) * part)
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        if letsGo {
+            try mouse(.leftMouseUp, end.x, end.y)
+            try await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    @Test func draggingOutOfALineSelectsWholeBlocks() async throws {
+        defer { window.close() }
+        type("One\nTwo two\nThree\nFour")
+        try await getReadyToClick()
+        let two = try frame(1), four = try frame(3), start = CGPoint(x: two.minX + 20, y: two.midY)
+        // Inside its line, it's text that's selected.
+        try await drag(from: start, to: CGPoint(x: two.minX + 50, y: two.midY))
+        #expect(selected == nil && !editor.page.selection.isEmpty && editor.page.index == 1)
+        try await drag(from: start, to: CGPoint(x: two.minX + 50, y: four.midY))
+        #expect(selected == 1..<4 && editor.page.selection.isEmpty)
+        try expectViewsToMatch()
+        try await drag(from: start, to: CGPoint(x: two.minX + 50, y: try frame(0).midY))
+        #expect(selected == 0..<2)
+        // A click anywhere lets go of them.
+        try await click(two.minX + 20, two.midY)
+        #expect(selected == nil && editor.page.index == 1)
+        try expectViewsToMatch()
+        try await drag(from: start, to: CGPoint(x: two.minX + 50, y: four.midY))
+        press(.backspace)
+        #expect(outline == ["title One"] && selected == nil)
+        try await settle()
+        try expectViewsToMatch()
+        undo()
+        #expect(outline == ["title One", "body Two two", "body Three", "body Four"] && selected == 1..<4)
+        try await settle()
+        type("new")
+        #expect(outline == ["title One", "body new"])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func draggingBesideTheTextSelectsBlocks() async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree\nFour")
+        try await getReadyToClick()
+        let x = editor.viewport.maxX + 18
+        try await drag(from: CGPoint(x: x, y: try frame(2).midY), to: CGPoint(x: x - 200, y: try frame(1).midY))
+        #expect(selected == 1..<3 && editor.page.head == editor.page.blocks[1].id && editor.band == nil)
+        press(.escape)
+        #expect(selected == nil && editor.page.blocks.count == 4)
+        try expectViewsToMatch()
+    }
+
+    @Test func shiftReachesIntoOtherBlocks() async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree\nFour")
+        try await settle()
+        press(.up, .up, .left)
+        press(.down, modifiers: .shift)
+        // First the rest of the line, then the blocks.
+        #expect(selected == nil)
+        for _ in 0..<2 where selected == nil { press(.down, modifiers: .shift) }
+        #expect(selected == 1..<3)
+        press(.down, modifiers: .shift)
+        #expect(selected == 1..<4)
+        press(.up, .up, .up, modifiers: .shift)
+        #expect(selected == 0..<2)
+        press(.down)
+        #expect(selected == nil && editor.page.index == 1 && editor.page.selection == 3..<3)
+        try expectViewsToMatch()
+
+        window.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil)
+        #expect(selected == nil && editor.page.selection == 0..<3)
+        window.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil)
+        #expect(selected == 0..<4)
+        press(.backspace)
+        #expect(outline == ["title "])
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func copiedBlocksComeBackAsTheyWere() async throws {
+        defer { window.close() }
+        let board = TestBoard()
+        editor.board = board.board
+        type("One\n- Two $x$\n```y")
+        try await settle()
+        for _ in 0..<3 where selected != 1..<3 { press(.up, modifiers: .shift) }
+        #expect(selected == 1..<3)
+        let copied = Array(editor.page.blocks[1..<3])
+        NSApp.sendAction(#selector(NSText.cut(_:)), to: window.firstResponder, from: nil)
+        #expect(outline == ["title One"] && board.board.string(forType: .string) == "- Two $x$\ny")
+        try await settle()
+        for _ in 0..<2 { NSApp.sendAction(#selector(NSText.paste(_:)), to: window.firstResponder, from: nil) }
+        #expect(outline.count == 4 || outline.last?.contains("- Two $x$") == true)
+        #expect(editor.page.blocks[1].kind == .bullet && editor.page.blocks[1].text == copied[0].text && editor.page.blocks[1].id != copied[0].id)
+        try await settle()
+        try expectViewsToMatch()
+    }
+
+    @Test func theMenuIsForAllOfTheSelectedBlocks() async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree")
+        try await settle()
+        for _ in 0..<3 where selected != 1..<3 { press(.up, modifiers: .shift) }
+        type("/")
+        #expect(editor.menu?.commands == EditorCommand.forBlocks)
+        try await settle()
+        #expect(editor.menuFrame.width > 200)
+        type("bul")
+        #expect(editor.menu?.commands == [.bullet])
+        // Letters that match nothing are left out, or they'd be written over the blocks.
+        type("zz")
+        press(.backspace)
+        #expect(editor.menu?.commands == [.body, .bullet, .block, .bold].filter { $0.name.hasPrefix("Bu") } && outline.count == 3)
+        press(.enter)
+        #expect(outline == ["title One", "bullet Two", "bullet Three"] && selected == 1..<3 && editor.menu == nil)
+        press(.tab)
+        #expect(editor.page.blocks.map(\.level) == [0, 1, 1])
+        press("b", .command)
+        #expect(editor.page.blocks[2].text.runs == [.init(text: "Three", styles: .bold)])
+        undo()
+        #expect(editor.page.blocks[2].text.runs == [.init(text: "Three")] && selected == 1..<3)
+    }
+
+    @Test func theDotsMoveAllOfTheSelectedBlocks() async throws {
+        defer { window.close() }
+        type("One\nTwo\nThree\nFour\nFive")
+        try await getReadyToClick()
+        let two = try frame(1)
+        try await drag(from: CGPoint(x: two.minX + 20, y: two.midY), to: CGPoint(x: two.minX + 20, y: try frame(2).midY))
+        #expect(selected == 1..<3)
+        let below = try frame(4).maxY + 60
+        try await pickUp(2, holdAt: below)
+        #expect(editor.drag?.ids.count == 2 && editor.drag?.index == 3)
+        try await letGo(at: below)
+        #expect(outline == ["title One", "body Four", "body Five", "body Two", "body Three"] && selected == 3..<5)
+        try expectViewsToMatch()
+    }
+
+    @Test func aDragScrollsALongCardAndGoesOnSelecting() async throws {
+        defer { window.close() }
+        type("One" + (2...30).map { "\nLine \($0)" }.joined())
+        try await getReadyToClick()
+        press(.up, modifiers: .command)
+        try await Task.sleep(for: .milliseconds(500))
+        let two = try frame(1), start = CGPoint(x: two.minX + 20, y: two.midY)
+        for x in [two.minX + 20, editor.viewport.maxX + 18] {
+            let end = CGPoint(x: x, y: editor.viewport.maxY - 4)
+            try await drag(from: CGPoint(x: x, y: start.y), to: end, letsGo: false)
+            let reached = try #require(selected).upperBound
+            try await Task.sleep(for: .milliseconds(600))
+            #expect(try #require(selected).upperBound > reached + 2 && selected?.lowerBound == 1)
+            try mouse(.leftMouseUp, end.x, end.y)
+            try await settle()
+            press(.escape)
+            press(.up, modifiers: .command)
+            try await Task.sleep(for: .milliseconds(500))
+        }
+    }
+
     // MARK: Equations
 
     private var isWritingLatex: Bool { (window.firstResponder as? NSTextView)?.delegate is NSTextField }

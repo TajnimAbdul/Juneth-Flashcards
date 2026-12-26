@@ -148,8 +148,42 @@ struct ClickCatcher: View {
     var body: some View {
         Color.clear
             .contentShape(.rect)
-            .gesture(SpatialTapGesture(coordinateSpace: .global).onEnded { editor.click(at: $0.location) })
+            .selectsBlocks(editor) { editor.click(at: $0) }
             .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    /// Selects whole blocks with a drag that doesn't start in any text, and does something else with a click. Both are in
+    /// global coordinates.
+    func selectsBlocks(_ editor: PageEditor?, click: @escaping (CGPoint) -> Void) -> some View {
+        modifier(BlockBand(editor: editor, click: click))
+    }
+}
+
+private struct BlockBand: ViewModifier {
+    let editor: PageEditor?
+    let click: (CGPoint) -> Void
+
+    @GestureState private var isHeld = false
+
+    func body(content: Content) -> some View {
+        let isScrolling = isHeld && editor?.scrollSpeed != 0
+        content
+            .gesture(
+                DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .updating($isHeld) { _, isHeld, _ in isHeld = true }
+                    .onChanged { editor?.dragBand(from: $0.startLocation.y, to: $0.location.y) }
+                    .exclusively(before: SpatialTapGesture(coordinateSpace: .global).onEnded { click($0.location) }),
+                isEnabled: editor != nil
+            )
+            .onChange(of: isHeld) { if !isHeld { editor?.endBand() } }
+            .task(id: isScrolling) {
+                while isScrolling, editor?.scrollSpeed != 0, !Task.isCancelled {
+                    editor?.scrollWithDrag()
+                    try? await Task.sleep(for: .milliseconds(16))
+                }
+            }
     }
 }
 

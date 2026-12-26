@@ -177,8 +177,8 @@ struct EquationBlock<Source: View>: View {
     let palette: CardPalette
     /// Whether its LaTeX shows.
     var isOpen = false
-    /// Whether the page is being written on, where an empty one still has to be found.
-    var isWriting = false
+    /// Set while the page is being written on, where an empty one still has to be found.
+    var editor: PageEditor?
     var select: () -> Void = {}
     @ViewBuilder let source: Source
 
@@ -192,7 +192,7 @@ struct EquationBlock<Source: View>: View {
                 if let art {
                     EquationFrame(art: art).transition(.identity)
                 } else if latex.allSatisfy(\.isWhitespace) {
-                    Text(isWriting ? "Equation" : "")
+                    Text(editor != nil ? "Equation" : "")
                         .font(Font(PageStyle.style(.body, .system).nsFont))
                         .foregroundStyle(palette.ink.opacity(0.4))
                         .frame(maxWidth: .infinity, minHeight: EquationArt.leastHeight)
@@ -205,7 +205,7 @@ struct EquationBlock<Source: View>: View {
                 }
             }
             .contentShape(.rect)
-            .gesture(SpatialTapGesture().onEnded { _ in select() }, isEnabled: isWriting)
+            .selectsBlocks(editor) { _ in select() }
             .accessibilityElement()
             .accessibilityLabel("Equation, \(latex)")
             .accessibilityHidden(latex.isEmpty)

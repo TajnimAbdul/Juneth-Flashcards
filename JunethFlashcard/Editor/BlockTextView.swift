@@ -9,6 +9,8 @@ struct BlockTextEditor: NSViewRepresentable {
     let look: TextLook
     var leading: CGFloat = 0
     var trailing: CGFloat = 0
+    /// Whether whole blocks are selected, which is shown behind them. Read from the page here, it could come with old text.
+    let isQuiet: Bool
     let label: String
 
     func makeNSView(context: Context) -> BlockHost {
@@ -21,6 +23,7 @@ struct BlockTextEditor: NSViewRepresentable {
     func updateNSView(_ host: BlockHost, context: Context) {
         host.text.setAccessibilityLabel(label)
         host.text.show(block.text, look)
+        host.text.isQuiet = isQuiet
         host.setInsets(leading: leading, trailing: trailing)
     }
 
@@ -108,6 +111,10 @@ final class BlockTextView: NSTextView {
     private var followLink: CADisplayLink?
     private var following: CFTimeInterval = 0
     private var caretObservation: NSKeyValueObservation?
+    /// Shows neither a caret nor selected text.
+    var isQuiet = false {
+        didSet { if isQuiet != oldValue { colorCaret() } }
+    }
     /// True while the caret comes in from another block. It's wherever it was last here, not where it's coming from.
     private var isArriving = false
 
@@ -169,11 +176,16 @@ final class BlockTextView: NSTextView {
         self.look = look
         setText(text)
         if isRestyled {
-            insertionPointColor = isWhole ? .clear : look.ink.nsColor
-            // The system's selection colour suits the app's appearance, which a deck's colours can go against.
-            selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]
+            colorCaret()
             typingAttributes = look.attributes(isFirstResponder ? editor.page.typingStyles : [])
         }
+    }
+
+    private func colorCaret() {
+        guard let look else { return }
+        insertionPointColor = isWhole || isQuiet ? .clear : look.ink.nsColor
+        // The system's selection colour suits the app's appearance, which a deck's colours can go against.
+        selectedTextAttributes = [.backgroundColor: isQuiet ? .clear : look.ink.nsColor.withAlphaComponent(0.2)]
     }
 
     private func setText(_ text: RichText) {
@@ -244,12 +256,41 @@ final class BlockTextView: NSTextView {
         if !isAdopting, inserted == nil, isFirstResponder { editor.select(selection, in: self) }
     }
 
+    /// A click with Shift in another block selects up to it, so the caret has to stay where it is.
+    override var acceptsFirstResponder: Bool {
+        let event = NSApp.currentEvent
+        let isShiftClick = event?.type == .leftMouseDown && event?.modifierFlags.contains(.shift) == true
+        return super.acceptsFirstResponder && !(isShiftClick && (editor.page.focus != id || editor.page.selectedBlocks != nil))
+    }
+
     /// Only returns once the button is up, as selecting text goes on until then.
     override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.shift), editor.extendBlocks(to: id) { return }
+        editor.startTextDrag()
+        dragged = nil
+        // The text view gets the events itself until the button is up, and only knows about its own text.
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.followDrag(.leftMouseDragged) } }
+        RunLoop.main.add(timer, forMode: .common)
         super.mouseDown(with: event)
+        timer.invalidate()
+        followDrag(.leftMouseUp)
+        editor.endTextDrag()
+        guard editor.page.selectedBlocks == nil else { return }
         editor.finishClick()
         guard event.clickCount == 1, selection.count <= 1 else { return }
         if let place = equation(at: convert(event.locationInWindow, from: nil)) { editor.openEquation(at: place, in: id) }
+    }
+
+    /// How far down the window the pointer was last dragged to.
+    private var dragged: CGFloat?
+
+    /// Goes on while the pointer rests, as the page may be scrolling under it.
+    private func followDrag(_ type: NSEvent.EventType) {
+        // Other events come in between, some from the text view itself.
+        if let event = NSApp.currentEvent, event.type == type, event.window === window, let content = window?.contentView {
+            dragged = content.frame.height - event.locationInWindow.y
+        }
+        if let dragged { editor.dragText(from: id, to: dragged) }
     }
 
     private func equation(at point: CGPoint) -> Int? {
@@ -282,7 +323,7 @@ final class BlockTextView: NSTextView {
     // MARK: Typing
 
     override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
-        guard !isWhole, super.shouldChangeText(in: range, replacementString: replacementString) else { return false }
+        guard !isWhole, editor.page.selectedBlocks == nil, super.shouldChangeText(in: range, replacementString: replacementString) else { return false }
         inserted = replacementString ?? ""
         return true
     }
@@ -303,7 +344,7 @@ final class BlockTextView: NSTextView {
     override func insertText(_ string: Any, replacementRange: NSRange) {
         let text = (string as? NSAttributedString)?.string ?? string as? String ?? ""
         // Dictation can put in several lines at once, each of which is a block.
-        guard editor.page.focus == id, !isWhole, !text.contains("\n") else { return editor.type(text) }
+        guard editor.page.focus == id, editor.page.selectedBlocks == nil, !isWhole, !text.contains("\n") else { return editor.type(text) }
         super.insertText(string, replacementRange: replacementRange)
     }
 
@@ -321,7 +362,11 @@ final class BlockTextView: NSTextView {
     }
 
     override func doCommand(by selector: Selector) {
-        if !editor.handle(selector, in: self) { super.doCommand(by: selector) }
+        guard !editor.handle(selector, in: self) else { return }
+        let before = selectedRange()
+        super.doCommand(by: selector)
+        // There's no more of this block to select.
+        if selectedRange() == before, let reach = PageEditor.reach(of: selector) { editor.extendBlocks(reach) }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -337,6 +382,15 @@ final class BlockTextView: NSTextView {
         return super.performKeyEquivalent(with: event)
     }
 
+    /// All of the block first, and then all of the page.
+    override func selectAll(_ sender: Any?) {
+        if editor.page.selectedBlocks != nil || selection.count == written.length { editor.selectAllBlocks() } else { super.selectAll(sender) }
+    }
+
+    override func delete(_ sender: Any?) {
+        if editor.page.selectedBlocks != nil { editor.deleteBlocks() } else { super.delete(sender) }
+    }
+
     // MARK: Undo
 
     /// The page keeps track of changes. Given an undo manager, a text view adds steps of its own to it.
@@ -350,7 +404,7 @@ final class BlockTextView: NSTextView {
         case #selector(undo(_:)): editor.undoManager.canUndo
         case #selector(redo(_:)): editor.undoManager.canRedo
         case #selector(paste(_:)): Pasted.isAvailable(on: editor.board)
-        case #selector(copy(_:)), #selector(cut(_:)): isWhole ? editor.page.block.kind.isMedia : super.validateUserInterfaceItem(item)
+        case #selector(copy(_:)), #selector(cut(_:)): editor.page.selectedBlocks != nil || (isWhole ? editor.page.block.kind.isMedia : super.validateUserInterfaceItem(item))
         default: super.validateUserInterfaceItem(item)
         }
     }
@@ -368,10 +422,14 @@ final class BlockTextView: NSTextView {
     }
 
     override func copy(_ sender: Any?) {
-        if isWhole { editor.copyBlock() } else { super.copy(sender) }
+        if editor.page.selectedBlocks != nil { editor.copyBlocks() } else if isWhole { editor.copyBlock() } else { super.copy(sender) }
     }
 
     override func cut(_ sender: Any?) {
+        if editor.page.selectedBlocks != nil {
+            editor.copyBlocks()
+            return editor.deleteBlocks()
+        }
         guard isWhole else { return super.cut(sender) }
         editor.copyBlock()
         editor.remove(id)
@@ -429,6 +487,8 @@ final class BlockTextView: NSTextView {
 
     /// The original only scrolls a scroll view of the text's own. This one's belongs to the card.
     override func scrollRangeToVisible(_ range: NSRange) {
+        // The caret stays where the selection began, which can be a long way back.
+        guard editor.page.selectedBlocks == nil else { return }
         // A page that fits has nothing to scroll, even if the card is still growing to hold it.
         guard !editor.fits || !(textContainer?.widthTracksTextView ?? true) else { return }
         scrollToVisible(frame(of: range).insetBy(dx: -1, dy: editor.fits ? 0 : -Spacing.sm))

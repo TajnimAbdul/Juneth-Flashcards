@@ -124,11 +124,14 @@ nonisolated struct RichText: Codable, Hashable, Sendable {
     }
 
     /// Sets a style on a range, or takes it off if all of the range has it.
-    mutating func toggle(_ style: InlineStyles, in range: Range<Int>) {
-        let part = self[range]
-        let isOn = part.runs.allSatisfy { $0.isEquation || $0.styles.contains(style) }
-        replace(range, with: RichText(runs: part.runs.map {
-            Run(text: $0.text, styles: isOn ? $0.styles.subtracting(style) : $0.styles.union(style))
+    mutating func toggle(_ style: InlineStyles, in range: Range<Int>) { set(style, to: !self[range].isAll(style), in: range) }
+
+    /// Whether every word has a style, leaving out equations, which can't.
+    func isAll(_ style: InlineStyles) -> Bool { runs.allSatisfy { $0.isEquation || $0.styles.contains(style) } }
+
+    mutating func set(_ style: InlineStyles, to isOn: Bool, in range: Range<Int>) {
+        replace(range, with: RichText(runs: self[range].runs.map {
+            Run(text: $0.text, styles: isOn ? $0.styles.union(style) : $0.styles.subtracting(style))
         }))
     }
 }

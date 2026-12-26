@@ -97,9 +97,16 @@ nonisolated enum EditorCommand: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Those that can be used on several blocks at once.
+    static let forBlocks: [EditorCommand] = [.subtitle, .heading, .strong, .body, .bullet, .focus, .block, .bold, .italic, .inlineCode]
+
     /// Commands whose names start with what was typed, then those known by another word that does.
     static func matching(_ query: String, inTitle: Bool, isStyled: Bool = false) -> [EditorCommand] {
-        let query = query.lowercased(), offered = offered(inTitle: inTitle, isStyled: isStyled)
+        matching(query, among: offered(inTitle: inTitle, isStyled: isStyled))
+    }
+
+    static func matching(_ query: String, among offered: [EditorCommand]) -> [EditorCommand] {
+        let query = query.lowercased()
         let named = offered.filter { $0.name.lowercased().hasPrefix(query) }
         return named + offered.filter { command in
             !named.contains(command) && command.aliases.contains { $0.hasPrefix(query) }

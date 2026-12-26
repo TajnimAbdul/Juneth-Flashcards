@@ -11,6 +11,15 @@ nonisolated struct Page: Equatable, Sendable {
     private(set) var focus: Block.ID
     /// What's selected in that block. Empty for a plain caret.
     private(set) var selection: Range<Int>
+    /// Whole blocks that are selected together: the one it started from, and the one it has got to. The focus stays
+    /// where it is meanwhile, as something has to take the keys.
+    private var span: Span?
+
+    private struct Span: Equatable, Sendable {
+        var anchor: Block.ID
+        var head: Block.ID
+    }
+
     /// What the next letter is set in, once the learner has asked for something other than its surroundings.
     private(set) var typing: InlineStyles?
 
@@ -90,13 +99,110 @@ nonisolated struct Page: Equatable, Sendable {
         focus = id
         selection = range.clamped(to: 0..<target.text.length + 1)
         typing = nil
+        span = nil
     }
 
     private mutating func putCaret(in index: Int, at offset: Int) {
         focus = blocks[index].id
         selection = offset..<offset
         typing = nil
+        span = nil
     }
+
+    // MARK: Selected blocks
+
+    /// Where the blocks that are selected as a whole are. `nil` while there's only a caret, or text selected inside a block.
+    var selectedBlocks: Range<Int>? {
+        guard let span, let anchor = blocks.firstIndex(where: { $0.id == span.anchor }),
+              let head = blocks.firstIndex(where: { $0.id == span.head }) else { return nil }
+        return min(anchor, head)..<max(anchor, head) + 1
+    }
+
+    /// The block that extending the selection moves on from.
+    var head: Block.ID { span?.head ?? focus }
+
+    mutating func selectBlocks(from anchor: Block.ID, to head: Block.ID) {
+        span = Span(anchor: anchor, head: head)
+        selection = selection.lowerBound..<selection.lowerBound
+        typing = nil
+    }
+
+    mutating func selectAllBlocks() { selectBlocks(from: blocks[0].id, to: blocks[blocks.count - 1].id) }
+
+    /// Makes the selection reach a block, from where it started or from the caret.
+    mutating func extendBlocks(to id: Block.ID) { selectBlocks(from: span?.anchor ?? focus, to: id) }
+
+    /// Moves the end of the selection by some blocks, as far as the page goes.
+    mutating func extendBlocks(by step: Int) {
+        guard let from = blocks.firstIndex(where: { $0.id == head }) else { return }
+        extendBlocks(to: blocks[max(0, min(from + step, blocks.count - 1))].id)
+    }
+
+    /// Leaves the caret where it was.
+    mutating func deselectBlocks() { span = nil }
+
+    /// The title is always there, so it's only emptied. Otherwise the caret goes to the end of the line above.
+    mutating func deleteBlocks() {
+        guard let range = selectedBlocks else { return }
+        if range.lowerBound == 0 {
+            blocks[0].text = RichText()
+            blocks[0].decoration = nil
+            blocks.removeSubrange(1..<range.upperBound)
+            putCaret(in: 0, at: 0)
+        } else {
+            blocks.removeSubrange(range)
+            moveToEnd(of: range.lowerBound - 1)
+        }
+    }
+
+    /// Makes way for what's typed or pasted over the selected blocks.
+    private mutating func replaceBlocks() {
+        guard let range = selectedBlocks else { return }
+        deleteBlocks()
+        if range.lowerBound > 0 {
+            blocks.insert(Block(.body), at: range.lowerBound)
+            putCaret(in: range.lowerBound, at: 0)
+        }
+    }
+
+    /// Puts in blocks that were copied. They take the place of the selected ones or of an empty line, or else go below the
+    /// line with the caret in it, or above it from its very start.
+    mutating func insert(_ copied: [Block]) {
+        guard !copied.isEmpty else { return }
+        replaceBlocks()
+        if !selection.isEmpty { delete(selection) }
+        var new = copied.map { block in
+            var block = block
+            block.id = UUID()
+            if block.kind == .title { block.kind = .subtitle }
+            return block
+        }
+        let index = index, isEmpty = block.kind.hasText && block.text.isEmpty
+        let start: Int
+        if isInTitle, isEmpty, new[0].kind.canBeTitle {
+            new[0].makeTitle()
+            start = 0
+            blocks.replaceSubrange(0..<1, with: new)
+        } else if isEmpty, !isInTitle {
+            start = index
+            blocks.replaceSubrange(index..<index + 1, with: new)
+        } else {
+            start = !isInTitle && block.kind.hasText && selection.lowerBound == 0 ? index : index + 1
+            blocks.insert(contentsOf: new, at: start)
+        }
+        moveToEnd(of: start + new.count - 1)
+    }
+
+    /// Moves blocks that follow each other to another place, counted without them. None of them becomes the title.
+    mutating func move(_ ids: [Block.ID], to place: Int) {
+        if ids.count == 1 { return move(ids[0], to: place) }
+        let moving = blocks.filter { ids.contains($0.id) }
+        blocks.removeAll { ids.contains($0.id) }
+        blocks.insert(contentsOf: moving, at: max(1, min(place, blocks.count)))
+    }
+
+    /// Those of the selected blocks that can be set in another style.
+    private var styledBlocks: [Int]? { selectedBlocks.map { $0.filter { blocks[$0].kind.hasText && !blocks[$0].kind.isSource } } }
 
     // MARK: Typing
 
@@ -107,6 +213,7 @@ nonisolated struct Page: Equatable, Sendable {
         focus = id
         self.selection = selection
         typing = nil
+        span = nil
     }
 
     /// Types text at the caret. Each line of it becomes a block, except in code or an equation block. On a block
@@ -114,6 +221,7 @@ nonisolated struct Page: Equatable, Sendable {
     ///
     /// - Parameter readsEquations: Whether what's between dollar signs is an equation, as in text that's pasted.
     mutating func insert(_ string: String, readsEquations: Bool = false) {
+        replaceBlocks()
         if !block.kind.hasText { leaveBlock() }
         let string = block.kind == .equation && readsEquations ? Self.withoutDelimiters(string) : string
         let lines = block.kind.isSource ? [string] : string.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
@@ -182,6 +290,7 @@ nonisolated struct Page: Equatable, Sendable {
 
     /// Goes on to a new line below the block, leaving the block itself as it is.
     mutating func leaveBlock() {
+        if let range = selectedBlocks { focus = blocks[range.upperBound - 1].id }
         blocks.insert(Block(.body), at: index + 1)
         putCaret(in: index + 1, at: 0)
     }
@@ -263,6 +372,12 @@ nonisolated struct Page: Equatable, Sendable {
     }
 
     mutating func pressTab(isBackwards: Bool) {
+        if let range = selectedBlocks {
+            for index in range where blocks[index].kind == .bullet {
+                blocks[index].level = min(Block.deepestLevel, max(0, blocks[index].level + (isBackwards ? -1 : 1)))
+            }
+            return
+        }
         switch block.kind {
         case .bullet: block.level = min(Block.deepestLevel, max(0, block.level + (isBackwards ? -1 : 1)))
         case .code: if !isBackwards { insert("    ") }
@@ -274,6 +389,13 @@ nonisolated struct Page: Equatable, Sendable {
 
     /// The title keeps its kind, and no other line can have it.
     mutating func setKind(_ kind: Block.Kind) {
+        if let styledBlocks {
+            for index in styledBlocks where index > 0 && kind != .title {
+                if kind != .bullet { blocks[index].level = 0 }
+                blocks[index].kind = kind
+            }
+            return
+        }
         if kind.isSource {
             if block.text.isEmpty, !isInTitle {
                 block.kind = kind
@@ -295,6 +417,7 @@ nonisolated struct Page: Equatable, Sendable {
     /// Puts a block without text in place of an empty line, below a line with text in it, or above one from its very
     /// start. It's then selected.
     mutating func insertWhole(_ new: Block) {
+        replaceBlocks()
         if !selection.isEmpty { delete(selection) }
         let index = index
         if isInTitle {
@@ -309,6 +432,7 @@ nonisolated struct Page: Equatable, Sendable {
         focus = new.id
         selection = 0..<0
         typing = nil
+        span = nil
     }
 
     mutating func resize(_ id: Block.ID, to size: Picture.Size) {
@@ -316,12 +440,22 @@ nonisolated struct Page: Equatable, Sendable {
     }
 
     mutating func toggle(_ decoration: Block.Decoration) {
+        if let styledBlocks {
+            let isOn = styledBlocks.allSatisfy { blocks[$0].decoration == decoration }
+            for index in styledBlocks { blocks[index].decoration = isOn ? nil : decoration }
+            return
+        }
         guard !block.kind.isSource, block.kind.hasText else { return }
         block.decoration = block.decoration == decoration ? nil : decoration
     }
 
     /// Changes the selected words, or what's typed next when nothing is selected.
     mutating func toggle(_ style: InlineStyles) {
+        if let styledBlocks {
+            let isOn = styledBlocks.allSatisfy { blocks[$0].text.isAll(style) }
+            for index in styledBlocks { blocks[index].text.set(style, to: !isOn, in: 0..<blocks[index].text.length) }
+            return
+        }
         guard !block.kind.isSource, block.kind.hasText else { return }
         if selection.isEmpty {
             typing = typingStyles.symmetricDifference(style)
@@ -332,7 +466,7 @@ nonisolated struct Page: Equatable, Sendable {
 
     /// Ends bold and italic for what's typed next. What's already there stays as it is.
     mutating func typePlain() {
-        if selection.isEmpty, !typingStyles.isEmpty { typing = [] }
+        if selectedBlocks == nil, selection.isEmpty, !typingStyles.isEmpty { typing = [] }
     }
 
     /// Goes on in plain text after inline code. Returns whether the caret was at the end of any.
