@@ -12,7 +12,7 @@ nonisolated struct CardStyle: Codable, Hashable, Sendable {
 
 nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     /// Each side is a small page, written as blocks.
-    enum Side: Sendable { case front, back }
+    enum Side: String, Codable, CaseIterable, Sendable { case front, back }
 
     var id = UUID()
     /// A short name. Cards written by hand have none and go by the first line of their front.
@@ -33,6 +33,8 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     var createdOn: Date?
     /// When it was given its first ever rating. Cards rated before this was saved have none.
     var startedOn: Date?
+    /// Goes up each time something else is written on it.
+    var revision = 0
 
     var title: String {
         name ?? front.lazy.map { $0.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? "New card"
@@ -43,6 +45,9 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
 
     /// Sorts new cards by age. One with no date was first due on the day it was made.
     var age: Date { createdOn ?? dueOn }
+
+    /// The furthest back it's known to have been there.
+    var earliest: Date { createdOn ?? reviews.first?.date ?? startedOn ?? reviewedOn ?? dueOn }
 
     /// True until something is written on either side.
     var isBlank: Bool { (name ?? "").isEmpty && front.isBlank && back.isBlank }
@@ -128,6 +133,7 @@ nonisolated extension Card {
             reviews = try container.decodeIfPresent([Review].self, forKey: .reviews) ?? []
             createdOn = try container.decodeIfPresent(Date.self, forKey: .createdOn)
             startedOn = try container.decodeIfPresent(Date.self, forKey: .startedOn)
+            revision = try container.decodeIfPresent(Int.self, forKey: .revision) ?? 0
         } else {
             let old = try decoder.container(keyedBy: OldKeys.self)
             self.init(

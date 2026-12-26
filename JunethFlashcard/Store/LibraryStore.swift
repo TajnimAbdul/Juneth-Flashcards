@@ -9,6 +9,9 @@ final class LibraryStore {
 
     /// What each card's schedule was before its latest ratings, oldest first. Lasts until the app quits.
     @ObservationIgnored private var pastSchedules: [Card.ID: [Card.Schedule]] = [:]
+    /// The card that's open to be written on. It's up to the study screen to say.
+    @ObservationIgnored var cardBeingWritten: Card.ID?
+    @ObservationIgnored private let histories: HistoryStore
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let now: () -> Date
     /// The last day the screens were told about.
@@ -20,16 +23,17 @@ final class LibraryStore {
     init(fileURL: URL?, now: @escaping () -> Date = { .now }) {
         self.fileURL = fileURL
         self.now = now
+        histories = HistoryStore(folder: fileURL?.deletingLastPathComponent().appending(path: "history"))
         let today = calendar.studyDay(for: now())
         knownDay = today
         library = Self.load(from: fileURL) ?? SampleLibrary.make(
             today: today,
             tomorrow: calendar.date(byAdding: .day, value: 1, to: today) ?? today
         )
-        // A new card is deleted if it's left blank, unless the app didn't get to quit properly.
-        for deck in library.decks.indices { library.decks[deck].cards.removeAll(where: \.isBlank) }
         library.tidyOrder()
-        library.bin.removeAll { daysLeft(for: $0) <= 0 }
+        // A card is deleted if it's left blank, unless the app didn't get to quit properly.
+        for card in library.decks.flatMap(\.cards) where card.isBlank { putAwayBlank(card.id) }
+        clearBin { daysLeft(for: $0) <= 0 }
     }
 
     static var defaultFileURL: URL {
@@ -212,10 +216,44 @@ final class LibraryStore {
 
     /// Saves what's written on one side of a card, without any blank lines at its ends.
     func write(_ blocks: [Block], on side: Card.Side, of id: Card.ID) {
-        updateCards { card in
-            if card.id == id { card[side] = blocks }
-        }
+        guard var text = card(id)?.text else { return }
+        text[side] = blocks
+        write(text, of: id, by: .you)
+    }
+
+    /// Saves both sides of a card, and records what changed in its history. Nothing happens if nothing did.
+    func write(_ text: CardText, of id: Card.ID, by author: CardHistory.Author, restoring origin: CardHistory.Origin? = nil) {
+        guard let deck = library.decks.firstIndex(where: { $0.cards.contains { $0.id == id } }),
+              let index = library.decks[deck].cards.firstIndex(where: { $0.id == id }) else { return }
+        let old = library.decks[deck].cards[index]
+        var card = old
+        card.text = text
+        guard !card.text.isSame(as: old.text) else { return }
+        card.revision += 1
+        library.decks[deck].cards[index] = card
         save()
+        // Last, as the history can catch up with the card, but not the other way round.
+        record(card.text, on: old, by: author, restoring: origin)
+    }
+
+    private func record(_ text: CardText, on old: Card, by author: CardHistory.Author, restoring origin: CardHistory.Origin? = nil) {
+        var history = histories[old.id] ?? CardHistory()
+        history.record(from: old.text, to: text, by: author, at: now(), restoring: origin, earliest: old.earliest)
+        histories.save(history, for: old.id)
+    }
+
+    /// A card's versions, newest first. One that's never been changed since histories were kept has only what's on it.
+    func versions(of id: Card.ID) -> [CardHistory.Entry] {
+        guard let card = card(id) else { return [] }
+        var history = histories[id] ?? CardHistory()
+        // The card is always right, so what the history missed is shown as it will be recorded.
+        history.catchUp(with: card.text, at: now(), earliest: card.earliest)
+        return history.entries
+    }
+
+    /// Writes an old version on the card again. The schedule stays as it is.
+    func restore(_ version: CardHistory.Entry, on id: Card.ID) {
+        write(version.text, of: id, by: .you, restoring: .init(id: version.id, date: version.date))
     }
 
     func setStyle(_ style: CardStyle, forDeck id: Deck.ID) {
@@ -348,11 +386,24 @@ final class LibraryStore {
     func deleteCard(_ id: Card.ID) {
         guard let index = library.decks.firstIndex(where: { $0.cards.contains { $0.id == id } }),
               let place = library.decks[index].cards.firstIndex(where: { $0.id == id }) else { return }
+        guard !library.decks[index].cards[place].isBlank else { return putAwayBlank(id) }
         let card = library.decks[index].cards.remove(at: place)
         var deck = library.decks[index]
         deck.cards = []
-        if !card.isBlank { bin(.card(card, deck: deck), from: place) }
+        bin(.card(card, deck: deck), from: place)
         save()
+    }
+
+    /// Deletes a card with nothing on it. If there used to be, it goes to the bin with that back on it.
+    private func putAwayBlank(_ id: Card.ID) {
+        if let writing = histories[id]?.lastWriting {
+            write(writing, of: id, by: .you)
+            deleteCard(id)
+        } else {
+            for deck in library.decks.indices { library.decks[deck].cards.removeAll { $0.id == id } }
+            histories.forget([id])
+            save()
+        }
     }
 
     // MARK: Recently deleted
@@ -367,7 +418,7 @@ final class LibraryStore {
     }
 
     private func bin(_ content: BinnedItem.Content, from place: Int) {
-        library.bin.removeAll { daysLeft(for: $0) <= 0 }
+        clearBin { daysLeft(for: $0) <= 0 }
         library.bin.insert(BinnedItem(content: content, deletedOn: now(), place: place), at: 0)
     }
 
@@ -406,13 +457,22 @@ final class LibraryStore {
 
     /// Deletes something in the bin for good.
     func discard(_ id: BinnedItem.ID) {
-        library.bin.removeAll { $0.id == id }
+        clearBin { $0.id == id }
         save()
     }
 
     func emptyBin() {
-        library.bin = []
+        clearBin { _ in true }
         save()
+    }
+
+    /// Deletes things in the bin for good, along with the histories of their cards.
+    private func clearBin(where isOver: (BinnedItem) -> Bool) {
+        let gone = library.bin.filter(isOver)
+        guard !gone.isEmpty else { return }
+        library.bin.removeAll(where: isOver)
+        let kept = Set((decks.flatMap(\.cards) + library.bin.flatMap(\.cards)).map(\.id))
+        histories.forget(gone.flatMap(\.cards).map(\.id).filter { !kept.contains($0) })
     }
 
     private func updateCards(_ change: (inout Card) -> Void) {

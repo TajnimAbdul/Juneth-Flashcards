@@ -121,6 +121,9 @@ struct StudyView: View {
             putAway()
         }
         .background { shortcuts }
+        .background {
+            if let editor { Autosave(editor: editor) { store.write(editor.draft, on: editor.side, of: editor.cardID) } }
+        }
         .onChange(of: session.activeID) { _, id in
             // A card that was just added is already being edited.
             if editor?.cardID != id { finishEditing() }
@@ -630,11 +633,13 @@ struct StudyView: View {
         let editor = PageEditor(card, side: session.isFlipped ? .back : .front)
         editor.finish = finishEditing
         self.editor = editor
+        store.cardBeingWritten = card.id
     }
 
     private func finishEditing() {
         guard let editor else { return }
         self.editor = nil
+        store.cardBeingWritten = nil
         store.write(editor.finished(), on: editor.side, of: editor.cardID)
     }
 
@@ -811,6 +816,23 @@ struct StudyView: View {
     private func logStudyTime() {
         store.addStudyTime(min(300, Date.now.timeIntervalSince(clock)))
         clock = .now
+    }
+}
+
+/// Saves the page once the learner stops typing for a moment. Kept apart, so the rest isn't redrawn with every letter.
+private struct Autosave: View {
+    let editor: PageEditor
+    let save: () -> Void
+
+    static let pause = Duration.seconds(2)
+
+    var body: some View {
+        Color.clear
+            .accessibilityHidden(true)
+            .task(id: editor.page.blocks) {
+                try? await Task.sleep(for: Self.pause)
+                if !Task.isCancelled { save() }
+            }
     }
 }
 

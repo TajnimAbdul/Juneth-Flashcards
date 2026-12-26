@@ -239,6 +239,15 @@ final class PageEditor: Identifiable {
         if page.focus != opened { removeOpenedIfBlank() }
     }
 
+    /// The page as it's saved while it's still being written. Nothing on screen changes, not even a line that a click
+    /// has made and that's still blank.
+    var draft: [Block] {
+        guard let opened else { return page.blocks }
+        var page = page
+        page.removeBlank(opened)
+        return page.blocks
+    }
+
     /// The page as it's to be saved.
     func finished() -> [Block] {
         removeOpenedIfBlank()
