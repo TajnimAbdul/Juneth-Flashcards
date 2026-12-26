@@ -64,7 +64,7 @@ final class LibraryStore {
     // MARK: Today's review
 
     /// Always read from the clock. Whatever reads it is told by `noticeNewDay` when it changes.
-    private var today: Date {
+    var today: Date {
         access(keyPath: \.today)
         return calendar.studyDay(for: now())
     }

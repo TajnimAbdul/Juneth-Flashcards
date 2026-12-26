@@ -10,6 +10,8 @@ struct PageView: View {
     let face: Typeface
     /// Shown faintly in an empty title.
     let prompt: String
+    /// What changed, when an old version is shown.
+    var marks: [Block.ID: BlockMark] = [:]
 
     var body: some View {
         let tuning = Tuning.shared.values
@@ -39,7 +41,8 @@ struct PageView: View {
                     palette: palette,
                     face: face,
                     tuning: tuning,
-                    prompt: index == 0 && block.text.isEmpty ? prompt : nil
+                    prompt: index == 0 && block.text.isEmpty ? prompt : nil,
+                    mark: marks[block.id]
                 )
                 .background {
                     if index == lifted {
@@ -196,6 +199,7 @@ private struct BlockView: View {
     let face: Typeface
     let tuning: PageTuning
     let prompt: String?
+    let mark: BlockMark?
 
     @State private var codeWidth: CGFloat = 0
 
@@ -203,6 +207,13 @@ private struct BlockView: View {
     private func separator(_ weight: Block.Weight) -> some View {
         SeparatorLine(weight: weight)
             .foregroundStyle(palette.ink)
+            .opacity(mark == .removed ? 0.3 : 1)
+            // It has no words to mark.
+            .background {
+                if let mark, mark != .removed {
+                    RoundedRectangle(cornerRadius: 2).fill(palette.wash.color()).padding(.vertical, -Spacing.xs)
+                }
+            }
             .overlay(alignment: .leading) {
                 if let editor {
                     BlockTextEditor(block: block, editor: editor, look: look, label: label).frame(width: 0, height: 0)
@@ -217,7 +228,7 @@ private struct BlockView: View {
     private var style: TextStyle { tuning.style(block.kind, face) }
 
     private var look: TextLook {
-        TextLook(style: style, ink: palette.font, pill: palette.pill, wraps: block.kind != .code)
+        TextLook(style: style, ink: palette.font, pill: palette.pill, wash: palette.wash, faded: palette.faded, wraps: block.kind != .code)
     }
 
     var body: some View {
@@ -280,6 +291,7 @@ private struct BlockView: View {
                 Circle().fill(palette.ink)
             }
         }
+        .opacity(mark == .removed ? 0.5 : 1)
         .frame(width: size, height: size)
         .offset(x: place.leading - tuning.bulletIndent / 2 - size / 2 - 1, y: look.baseline - (font.xHeight + size) / 2)
         .allowsHitTesting(false)

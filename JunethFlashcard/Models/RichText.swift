@@ -8,6 +8,11 @@ nonisolated struct InlineStyles: OptionSet, Hashable, Sendable {
     static let italic = InlineStyles(rawValue: 2)
     static let code = InlineStyles(rawValue: 4)
 
+    // Only for showing what changed between two versions of a card. They're never saved.
+    static let washed = InlineStyles(rawValue: 8)
+    static let underlined = InlineStyles(rawValue: 16)
+    static let removed = InlineStyles(rawValue: 32)
+
     fileprivate static let names: [(name: String, style: InlineStyles)] = [("bold", .bold), ("italic", .italic), ("code", .code)]
 }
 

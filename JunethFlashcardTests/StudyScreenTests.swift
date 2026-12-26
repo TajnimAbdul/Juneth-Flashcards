@@ -1,0 +1,335 @@
+import AppKit
+import MCP
+import SwiftUI
+import Testing
+@testable import JunethFlashcard
+
+/// Uses the study screen with real clicks and keys. One at a time, as they share the main thread.
+@Suite(.serialized)
+enum StudyScreenTests {}
+
+extension StudyScreenTests {
+    /// Writes on the study screen, where the page is saved while it's being written.
+    @MainActor
+    @Suite(.serialized, .timeLimit(.minutes(1)))
+    struct Autosave {
+        @Test func writingIsSavedAfterAPauseWithoutBeingDisturbed() async throws {
+            let screen = try await StudyScreen()
+            defer { screen.window.close() }
+            let id = try #require(screen.session.activeID)
+            try await screen.press("e", code: 14, .command)
+            #expect(await screen.becomes { screen.store.cardBeingWritten == id })
+            try await screen.settle(300)
+            for key in ["\r", "h", "i", "\r"] { try await screen.press(key, code: key == "\r" ? 36 : 0) }
+            #expect(screen.store.versions(of: id).count == 1)
+            #expect(await screen.becomes { screen.store.versions(of: id).count == 2 })
+            let lines = try #require(screen.store.card(id)?.front.count)
+
+            // The caret is still on the blank line it was on, and typing goes on there.
+            try await screen.press("!")
+            try await screen.press("e", code: 14, .command)
+            let front = try #require(screen.store.card(id)?.front)
+            #expect(front.count == lines)
+            #expect(front.dropFirst().prefix(2).map(\.text.string) == ["hi", "!"])
+            #expect(screen.store.cardBeingWritten == nil)
+            #expect(screen.store.versions(of: id).count == 2)
+        }
+    }
+}
+
+extension StudyScreenTests {
+    /// What the study screen does when Claude changes the cards on it.
+    @MainActor
+    @Suite(.serialized, .timeLimit(.minutes(1)))
+    struct ClaudesChanges {
+        private let store = LibraryStore(fileURL: nil)
+
+        private func makeDeck(_ titles: String...) -> Deck.ID {
+            let deck = store.createDeck("Studied")
+            _ = store.addCards(titles.map { CardText(front: [Block(.title, $0)], back: [Block(.title, "Answer")]) }, toDeck: deck.id)
+            return deck.id
+        }
+
+        private func call(_ tool: String, _ arguments: [String: Value]) {
+            let reply = LibraryTools(store: store).run(ToolCall(tool: tool, arguments: arguments))
+            #expect(!reply.isError, "\(reply.text)")
+        }
+
+        private func id(_ id: UUID) -> Value { .string(id.uuidString) }
+
+        @Test func theNextCardComesUpWhenOneIsDeleted() async throws {
+            let deck = makeDeck("A", "B", "C"), screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            let ids = screen.session.queue
+            call("delete_card", ["card_id": id(ids[1])])
+            #expect(await screen.becomes { screen.session.queue == [ids[0], ids[2]] && screen.session.activeID == ids[0] })
+            call("delete_card", ["card_id": id(ids[0])])
+            #expect(await screen.becomes { screen.session.queue == [ids[2]] && screen.session.activeID == ids[2] })
+            #expect(!screen.hasLeft)
+        }
+
+        @Test func leavesWhenTheDeckIsDeleted() async throws {
+            let deck = makeDeck("A"), screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            call("delete_deck", ["deck_id": id(deck)])
+            #expect(await screen.becomes { screen.hasLeft })
+            #expect(store.binnedItems.first?.cards.map(\.title) == ["A"])
+        }
+
+        @Test func addedCardsJoinTheDeckButNotAReview() async throws {
+            let deck = makeDeck("A", "B"), screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            let first = screen.session.activeID
+            call("add_cards", ["deck_id": id(deck), "cards": [["front": [["kind": "title", "text": "C"]]]]])
+            #expect(await screen.becomes { screen.session.queue.map { store.card($0)?.title } == ["A", "B", "C"] && screen.session.activeID == first })
+
+            let review = try await StudyScreen(store: store)
+            defer { review.window.close() }
+            let queue = review.session.queue
+            call("add_cards", ["deck_id": id(deck), "cards": [["front": [["kind": "title", "text": "D"]]]]])
+            #expect(await review.becomes { review.session.queue == queue })
+            // The deck it's drawn from can go, and the review carries on with the rest.
+            call("delete_deck", ["deck_id": id(deck)])
+            #expect(await review.becomes { !review.hasLeft && review.session.queue.count < queue.count && review.session.queue.allSatisfy { store.card($0) != nil } })
+        }
+
+        @Test func aCardComesUpInADeckThatWasEmpty() async throws {
+            let deck = store.createDeck("Empty").id, screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            #expect(screen.session.activeID == nil)
+            call("add_cards", ["deck_id": id(deck), "cards": [["front": [["kind": "title", "text": "First"]]]]])
+            #expect(await screen.becomes { screen.session.activeID.flatMap(store.card)?.title == "First" })
+        }
+
+        @Test func writingOnACardKeepsClaudeOutUntilItsDone() async throws {
+            let deck = makeDeck("A"), screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            let card = try #require(screen.session.activeID.flatMap(store.card))
+            let edit = ToolCall(tool: "edit_card", arguments: ["card_id": id(card.id), "revision": .int(card.revision), "front": [["kind": "title", "text": "Claude's"]]])
+            try await screen.press("e", code: 14, .command)
+            #expect(await screen.becomes { store.cardBeingWritten == card.id })
+            #expect(LibraryTools(store: store).run(edit).isError)
+            try await screen.press("e", code: 14, .command)
+            #expect(await screen.becomes { store.cardBeingWritten == nil })
+            #expect(!LibraryTools(store: store).run(edit).isError)
+            #expect(store.card(card.id)?.title == "Claude's")
+        }
+    }
+}
+
+extension StudyScreenTests {
+    /// Looks through a card's history on the study screen, with real clicks and keys.
+    @MainActor
+    @Suite(.serialized, .timeLimit(.minutes(1)))
+    struct History {
+        private let store = LibraryStore(fileURL: nil)
+        private let screen: StudyScreen
+        private let ids: [Card.ID]
+
+        init() async throws {
+            let deck = store.createDeck("Studied").id
+            ids = store.addCards(["First", "Other"].map { CardText(front: [Block(.title, $0)], back: [Block(.title, "Answer")]) }, toDeck: deck)
+            store.write(CardText(front: [Block(.title, "Second")], back: [Block(.title, "Answer")]), of: ids[0], by: .claude)
+            var text = try #require(store.card(ids[0])).text
+            text.back = [Block(.title, "Better answer")]
+            store.write(text, of: ids[0], by: .claude)
+            screen = try await StudyScreen(store: store, deck: deck)
+        }
+
+        private func openHistory() async throws {
+            try await screen.click("Show inspector")
+            try await screen.click("History")
+            try await screen.settle(400)
+        }
+
+        private var title: String? { store.card(ids[0])?.title }
+        private func isPreviewing() -> Bool { screen.find("Restore") != nil }
+
+        @Test func aVersionIsShownAndRestored() async throws {
+            defer { screen.window.close() }
+            try await openHistory()
+            let before = store.card(ids[0])
+            try await screen.click("Claude · Both sides")
+            #expect(await screen.becomes { isPreviewing() })
+            #expect(store.card(ids[0]) == before)
+            // Turned over and back.
+            try await screen.press(" ")
+            #expect(await screen.becomes { screen.session.isFlipped && isPreviewing() })
+            try await screen.press(" ")
+            // Nothing else can be done with the card.
+            try await screen.press("e", code: 14, .command)
+            for key in ["j", ";"] { try await screen.press(key) }
+            #expect(store.cardBeingWritten == nil && store.card(ids[0]) == before && screen.session.activeID == ids[0])
+
+            try await screen.click("Restore")
+            #expect(await screen.becomes { title == "First" && !isPreviewing() })
+            #expect(store.versions(of: ids[0]).first?.restoredFrom != nil)
+            // The list is still there, with the new version on top.
+            #expect(await screen.becomes { screen.find("Back to Style") != nil && screen.find("Restored from") != nil })
+        }
+
+        @Test func itOpensOnTheSideThatChangedAndCancelsBack() async throws {
+            defer { screen.window.close() }
+            try await openHistory()
+            try await screen.click("Claude · Answer")
+            #expect(await screen.becomes { screen.session.isFlipped && isPreviewing() })
+            // It's what the card says now, so there's nothing to restore.
+            #expect(screen.find("Restore")?.isEnabled == false)
+            try await screen.click("Claude · Question")
+            #expect(await screen.becomes { !screen.session.isFlipped && isPreviewing() })
+            #expect(screen.find("Restore")?.isEnabled == true)
+            try await screen.click("Cancel")
+            #expect(await screen.becomes { !isPreviewing() && !screen.session.isFlipped && screen.find("Back to Style") != nil })
+
+            try await screen.click("Claude · Answer")
+            try await screen.press("\u{1B}", code: 53)
+            #expect(await screen.becomes { !isPreviewing() && !screen.session.isFlipped && !screen.hasLeft })
+            #expect(title == "Second")
+        }
+
+        @Test func leavingEndsThePreview() async throws {
+            defer { screen.window.close() }
+            try await openHistory()
+            // The back arrow.
+            try await screen.click("Claude · Question")
+            try await screen.click("Back to Style")
+            #expect(await screen.becomes { !isPreviewing() && screen.find("Back to Style") == nil })
+            // Another card.
+            try await screen.click("History")
+            try await screen.settle(400)
+            try await screen.click("Claude · Question")
+            screen.session.select(ids[1])
+            try await screen.settle()
+            #expect(await screen.becomes { !isPreviewing() })
+            screen.session.select(ids[0])
+            try await screen.settle(400)
+            // Focus mode.
+            try await screen.click("Claude · Question")
+            #expect(await screen.becomes { isPreviewing() })
+            try await screen.press(".", .command)
+            try await screen.settle(500)
+            #expect(await screen.becomes { !isPreviewing() && title == "Second" })
+        }
+
+        @Test func aClickOnTheCardKeepsThePreviewAndOneOutsideEndsIt() async throws {
+            defer { screen.window.close() }
+            try await openHistory()
+            try await screen.click("Claude · Question")
+            try await screen.click(at: CGPoint(x: 740, y: 450))
+            #expect(await screen.becomes { isPreviewing() })
+            try await screen.click(at: CGPoint(x: 330, y: 700))
+            try await screen.settle(400)
+            #expect(await screen.becomes { !isPreviewing() && screen.find("Back to Style") == nil && title == "Second" })
+        }
+
+        @Test func claudesEditIsSavedBehindThePreview() async throws {
+            defer { screen.window.close() }
+            try await openHistory()
+            try await screen.click("Claude · Question")
+            store.write(CardText(front: [Block(.title, "Third")], back: [Block(.title, "Both new")]), of: ids[0], by: .claude)
+            try await screen.settle(400)
+            #expect(await screen.becomes { isPreviewing() && title == "Third" })
+            #expect(store.versions(of: ids[0]).count == 4)
+            try await screen.click("Restore")
+            #expect(title == "Second")
+        }
+    }
+}
+
+/// The study screen in a window that takes keys and clicks without coming to the front.
+@MainActor
+final class StudyScreen {
+    private final class KeyWindow: NSPanel {
+        override var isKeyWindow: Bool { true }
+        override var canBecomeKey: Bool { false }
+    }
+
+    let store: LibraryStore
+    let session: StudySession
+    let window: NSWindow
+    private(set) var hasLeft = false
+
+    /// Studies one deck, or today's review if there's none.
+    init(store: LibraryStore? = nil, deck: Deck.ID? = nil) async throws {
+        FontLibrary.registerBundledFonts()
+        let store = store ?? LibraryStore(fileURL: nil)
+        self.store = store
+        session = StudySession(cards: deck.flatMap { store.deck($0) }?.cards.map(\.id) ?? store.dueCards.map(\.id), deckID: deck)
+        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 900), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: StudyView(session: session, exit: { [weak self] in self?.hasLeft = true }).environment(store))
+        window.orderBack(nil)
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        try await settle()
+    }
+
+    /// Gives it a few seconds to come true, as other tests share the main thread.
+    func becomes(_ condition: () -> Bool) async -> Bool {
+        for _ in 0..<60 {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(80))
+        }
+        return condition()
+    }
+
+    func settle(_ milliseconds: Int = 150) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+
+    func press(_ character: String, code: UInt16 = 0, _ modifiers: NSEvent.ModifierFlags = []) async throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
+            context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code
+        ))
+        if !modifiers.contains(.command) || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+        try await settle()
+    }
+}
+
+/// What a control is called to VoiceOver is how the tests find it.
+extension StudyScreen {
+    struct Control {
+        /// On screen.
+        let frame: CGRect
+        let isEnabled: Bool
+    }
+
+    func find(_ label: String) -> Control? {
+        // SwiftUI's elements have the usual methods, but don't say so to Swift.
+        func value(_ key: String, _ element: NSObject) -> Any? {
+            element.responds(to: Selector(key)) ? element.value(forKey: key) : nil
+        }
+        func search(_ element: Any) -> Control? {
+            guard let element = element as? NSObject else { return nil }
+            for child in value("accessibilityChildren", element) as? [Any] ?? [] {
+                if let match = search(child) { return match }
+            }
+            let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { value($0, element) as? String }
+            guard names.contains(where: { $0 == label || (label.count > 12 && $0.contains(label)) }),
+                  let frame = value("accessibilityFrame", element) as? CGRect, !frame.isEmpty else { return nil }
+            return Control(frame: frame, isEnabled: element.value(forKey: "accessibilityEnabled") as? Bool ?? true)
+        }
+        return window.contentView.flatMap(search)
+    }
+
+    func click(_ label: String, _ location: SourceLocation = #_sourceLocation) async throws {
+        #expect(await becomes { self.find(label) != nil }, "\(label) isn't there", sourceLocation: location)
+        // It may still be sliding into place.
+        try await settle(350)
+        let frame = window.convertFromScreen(try #require(find(label), sourceLocation: location).frame)
+        try await click(at: CGPoint(x: frame.midX, y: window.contentView!.frame.height - frame.midY))
+    }
+
+    /// From the window's top left.
+    func click(at point: CGPoint) async throws {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: point.x, y: window.contentView!.frame.height - point.y), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0
+            )), atStart: false)
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        try await settle(200)
+    }
+
+    func press(_ character: String, _ modifiers: NSEvent.ModifierFlags) async throws { try await press(character, code: 0, modifiers) }
+}

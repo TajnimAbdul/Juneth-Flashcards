@@ -6,6 +6,10 @@ struct TextLook: Hashable {
     let ink: RGB
     /// The colour behind inline code.
     let pill: RGB
+    /// Behind words marked as new or changed.
+    let wash: RGB
+    /// The colour of words marked as taken out.
+    let faded: RGB
     var wraps = true
 
     private static let codeScale: CGFloat = 0.88
@@ -40,6 +44,12 @@ struct TextLook: Hashable {
             attributes[.pill] = pill.nsColor
         } else {
             attributes[.tracking] = style.tracking
+        }
+        if styles.contains(.washed) { attributes[.wash] = wash.nsColor }
+        if styles.contains(.underlined) { attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue }
+        if styles.contains(.removed) {
+            attributes[.foregroundColor] = faded.nsColor
+            attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
         }
         var font = words.nsFont
         if styles.contains(.italic) {
@@ -80,6 +90,8 @@ extension NSAttributedString.Key {
     static let lift = NSAttributedString.Key("JunethLift")
     /// The colour of the pill drawn behind inline code.
     static let pill = NSAttributedString.Key("JunethPill")
+    /// The colour drawn behind words that were added or changed.
+    static let wash = NSAttributedString.Key("JunethWash")
 }
 
 extension NSAttributedString {
@@ -117,6 +129,7 @@ private final class PillFragment: NSTextLayoutFragment {
         if let text = textLineFragments.first?.attributedString, text.length > 0 {
             point.y -= text.attribute(.lift, at: 0, effectiveRange: nil) as? CGFloat ?? 0
         }
+        for line in textLineFragments { drawWash(behind: line, at: point, in: context) }
         for line in textLineFragments {
             line.attributedString.enumerateAttributes(in: line.characterRange) { attributes, range, _ in
                 guard let color = attributes[.pill] as? NSColor, let font = attributes[.font] as? NSFont else { return }
@@ -138,6 +151,27 @@ private final class PillFragment: NSTextLayoutFragment {
             }
         }
         super.draw(at: point, in: context)
+    }
+
+    /// Under everything else, and in one piece behind words that follow each other.
+    private func drawWash(behind line: NSTextLineFragment, at point: CGPoint, in context: CGContext) {
+        line.attributedString.enumerateAttribute(.wash, in: line.characterRange) { color, range, _ in
+            guard let color = color as? NSColor,
+                  let font = line.attributedString.attribute(.font, at: range.location, effectiveRange: nil) as? NSFont else { return }
+            let start = line.locationForCharacter(at: range.location).x, end = line.locationForCharacter(at: range.upperBound).x
+            let baseline = point.y + line.typographicBounds.minY + line.glyphOrigin.y
+            context.saveGState()
+            context.setFillColor(color.cgColor)
+            context.addPath(CGPath(
+                roundedRect: CGRect(
+                    x: point.x + line.typographicBounds.minX + start - 1, y: baseline - font.ascender - 1,
+                    width: max(2, end - start + 2), height: font.ascender - font.descender + 2
+                ),
+                cornerWidth: 2, cornerHeight: 2, transform: nil
+            ))
+            context.fillPath()
+            context.restoreGState()
+        }
     }
 
     private static func space(after index: Int, in line: NSTextLineFragment) -> CGFloat {

@@ -541,7 +541,7 @@ struct TypesetTests {
     @Test(arguments: texts, Typeface.allCases)
     func everyLineIsTheHeightItIsGiven(text: String, face: Typeface) {
         for kind in Block.Kind.allCases {
-            let look = TextLook(style: PageTuning().style(kind, face), ink: .white, pill: .white)
+            let look = TextLook(style: PageTuning().style(kind, face), ink: .white, pill: .white, wash: .white, faded: .white)
             let mixed = RichText(text) + RichText(text.isEmpty ? "" : "code", .code)
             for text in [RichText(text), mixed] {
                 let typeset = Typeset.text(text, look, width: 504)

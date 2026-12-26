@@ -1,5 +1,4 @@
-import AppKit
-import SwiftUI
+import Foundation
 import Testing
 @testable import JunethFlashcard
 
@@ -333,71 +332,5 @@ struct CardHistoryTests {
         #expect(relaunched.card(id) == nil && relaunched.card(blank) == nil)
         #expect(relaunched.binnedItems.map(\.title) == ["What is a heap?"])
         #expect(makeStore(onDisk: true).binnedItems.map(\.title) == ["What is a heap?"])
-    }
-}
-
-/// Writes on the study screen, where the page is saved while it's being written.
-@MainActor
-@Suite(.serialized, .timeLimit(.minutes(1)))
-struct AutosaveTests {
-    @Test func writingIsSavedAfterAPauseWithoutBeingDisturbed() async throws {
-        let screen = try await StudyScreen()
-        defer { screen.window.close() }
-        let id = try #require(screen.session.activeID)
-        try await screen.press("e", code: 14, .command)
-        #expect(screen.store.cardBeingWritten == id)
-        for key in ["\r", "h", "i", "\r"] { try await screen.press(key, code: key == "\r" ? 36 : 0) }
-        #expect(screen.store.versions(of: id).count == 1)
-        try await Task.sleep(for: .seconds(2.2))
-        #expect(screen.store.versions(of: id).count == 2)
-        let lines = try #require(screen.store.card(id)?.front.count)
-
-        // The caret is still on the blank line it was on, and typing goes on there.
-        try await screen.press("!")
-        try await screen.press("e", code: 14, .command)
-        let front = try #require(screen.store.card(id)?.front)
-        #expect(front.count == lines)
-        #expect(front.dropFirst().prefix(2).map(\.text.string) == ["hi", "!"])
-        #expect(screen.store.cardBeingWritten == nil)
-        #expect(screen.store.versions(of: id).count == 2)
-    }
-}
-
-/// The study screen in a window that takes keys and clicks without coming to the front.
-@MainActor
-final class StudyScreen {
-    private final class KeyWindow: NSPanel {
-        override var isKeyWindow: Bool { true }
-        override var canBecomeKey: Bool { false }
-    }
-
-    let store: LibraryStore
-    let session: StudySession
-    let window: NSWindow
-    private(set) var hasLeft = false
-
-    /// Studies one deck, or today's review if there's none.
-    init(store: LibraryStore? = nil, deck: Deck.ID? = nil) async throws {
-        FontLibrary.registerBundledFonts()
-        let store = store ?? LibraryStore(fileURL: nil)
-        self.store = store
-        session = StudySession(cards: deck.flatMap { store.deck($0) }?.cards.map(\.id) ?? store.dueCards.map(\.id), deckID: deck)
-        window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 900), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: StudyView(session: session, exit: { [weak self] in self?.hasLeft = true }).environment(store))
-        window.orderBack(nil)
-        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
-        try await settle()
-    }
-
-    func settle(_ milliseconds: Int = 150) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
-
-    func press(_ character: String, code: UInt16 = 0, _ modifiers: NSEvent.ModifierFlags = []) async throws {
-        let event = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
-            context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code
-        ))
-        if !modifiers.contains(.command) || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
-        try await settle()
     }
 }

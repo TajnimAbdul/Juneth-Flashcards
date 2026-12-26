@@ -9,7 +9,10 @@ struct Flashcard: View {
     var room = CGFloat.infinity
     /// Set while the learner writes on the side that's showing.
     var editor: PageEditor?
+    /// An old version to show instead of what's on the card now.
+    var preview: VersionPreview?
     var showQuestion: () -> Void = {}
+    var showAnswer: () -> Void = {}
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var headerHeight: CGFloat = 0
@@ -17,9 +20,9 @@ struct Flashcard: View {
 
     var body: some View {
         FlipCard(isFlipped: isFlipped) {
-            side(.front, "Question", trailing: EmptyView(), unwritten: "No question written yet")
+            side(.front, "Question", trailing: questionCorner, unwritten: "No question written yet")
         } back: {
-            side(.back, "Answer", trailing: backToQuestion, unwritten: "No answer written yet")
+            side(.back, "Answer", trailing: turnButton("Back to question", action: showQuestion), unwritten: "No answer written yet")
         }
     }
 
@@ -69,9 +72,10 @@ struct Flashcard: View {
                     } else {
                         // Scrolls only when the text is taller than the stage.
                         ViewThatFits(in: .vertical) {
-                            page(card[side], prompt: card[side].isBlank ? unwritten : label)
-                            ScrollView { page(card[side], prompt: card[side].isBlank ? unwritten : label) }
+                            readPage(side, prompt: label, unwritten: unwritten)
+                            ScrollView { readPage(side, prompt: label, unwritten: unwritten) }
                         }
+                        .id(preview?.version.id)
                         .transition(.identity)
                     }
                 }
@@ -96,15 +100,26 @@ struct Flashcard: View {
     /// Whether the side being edited can be seen whole.
     private var fits: Bool { pageHeight + headerHeight + Spacing.lg + 2 * Spacing.card <= room }
 
-    private func page(_ blocks: [Block], editor: PageEditor? = nil, prompt: String) -> some View {
-        PageView(blocks: blocks, editor: editor, palette: palette, face: face, prompt: prompt)
+    private func readPage(_ side: Card.Side, prompt: String, unwritten: String) -> some View {
+        let shown = preview?[side], blocks = shown?.blocks ?? card[side]
+        return page(blocks, prompt: blocks.isBlank ? unwritten : prompt, marks: shown?.marks ?? [:])
+    }
+
+    private func page(_ blocks: [Block], editor: PageEditor? = nil, prompt: String, marks: [Block.ID: BlockMark] = [:]) -> some View {
+        PageView(blocks: blocks, editor: editor, palette: palette, face: face, prompt: prompt, marks: marks)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var backToQuestion: some View {
-        Button(action: showQuestion) {
-            Text("Back to question")
+    /// While an old version is shown, the buttons that would turn the card over are gone from below it.
+    @ViewBuilder
+    private var questionCorner: some View {
+        if preview != nil { turnButton("Show answer", action: showAnswer) }
+    }
+
+    private func turnButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
                 .textStyle(.label.face(face))
                 .foregroundStyle(palette.muted)
                 .padding(.horizontal, 10)

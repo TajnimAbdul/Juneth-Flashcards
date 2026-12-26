@@ -18,6 +18,15 @@ struct StudyView: View {
     @State private var wantsInspector = false
     /// The inspector's button, in global coordinates.
     @State private var inspectorButton = CGRect.zero
+    /// True while the card's history is in the inspector, in place of the style.
+    @State private var isHistoryShown = false
+    /// The old version on the card, until it's restored or put away.
+    @State private var preview: VersionPreview?
+    /// The side that was up before a version was shown.
+    @State private var wasFlipped = false
+    // Both in global coordinates.
+    @State private var previewCard = CGRect.zero
+    @State private var previewDock = CGRect.zero
     @State private var isChoosingPainting = false
     /// Holds what's being written on the side of the card that's showing. `nil` when not editing.
     @State private var editor: PageEditor?
@@ -132,6 +141,8 @@ struct StudyView: View {
         .onChange(of: session.activeID) { _, id in
             // A card that was just added is already being edited.
             if editor?.cardID != id { finishEditing() }
+            endPreview()
+            if id == nil { isHistoryShown = false }
             guard let id, id != stagedID else { return }
             let last = stagedID
             stagedID = id
@@ -159,10 +170,13 @@ struct StudyView: View {
         Group {
             Button("Edit card", action: toggleEditing)
                 .keyboardShortcut("e")
-                .disabled(session.isComplete)
+                .disabled(session.isComplete || preview != nil)
             // Reached before the text gets to see the key, so the menu's turn comes first.
             Button("Finish editing") { if editor?.menu != nil { editor?.closeMenu() } else { finishEditing() } }
                 .keyboardShortcut(editor == nil ? nil : .cancelAction)
+            if preview != nil {
+                Button("Cancel") { cancelPreview() }.keyboardShortcut(.cancelAction)
+            }
             Button("Focus mode") { setFocused(!isFocused) }
                 .keyboardShortcut(".")
         }
@@ -236,7 +250,9 @@ struct StudyView: View {
                     room: room(in: stage),
                     // A card arriving in the edited one's place starts out plain.
                     editor: editor?.cardID == card.id ? editor : nil,
-                    showQuestion: { setFlipped(false) }
+                    preview: preview,
+                    showQuestion: { setFlipped(false) },
+                    showAnswer: { setFlipped(true) }
                 )
                 .background {
                     if let editor {
@@ -245,12 +261,13 @@ struct StudyView: View {
                     }
                 }
                 .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
+                .onGeometryChange(for: CGRect.self) { preview == nil ? .zero : $0.frame(in: .global) } action: { previewCard = $0 }
                 .scaleEffect(isOverTrash ? Self.trashScale : 1)
                 .offset(drag)
                 // While editing, a drag selects text.
-                .gesture(moveCard(in: stage), isEnabled: editor == nil)
+                .gesture(moveCard(in: stage), isEnabled: editor == nil && preview == nil)
                 .onChange(of: isHeld) { if !isHeld, isDragging { letGo() } }
-                .pointerStyle(editor != nil ? nil : isDragging ? .grabActive : .grabIdle)
+                .pointerStyle(editor != nil || preview != nil ? nil : isDragging ? .grabActive : .grabIdle)
                 .revealOnAppear(session.turn > 0)
                 .id(session.turn)
                 .transition(.identity)
@@ -398,6 +415,11 @@ struct StudyView: View {
                         toggle: inspectorButton,
                         choosePainting: { isChoosingPainting = true },
                         deleteCard: session.isComplete ? nil : { if let id = session.activeID { delete(id) } },
+                        isHistoryShown: isHistoryShown,
+                        preview: preview,
+                        previewFrames: preview == nil ? [] : [previewCard, previewDock],
+                        showHistory: showHistory,
+                        selectVersion: showVersion,
                         close: { showInspector(false) }
                     )
                         .updatesAtOnce(with: card.id)
@@ -438,7 +460,13 @@ struct StudyView: View {
             }
 
             if !session.isComplete {
-                dock(deck.style.typeface ?? .cardDefault, palette)
+                Group {
+                    if let preview {
+                        previewControls(preview, deck.style.typeface ?? .cardDefault, palette)
+                    } else {
+                        dock(deck.style.typeface ?? .cardDefault, palette)
+                    }
+                }
                     .updatesAtOnce(with: card.id)
                     .padding(.bottom, 20)
                     .frame(width: stage.width, height: stage.height, alignment: .bottom)
@@ -478,8 +506,8 @@ struct StudyView: View {
             Button(action: toggleEditing) {
                 viewControlIcon("pencil", shortcut: editor == nil ? "⌘E" : "esc", palette, isSelected: editor != nil)
             }
-            .disabled(session.isComplete)
-            .opacity(session.isComplete ? 0.4 : 1)
+            .disabled(session.isComplete || preview != nil)
+            .opacity(session.isComplete || preview != nil ? 0.4 : 1)
             .accessibilityAddTraits(editor != nil ? .isSelected : [])
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editButton = $0 }
             .help(editor != nil ? "Finish editing" : "Edit card")
@@ -569,14 +597,38 @@ struct StudyView: View {
         .padding(6)
         .glassEffect(.regular.tint(palette.control), in: .capsule)
         .animation(Motion.settle(0.32), value: session.isFlipped)
-        .background {
-            // Space turns the card over in either direction.
-            Button("Flip card") { setFlipped(!session.isFlipped) }
-                .keyboardShortcut(.space, modifiers: [])
-                .disabled(editor != nil)
-                .opacity(0)
-                .accessibilityHidden(true)
+        .background { flipShortcut }
+    }
+
+    /// Takes the dock's place while an old version is on the card.
+    private func previewControls(_ preview: VersionPreview, _ typeface: Typeface, _ palette: StudyPalette) -> some View {
+        HStack(spacing: 2) {
+            Button { restore(preview.version) } label: { Text("Restore").textStyle(.labelLarge.face(typeface)) }
+                .disabled(isCurrent(preview.version))
+                .help(isCurrent(preview.version) ? "This is what the card says now" : "Write this version on the card again")
+            DockDivider()
+            Button(action: cancelPreview) {
+                ShortcutLabel(shortcut: "esc", color: palette.muted) {
+                    Text("Cancel").textStyle(.labelLarge.face(typeface)).padding(.horizontal, Spacing.lg)
+                }
+            }
+            .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
         }
+        .foregroundStyle(palette.text)
+        .buttonStyle(DockButtonStyle(padding: Spacing.lg, hoverLight: palette.hoverLight))
+        .padding(6)
+        .glassEffect(.regular.tint(palette.control), in: .capsule)
+        .background { flipShortcut }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { previewDock = $0 }
+    }
+
+    /// Space turns the card over in either direction.
+    private var flipShortcut: some View {
+        Button("Flip card") { setFlipped(!session.isFlipped) }
+            .keyboardShortcut(.space, modifiers: [])
+            .disabled(editor != nil)
+            .opacity(0)
+            .accessibilityHidden(true)
     }
 
     /// The painting follows the card as it's dragged, then both spring back, unless it's dropped on the trash.
@@ -630,6 +682,7 @@ struct StudyView: View {
 
     private func toggleEditing() {
         if editor != nil { return finishEditing() }
+        guard preview == nil else { return }
         if let card = session.activeID.flatMap(store.card) { edit(card) }
     }
 
@@ -667,7 +720,7 @@ struct StudyView: View {
 
     /// Goes on editing a new card when it's turned to a side with nothing on it.
     private func continueNewCard() {
-        guard let id = newCardID, id == session.activeID, editor == nil, let card = store.card(id),
+        guard let id = newCardID, id == session.activeID, editor == nil, preview == nil, let card = store.card(id),
               card[session.isFlipped ? .back : .front].isBlank else { return }
         edit(card)
     }
@@ -739,10 +792,16 @@ struct StudyView: View {
     }
 
     private func setFocused(_ isFocused: Bool) {
-        if isFocused { wantsInspector = false }
+        if isFocused {
+            wantsInspector = false
+            cancelPreview()
+        }
         rearrange {
             self.isFocused = isFocused
-            if isFocused { isInspectorShown = false }
+            if isFocused {
+                isInspectorShown = false
+                isHistoryShown = false
+            }
         }
     }
 
@@ -762,13 +821,60 @@ struct StudyView: View {
             isInspectorShown = true
             return
         }
+        cancelPreview()
         isInspectorFading = true
         withAnimation(Motion.state, completionCriteria: .logicallyComplete) {
             isInspectorShown = false
         } completion: {
             isInspectorFading = false
+            // It opens on the style next time.
+            isHistoryShown = false
             showInspector(wantsInspector)
         }
+    }
+
+    // MARK: History
+
+    private func showHistory(_ isShown: Bool) {
+        // Saved first, so that it's in the list.
+        finishEditing()
+        cancelPreview()
+        withAnimation(Motion.queue) { isHistoryShown = isShown }
+    }
+
+    /// Puts an old version on the card, turned to the side it changed. Nothing is written until it's restored.
+    private func showVersion(_ version: CardHistory.Entry) {
+        guard session.activeID != nil else { return }
+        finishEditing()
+        if preview == nil { wasFlipped = session.isFlipped }
+        withAnimation(Motion.state) { preview = VersionPreview(version) }
+        if version.sides.count == 1, let side = version.sides.first, session.isFlipped != (side == .back) {
+            withAnimation(Motion.flip(reduced: reduceMotion)) { session.isFlipped = side == .back }
+        }
+    }
+
+    /// Asked each time, as Claude can write on the card while an old version is shown.
+    private func isCurrent(_ version: CardHistory.Entry) -> Bool {
+        session.activeID.flatMap(store.card)?.text.isSame(as: version.text) ?? true
+    }
+
+    private func restore(_ version: CardHistory.Entry) {
+        guard let id = session.activeID else { return }
+        endPreview()
+        store.restore(version, on: id)
+    }
+
+    /// Goes back to what's on the card, on the side that was up.
+    private func cancelPreview() {
+        guard preview != nil else { return }
+        endPreview()
+        guard session.isFlipped != wasFlipped else { return }
+        withAnimation(Motion.flip(reduced: reduceMotion)) { session.isFlipped = wasFlipped }
+    }
+
+    private func endPreview() {
+        guard preview != nil else { return }
+        withAnimation(Motion.state) { preview = nil }
     }
 
     private func setFlipped(_ isFlipped: Bool) {
@@ -782,7 +888,7 @@ struct StudyView: View {
 
     private func rate(_ rating: Rating) {
         finishEditing()
-        guard session.isFlipped, let id = session.activeID, let card = store.card(id),
+        guard preview == nil, session.isFlipped, let id = session.activeID, let card = store.card(id),
               let deck = store.deck(containing: id) else { return }
         let offset = drag
         let outcome = withAnimation(Motion.queue) { session.rate(rating) }

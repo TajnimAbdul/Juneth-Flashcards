@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Colours, typeface and painting for the current card's deck, on a sheet of glass that floats over the stage.
+/// Colours, typeface and painting for the current card's deck, on a sheet of glass that floats over the stage. The
+/// card's history slides in over them.
 struct InspectorPanel: View {
     let card: Card
     let deck: Deck
@@ -12,9 +13,18 @@ struct InspectorPanel: View {
     let choosePainting: () -> Void
     /// `nil` when there's no card on the stage to delete.
     let deleteCard: (() -> Void)?
+    let isHistoryShown: Bool
+    /// The old version that's on the card.
+    let preview: VersionPreview?
+    /// The card and the buttons under it while an old version is shown, which count as part of the panel. In global
+    /// coordinates.
+    let previewFrames: [CGRect]
+    let showHistory: (Bool) -> Void
+    let selectVersion: (CardHistory.Entry) -> Void
     let close: () -> Void
 
     @Environment(LibraryStore.self) private var store
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The colour being picked.
     @State private var picking: StyleColor?
@@ -33,6 +43,17 @@ struct InspectorPanel: View {
             ScrollView { content }.scrollIndicators(.never)
         }
         .frame(width: Self.width)
+        // Stays where it is, out of sight, so the panel keeps its size.
+        .offset(x: isHistoryShown && !reduceMotion ? -Self.width : 0)
+        .opacity(isHistoryShown && reduceMotion ? 0 : 1)
+        .allowsHitTesting(!isHistoryShown)
+        .accessibilityHidden(isHistoryShown)
+        .overlay {
+            if isHistoryShown {
+                HistoryList(card: card, palette: palette, selected: preview?.version.id, select: selectVersion) { showHistory(false) }
+                    .transition(reduceMotion ? .opacity : .offset(x: Self.width))
+            }
+        }
         .clipShape(shape)
         // Keeps drags between the controls from reaching a card underneath.
         .contentShape(shape)
@@ -41,7 +62,7 @@ struct InspectorPanel: View {
         .environment(\.colorScheme, palette.sheetScheme)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
         .overlay(alignment: .topLeading) { colorPicker }
-        .onClickOutside(ignoring: picking == nil ? [toggle] : [toggle, picker], perform: close)
+        .onClickOutside(ignoring: [toggle] + (picking == nil ? [] : [picker]) + previewFrames, perform: close)
     }
 
     /// Floats beside the swatch it belongs to, over the edge of the panel.
@@ -81,12 +102,21 @@ struct InspectorPanel: View {
                 .textStyle(.title)
                 .foregroundStyle(palette.text)
                 .accessibilityAddTraits(.isHeader)
-            preview
+            sample
             colors
             divider
             fonts
             divider
-            deleteButton
+            HStack(spacing: Spacing.sm) {
+                bottomButton("History", "clock.arrow.circlepath", palette.text) {
+                    pick(nil)
+                    showHistory(true)
+                }
+                .help("See and restore what this card used to say")
+                bottomButton("Delete", "trash", palette.destructive) { deleteCard?() }
+                    .help("Delete the card that's showing")
+                    .accessibilityLabel("Delete card")
+            }
         }
         .padding(Spacing.md)
     }
@@ -95,7 +125,7 @@ struct InspectorPanel: View {
 
     private var divider: some View { Rectangle().fill(palette.divider).frame(height: 1) }
 
-    private var preview: some View {
+    private var sample: some View {
         PaintingView(painting: deck.painting)
             .frame(height: 112)
             .overlay {
@@ -216,11 +246,12 @@ struct InspectorPanel: View {
         }
     }
 
-    private var deleteButton: some View {
-        Button { deleteCard?() } label: {
-            Label("Delete card", systemImage: "trash")
+    /// Both are for the card on the stage, so they can't be used when there's none.
+    private func bottomButton(_ title: String, _ symbol: String, _ color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
                 .textStyle(.labelSmall)
-                .foregroundStyle(palette.destructive)
+                .foregroundStyle(color)
                 .frame(maxWidth: .infinity)
                 .frame(height: 32)
                 .lightsUp(in: .capsule, palette.hoverLight)
@@ -229,7 +260,6 @@ struct InspectorPanel: View {
         .buttonStyle(.plain)
         .disabled(deleteCard == nil)
         .opacity(deleteCard == nil ? 0.4 : 1)
-        .help("Delete the card that's showing")
     }
 
     private func setTypeface(_ typeface: Typeface) {
