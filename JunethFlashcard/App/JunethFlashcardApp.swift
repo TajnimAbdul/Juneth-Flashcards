@@ -1,11 +1,21 @@
 import SwiftUI
 
+/// The same program is the app and, when Claude starts it with `--mcp`, the connector Claude talks to.
 @main
+enum Launcher {
+    static func main() {
+        if CommandLine.arguments.contains(Connector.argument) { Connector.main() } else { JunethFlashcardApp.main() }
+    }
+}
+
 struct JunethFlashcardApp: App {
-    @State private var store = LibraryStore(fileURL: LibraryStore.defaultFileURL)
+    @State private var store: LibraryStore
 
     init() {
         FontLibrary.registerBundledFonts()
+        let store = LibraryStore(fileURL: AppInfo.isRunningTests ? nil : LibraryStore.defaultFileURL)
+        _store = State(initialValue: store)
+        if !AppInfo.isRunningTests { LibraryLink.listen { LibraryTools(store: store).run($0) } }
     }
 
     var body: some Scene {
@@ -26,6 +36,8 @@ enum AppInfo {
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Juneth Flashcard"
     /// Shown in each screen's top bar.
     static let shortName = "Juneth"
+    /// The tests run inside the app, which mustn't open the learner's own library then.
+    static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 }
 
 /// The learner's light or dark choice. Follows the system until they pick one.

@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		A10000000000000000000042 /* MCP in Frameworks */ = {isa = PBXBuildFile; productRef = A10000000000000000000041 /* MCP */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		A10000000000000000000016 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -39,6 +43,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A10000000000000000000042 /* MCP in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -89,6 +94,9 @@
 				A10000000000000000000003 /* JunethFlashcard */,
 			);
 			name = JunethFlashcard;
+			packageProductDependencies = (
+				A10000000000000000000041 /* MCP */,
+			);
 			productName = JunethFlashcard;
 			productReference = A10000000000000000000001 /* Juneth Flashcard.app */;
 			productType = "com.apple.product-type.application";
@@ -138,6 +146,9 @@
 			);
 			mainGroup = A10000000000000000000005;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				A10000000000000000000040 /* XCRemoteSwiftPackageReference "swift-sdk" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A10000000000000000000006 /* Products */;
 			projectDirPath = "";
@@ -334,7 +345,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = me.abdul.tajnim.JunethFlashcard;
+				PRODUCT_BUNDLE_IDENTIFIER = "me.abdul.tajnim.JunethFlashcard$(APP_ID_SUFFIX)";
 				PRODUCT_MODULE_NAME = JunethFlashcard;
 				PRODUCT_NAME = "Juneth Flashcard";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -363,7 +374,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = me.abdul.tajnim.JunethFlashcard;
+				PRODUCT_BUNDLE_IDENTIFIER = "me.abdul.tajnim.JunethFlashcard$(APP_ID_SUFFIX)";
 				PRODUCT_MODULE_NAME = JunethFlashcard;
 				PRODUCT_NAME = "Juneth Flashcard";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -437,6 +448,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		A10000000000000000000040 /* XCRemoteSwiftPackageReference "swift-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/modelcontextprotocol/swift-sdk.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A10000000000000000000041 /* MCP */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000000000000000000040 /* XCRemoteSwiftPackageReference "swift-sdk" */;
+			productName = MCP;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A10000000000000000000017 /* Project object */;
 }
