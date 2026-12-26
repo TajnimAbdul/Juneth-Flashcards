@@ -213,9 +213,10 @@ struct HomeMenuTests {
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: 0, pressure: 0
         ))
-        window.pointer = event.locationInWindow
-        // Nothing is hovered over in a window that's under another.
+        // Nothing is hovered over in a window that's under another, and it takes a moment to come up.
         window.orderFrontRegardless()
+        try await Task.sleep(for: .milliseconds(100))
+        window.pointer = event.locationInWindow
         window.contentView?.mouseMoved(with: event)
         try await settle()
     }
