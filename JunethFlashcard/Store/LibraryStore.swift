@@ -137,15 +137,6 @@ final class LibraryStore {
         }
     }
 
-    /// What Resume study goes through: what's due, or every card that's been started when nothing is left. If none
-    /// has been, it's every card there is.
-    var cardsToResume: [Card] {
-        let due = dueCards
-        guard due.isEmpty else { return due }
-        let cards = decks.flatMap(\.cards), started = cards.filter { !$0.isNew }
-        return started.isEmpty ? cards : started
-    }
-
     private var reviewedToday: [Card] {
         decks.flatMap(\.cards).filter { card in card.reviewedOn.map { calendar.studyDay(for: $0) == today } ?? false }
     }

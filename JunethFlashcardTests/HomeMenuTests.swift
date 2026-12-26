@@ -3,21 +3,38 @@ import SwiftUI
 import Testing
 @testable import JunethFlashcard
 
-/// Asks the home screen for the menu that a right-click would open.
+/// Clicks and types on the home screen, and asks it for the menu that a right-click would open.
+///
+/// Tests that type on it go here too, as windows open at the same time take the keyboard from each other.
 @MainActor
 @Suite(.serialized, .timeLimit(.minutes(1)))
 struct HomeMenuTests {
     private let store = LibraryStore(fileURL: nil)
-    private let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 1200), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let opened = Opened()
+    private let window = Panel(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 1200), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
 
-    private static let create = ["Create new deck", "Add a folder"]
+    /// Can say that the pointer is somewhere it isn't, which SwiftUI asks before it takes anything as a hover.
+    private final class Panel: NSPanel {
+        var pointer: CGPoint?
+        override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
+    }
+
+    /// What was opened to study.
+    private final class Opened {
+        var deck: Deck.ID?
+        var card: Card.ID?
+    }
+
+    private static let create = ["New folder", "New deck"]
 
     init() async throws {
         FontLibrary.registerBundledFonts()
         window.isReleasedWhenClosed = false
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
-        window.contentView = NSHostingView(rootView: HomeView(studyToday: { _ in }, study: { _ in }).standardTitleBar().environment(store))
+        let opened = opened
+        let home = HomeView(studyToday: { _ in }, study: { (opened.deck, opened.card) = ($0.id, $1) })
+        window.contentView = NSHostingView(rootView: home.standardTitleBar().environment(store))
         window.orderBack(nil)
         try await settle()
     }
@@ -123,7 +140,7 @@ struct HomeMenuTests {
     @Test func choosingMakesOneAndNamesIt() async throws {
         defer { window.close() }
         let (decks, folders) = (store.decks.count, store.folders.count)
-        try await choose("Create new deck", 30, 300)
+        try await choose("New deck", 30, 300)
         #expect(store.decks.count == decks + 1 && store.folders.count == folders)
         // Its name is being typed on its tile.
         #expect(window.firstResponder is NSText)
@@ -131,7 +148,7 @@ struct HomeMenuTests {
         let first = try #require(store.items(in: nil).first)
         window.makeFirstResponder(nil)
         try await settle()
-        try await choose("Add a folder", 30, 300)
+        try await choose("New folder", 30, 300)
         #expect(store.folders.count == folders + 1)
         #expect(store.items(in: nil).first?.id == first.id)
     }
@@ -140,7 +157,7 @@ struct HomeMenuTests {
         defer { window.close() }
         let decks = store.decks.count
         let point = try tile(try #require(store.items(in: nil).first).id)
-        try await choose("Create new deck", point.x, point.y)
+        try await choose("New deck", point.x, point.y)
         #expect(store.decks.count == decks + 1)
     }
 
@@ -150,9 +167,9 @@ struct HomeMenuTests {
         let folder = try #require(store.folders.first)
         let point = try tile(folder.id)
         try await click(point)
-        #expect(try choices(30, 1100) == ["Create new deck"])
+        #expect(try choices(30, 1100) == ["New deck"])
         let decks = store.decks(in: folder).count
-        try await choose("Create new deck", 30, 1100)
+        try await choose("New deck", 30, 1100)
         #expect(store.decks(in: folder).count == decks + 1)
     }
 
@@ -185,5 +202,113 @@ struct HomeMenuTests {
         try mouse(.leftMouseUp, end)
         try await settle()
         #expect(store.items(in: nil).count == count - 1 && store.binnedItems.map(\.title) == [deck.title])
+    }
+
+    // MARK: The buttons in the top bar
+
+    /// Moves the pointer as far as the window knows. The real one stays where it is.
+    private func hover(_ x: CGFloat, _ y: CGFloat) async throws {
+        let event = try #require(NSEvent.mouseEvent(
+            with: .mouseMoved, location: CGPoint(x: x, y: window.frame.height - y), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 0, pressure: 0
+        ))
+        window.pointer = event.locationInWindow
+        window.contentView?.mouseMoved(with: event)
+        try await settle()
+    }
+
+    /// How wide a button in the top bar is.
+    private func width(_ label: String) throws -> CGFloat { try #require(window.control(label)).frame.width.rounded() }
+
+    @Test func onlyTheCircleUnderThePointerIsOpen() async throws {
+        defer { window.close() }
+        let circle = TitleBar.controlHeight, edge = window.frame.width - Spacing.md
+        #expect(try width("Create") == circle && width("Resume study") == circle)
+
+        try await hover(edge - circle / 2, 26)
+        let open = try width("Resume study"), search = try #require(window.control("Search all decks")).frame
+        #expect(try open > 100 && width("Create") == circle)
+
+        // Over to the far side of the +, which would slide out from under the pointer if it opened any less.
+        try await hover(edge - open - Spacing.sm - circle + 2, 26)
+        #expect(try width("Create") == open && width("Resume study") == circle)
+        #expect(window.control("Search all decks")?.frame == search)
+        try await hover(edge - open - Spacing.sm - circle + 3, 26)
+        #expect(try width("Create") == open && width("Resume study") == circle)
+
+        try await hover(edge - circle / 2, 26)
+        #expect(try width("Create") == circle && width("Resume study") == open)
+        try await hover(edge - circle / 2, 300)
+        #expect(try width("Create") == circle && width("Resume study") == circle)
+    }
+
+    // MARK: Search
+
+    private var typed: String? { (window.firstResponder as? NSTextView)?.string }
+
+    private func press(_ characters: String, code: UInt16, _ flags: NSEvent.ModifierFlags = []) async throws {
+        let event = try #require(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: characters, charactersIgnoringModifiers: characters,
+            isARepeat: false, keyCode: code
+        ))
+        if flags.isEmpty || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+        try await settle()
+    }
+
+    private func search(for text: String) async throws {
+        try await press("f", code: 3, .command)
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.insertText(text, replacementRange: editor.selectedRange())
+        try await settle()
+    }
+
+    @Test func aCardThatIsFoundOpensItsDeckThere() async throws {
+        defer { window.close() }
+        let deck = try #require(store.decks.last)
+        let card = try #require(store.addBlankCard(toDeck: deck.id))
+        store.write([Block(.title, "Quokka")], on: .front, of: card)
+        try await search(for: "quokka")
+        // The first tile, under the heading.
+        try await click(CGPoint(x: 200, y: 230))
+        #expect(opened.deck == deck.id && opened.card == card)
+    }
+
+    /// It would keep the arrow keys from the carousel.
+    @Test func theSearchTakesTheKeyboardOnlyWhenAsked() async throws {
+        defer { window.close() }
+        #expect(typed == nil)
+        try await search(for: "quokka")
+        #expect(typed == "quokka")
+        try await press("\u{1B}", code: 53)
+        #expect(typed == nil)
+        try await press("f", code: 3, .command)
+        #expect(typed == "")
+    }
+
+    /// Wherever on it the click lands. It goes through the app, as a real one does, so everything that watches for clicks sees it.
+    @Test(arguments: [16.0, 90, 200]) func oneClickIsEnoughToStartTyping(x: CGFloat) async throws {
+        defer { window.close() }
+        let frame = window.convertFromScreen(try #require(window.control("Search all decks")).frame)
+        let point = CGPoint(x: frame.minX + x, y: frame.midY)
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )), atStart: false)
+            try await Task.sleep(for: .milliseconds(80))
+        }
+        try await settle()
+        #expect(typed == "")
+    }
+
+    @Test func aDeckMadeWhileSearchingIsNamed() async throws {
+        defer { window.close() }
+        try await search(for: "quokka")
+        let decks = Set(store.decks.map(\.id))
+        try await choose("New deck", 30, 300)
+        let made = try #require(store.decks.first { !decks.contains($0.id) })
+        #expect(typed == made.title)
     }
 }

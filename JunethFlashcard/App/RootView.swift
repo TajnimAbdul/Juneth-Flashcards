@@ -23,12 +23,12 @@ struct RootView: View {
     }
 
     private func studyToday(startingAt card: Card.ID?) {
-        let cards = store.cardsToResume.map(\.id)
+        let cards = store.dueCards.map(\.id)
         guard !cards.isEmpty else { return }
         session = StudySession(cards: cards, startingAt: card)
     }
 
-    private func study(_ deck: Deck) {
-        session = StudySession(cards: deck.cards.map(\.id), deckID: deck.id)
+    private func study(_ deck: Deck, startingAt card: Card.ID?) {
+        session = StudySession(cards: deck.cards.map(\.id), startingAt: card, deckID: deck.id)
     }
 }

@@ -382,12 +382,6 @@ final class StudyScreen {
 
 /// What a control is called to VoiceOver is how the tests find it.
 extension StudyScreen {
-    struct Control {
-        /// On screen.
-        let frame: CGRect
-        let isEnabled: Bool
-    }
-
     /// How many controls or texts there are with exactly this label. A row's label has its other texts in it too.
     func count(_ label: String) -> Int {
         func count(_ element: Any) -> Int {
@@ -402,23 +396,7 @@ extension StudyScreen {
         return window.contentView.map(count) ?? 0
     }
 
-    func find(_ label: String) -> Control? {
-        // SwiftUI's elements have the usual methods, but don't say so to Swift.
-        func value(_ key: String, _ element: NSObject) -> Any? {
-            element.responds(to: Selector(key)) ? element.value(forKey: key) : nil
-        }
-        func search(_ element: Any) -> Control? {
-            guard let element = element as? NSObject else { return nil }
-            for child in value("accessibilityChildren", element) as? [Any] ?? [] {
-                if let match = search(child) { return match }
-            }
-            let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { value($0, element) as? String }
-            guard names.contains(where: { $0 == label || (label.count > 12 && $0.contains(label)) }),
-                  let frame = value("accessibilityFrame", element) as? CGRect, !frame.isEmpty else { return nil }
-            return Control(frame: frame, isEnabled: element.value(forKey: "accessibilityEnabled") as? Bool ?? true)
-        }
-        return window.contentView.flatMap(search)
-    }
+    func find(_ label: String) -> NSWindow.Control? { window.control(label) }
 
     func click(_ label: String, _ location: SourceLocation = #_sourceLocation) async throws {
         #expect(await becomes { self.find(label) != nil }, "\(label) isn't there", sourceLocation: location)
@@ -442,4 +420,33 @@ extension StudyScreen {
     }
 
     func press(_ character: String, _ modifiers: NSEvent.ModifierFlags) async throws { try await press(character, code: 0, modifiers) }
+}
+
+extension NSWindow {
+    /// A control as accessibility describes it.
+    struct Control {
+        /// On screen.
+        let frame: CGRect
+        let isEnabled: Bool
+    }
+
+    func control(_ label: String) -> Control? {
+        // SwiftUI's elements have the usual methods, but don't say so to Swift.
+        func value(_ key: String, _ element: NSObject) -> Any? {
+            element.responds(to: Selector(key)) ? element.value(forKey: key) : nil
+        }
+        func search(_ element: Any) -> Control? {
+            guard let element = element as? NSObject else { return nil }
+            for child in value("accessibilityChildren", element) as? [Any] ?? [] {
+                if let match = search(child) { return match }
+            }
+            // A menu's title has attributes.
+            let names = ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"]
+                .compactMap { value($0, element) }.compactMap { $0 as? String ?? ($0 as? NSAttributedString)?.string }
+            guard names.contains(where: { $0 == label || (label.count > 12 && $0.contains(label)) }),
+                  let frame = value("accessibilityFrame", element) as? CGRect, !frame.isEmpty else { return nil }
+            return Control(frame: frame, isEnabled: element.value(forKey: "accessibilityEnabled") as? Bool ?? true)
+        }
+        return contentView.flatMap(search)
+    }
 }

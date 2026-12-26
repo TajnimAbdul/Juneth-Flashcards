@@ -121,7 +121,7 @@ struct LibraryTools {
                     if results.count < Self.mostResults {
                         results.append([
                             "card_id": .id(card.id), "deck_id": .id(deck.id), "deck": .string(deck.title),
-                            "title": .string(card.title), "side": .string(side.rawValue), "line": .string(Self.excerpt(line, around: text))
+                            "title": .string(card.title), "side": .string(side.rawValue), "line": .string(line.excerpt(around: text, longest: 200, before: 80, after: 80))
                         ])
                     }
                     break
@@ -129,14 +129,6 @@ struct LibraryTools {
             }
         }
         return ["total": .int(total), "cards": .array(results)]
-    }
-
-    /// The part of a long line with the text that was searched for in it.
-    private static func excerpt(_ line: String, around text: String) -> String {
-        guard line.count > 200, let match = line.localizedStandardRange(of: text) else { return line }
-        let start = line.index(match.lowerBound, offsetBy: -80, limitedBy: line.startIndex) ?? line.startIndex
-        let end = line.index(match.upperBound, offsetBy: 80, limitedBy: line.endIndex) ?? line.endIndex
-        return (start > line.startIndex ? "…" : "") + line[start..<end] + (end < line.endIndex ? "…" : "")
     }
 
     private func studyProgress(_ input: ToolInput) throws -> Value {

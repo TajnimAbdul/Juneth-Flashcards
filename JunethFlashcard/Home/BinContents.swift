@@ -117,11 +117,14 @@ private struct BinnedTile: View {
 }
 
 /// A card laid out like `DeckTile`, but with no painting around it or cards underneath.
-private struct CardTile: View {
+struct CardTile: View {
     let card: Card
     let deck: Deck
     let isLifted: Bool
-    let daysLeft: Int
+    /// Shown in the corner in the bin.
+    var daysLeft: Int?
+    /// Shown under the title when a search found the card by something else that's on it.
+    var line: String?
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -131,12 +134,13 @@ private struct CardTile: View {
             HStack(spacing: Spacing.md) {
                 Text("From \(deck.title)").foregroundStyle(palette.ink)
                 Spacer(minLength: 0)
-                Text("\(counted(daysLeft, "day")) left").foregroundStyle(palette.muted).fixedSize()
+                if let daysLeft { Text("\(counted(daysLeft, "day")) left").foregroundStyle(palette.muted).fixedSize() }
             }
             .textStyle(.mono.face(face))
             .lineLimit(1)
             Spacer(minLength: Spacing.md)
-            Text(card.title).textStyle(.deckTitle.face(face)).foregroundStyle(palette.ink).lineLimit(2)
+            Text(card.title).textStyle(.deckTitle.face(face)).foregroundStyle(palette.ink).lineLimit(line == nil ? 2 : 1)
+            if let line { Text(line).textStyle(.bodySmall.face(face)).foregroundStyle(palette.muted).lineLimit(2) }
         }
         .modifier(TileCard(fill: palette.background, border: palette.border))
         .compositingGroup()

@@ -188,25 +188,20 @@ final class NewCardLimitTests {
         #expect(store.newCardLimit == .cards(20))
     }
 
-    @Test func resumingAfterTheReviewLeavesOutHeldBackCards() throws {
+    @Test func restoringTheReviewLeavesOutHeldBackCards() throws {
         let cards = newCards(6), known = startedCards(2)
         let store = try makeStore(cards + known)
         store.newCardLimit = .cards(1)
-        #expect(store.cardsToResume == store.dueCards)
         start(store.dueCards, in: store)
         #expect(store.isReviewFinished)
-        #expect(store.cardsToResume.map(\.id) == [cards[0].id] + known.map(\.id))
-        // Restoring it doesn't bring them in either.
         store.restoreReview()
         #expect(store.dueCards.map(\.id) == [cards[0].id] + known.map(\.id))
         #expect(store.heldBackCount == 5)
     }
 
-    @Test func resumingWithNothingStartedShowsEveryCard() throws {
-        let cards = newCards(6)
-        let store = try makeStore(cards)
+    @Test func theReviewIsFinishedWhenEveryCardIsHeldBack() throws {
+        let store = try makeStore(newCards(6))
         store.newCardLimit = .cards(0)
         #expect(store.isReviewFinished && !store.canRestoreReview)
-        #expect(store.cardsToResume.map(\.id) == cards.map(\.id))
     }
 }

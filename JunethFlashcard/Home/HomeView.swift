@@ -1,15 +1,18 @@
 import AppKit
 import SwiftUI
 
-/// Today's review on top, every deck below, or the contents of an open folder.
+/// Today's review on top, every deck below, or the contents of an open folder, or what a search finds.
 struct HomeView: View {
     let studyToday: (Card.ID?) -> Void
-    let study: (Deck) -> Void
+    /// Starts at a card, if there is one.
+    let study: (Deck, Card.ID?) -> Void
 
     @Environment(LibraryStore.self) private var store
     @State private var openFolderID: Folder.ID?
     /// The deck or folder whose name is being typed.
     @State private var naming: Naming?
+    @State private var searchText = ""
+    @State private var isTypingSearch = false
     @State private var scroll = ScrollPosition()
     /// Read when a tile is dragged to the edge of the page. Not observed, so the page isn't redrawn as it scrolls.
     @State private var scrollRange = ScrollRange()
@@ -27,6 +30,9 @@ struct HomeView: View {
         isBinOpen ? .recentlyDeleted : store.folders.first { $0.id == openFolderID }
     }
     private var isBinOpen: Bool { openFolderID == Folder.recentlyDeleted.id }
+
+    /// What to search for. Empty while the page is shown as usual.
+    private var query: String { searchText.trimmingCharacters(in: .whitespaces) }
 
     /// The first few due cards. The carousel shows at most four.
     private var carouselCards: [Card] { Array(store.dueCards.prefix(4)) }
@@ -46,7 +52,9 @@ struct HomeView: View {
                 .topBar {
                     HomeHeader(
                         folder: openFolder,
-                        closeFolder: { openFolderID = nil },
+                        isSearching: !query.isEmpty,
+                        goHome: { open(folder: nil) },
+                        search: SearchField(text: $searchText, isTyping: $isTypingSearch),
                         createMenu: createMenu,
                         resume: { studyToday(nil) }
                     )
@@ -67,6 +75,7 @@ struct HomeView: View {
         .onChange(of: openFolderID != nil && openFolder == nil) { _, isGone in
             if isGone { openFolderID = nil }
         }
+        .onChange(of: isTypingSearch) { if isTypingSearch { finishNaming() } }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             finishNaming()
         }
@@ -87,7 +96,11 @@ struct HomeView: View {
         ScrollViewReader { reader in
             ScrollView {
                 VStack(spacing: 0) {
-                    if isBinOpen {
+                    if !query.isEmpty {
+                        SearchResults(text: query, open: open) { study($0.deck, $0.id) }
+                            .frame(maxWidth: Self.contentWidth)
+                            .padding(Spacing.xl)
+                    } else if isBinOpen {
                         BinContents().frame(maxWidth: Self.contentWidth).padding(Spacing.xl)
                     } else if let openFolder {
                         contents(of: openFolder)
@@ -105,7 +118,7 @@ struct HomeView: View {
             } action: { _, range in
                 (scrollRange.offset, scrollRange.limit) = (range[0], range[1])
             }
-            .id(openFolderID)
+            .id(query.isEmpty ? openFolderID?.uuidString : "search")
             // A new one may be out of sight below today's review.
             .onChange(of: naming?.id) { _, id in
                 guard let id, naming?.isNew == true else { return }
@@ -117,6 +130,7 @@ struct HomeView: View {
     /// A deck made inside a folder goes in it.
     private func createDeck() {
         finishNaming()
+        endSearch()
         withAnimation(Motion.queue) {
             let deck = store.createDeck(in: openFolderID)
             naming = Naming(id: deck.id, name: deck.title, isNew: true)
@@ -125,6 +139,7 @@ struct HomeView: View {
 
     private func addFolder() {
         finishNaming()
+        endSearch()
         withAnimation(Motion.queue) {
             let folder = store.createFolder()
             naming = Naming(id: folder.id, name: folder.title, isNew: true)
@@ -162,8 +177,8 @@ struct HomeView: View {
                 ReviewCarousel(
                     cards: carouselCards,
                     position: $carouselPosition,
-                    // The arrow keys move the caret while a name is typed.
-                    isEnabled: naming == nil,
+                    // The arrow keys move the caret while something is typed.
+                    isEnabled: naming == nil && !isTypingSearch,
                     open: { studyToday($0.id) }
                 )
                 .frame(maxWidth: Self.contentWidth)
@@ -216,7 +231,7 @@ struct HomeView: View {
             naming: $naming,
             createMenu: createMenu,
             open: open,
-            openBin: { openFolderID = Folder.recentlyDeleted.id },
+            openBin: { open(folder: Folder.recentlyDeleted.id) },
             finishNaming: finishNaming,
             cancelNaming: cancelNaming,
             scroll: { distance in
@@ -228,9 +243,19 @@ struct HomeView: View {
 
     private func open(_ item: LibraryItem) {
         switch item {
-        case .deck(let deck): study(deck)
-        case .folder(let folder): openFolderID = folder.id
+        case .deck(let deck): study(deck, nil)
+        case .folder(let folder): open(folder: folder.id)
         }
+    }
+
+    private func open(folder: Folder.ID?) {
+        endSearch()
+        openFolderID = folder
+    }
+
+    private func endSearch() {
+        searchText = ""
+        isTypingSearch = false
     }
 }
 
@@ -239,11 +264,11 @@ struct CreateMenu: View {
     let actions: HomeActions
 
     var body: some View {
-        if let createDeck = actions.createDeck {
-            Button("Create new deck", systemImage: "plus.square.on.square", action: createDeck)
-        }
         if let addFolder = actions.addFolder {
-            Button("Add a folder", systemImage: "folder.badge.plus", action: addFolder)
+            Button("New folder", systemImage: "folder.badge.plus", action: addFolder)
+        }
+        if let createDeck = actions.createDeck {
+            Button("New deck", systemImage: "plus.square.on.square", action: createDeck)
         }
     }
 }
@@ -267,20 +292,24 @@ private struct FrostedBackdrop: View {
 
 private struct HomeHeader: View {
     let folder: Folder?
-    let closeFolder: () -> Void
+    let isSearching: Bool
+    /// Closes the folder and the search.
+    let goHome: () -> Void
+    let search: SearchField
     let createMenu: CreateMenu
     let resume: () -> Void
 
+    @Environment(LibraryStore.self) private var store
     @Environment(\.hasTrafficLights) private var hasTrafficLights
 
     var body: some View {
         HStack(spacing: Spacing.sm) {
-            Button(action: closeFolder) {
+            Button(action: goHome) {
                 AppTitle().foregroundStyle(Color.ink)
             }
             .buttonStyle(.plain)
-            .allowsHitTesting(folder != nil)
-            .help(folder == nil ? "" : "Back to all decks")
+            .allowsHitTesting(folder != nil || isSearching)
+            .help(folder == nil && !isSearching ? "" : "Back to all decks")
 
             if let folder {
                 Image(systemName: "chevron.right")
@@ -295,34 +324,8 @@ private struct HomeHeader: View {
             if folder?.id == Folder.recentlyDeleted.id {
                 EmptyBinButton()
             } else {
-                Menu {
-                    createMenu
-                } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color.ink)
-                        .glassCircle(TitleBar.controlHeight)
-                }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(folder == nil ? "Add deck or folder" : "Add deck")
-                .accessibilityLabel(folder == nil ? "Add deck or folder" : "Add deck")
-            }
-
-            if folder == nil {
-                Button(action: resume) {
-                    HStack(spacing: Spacing.sm) {
-                        Text("Resume study").textStyle(.labelLarge)
-                        Image(systemName: "arrow.right").font(.system(size: 13, weight: .semibold))
-                    }
-                    .foregroundStyle(Color.ink)
-                    .padding(.horizontal, Spacing.panel)
-                    .frame(height: TitleBar.controlHeight)
-                    .glassCapsule()
-                }
-                .buttonStyle(.plain)
+                search
+                HeaderButtons(createMenu: createMenu, resume: folder == nil && !store.isReviewFinished ? resume : nil)
             }
         }
         .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.xl)
