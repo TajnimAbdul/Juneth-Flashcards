@@ -175,7 +175,7 @@ private final class PillFragment: NSTextLayoutFragment {
         line.attributedString.enumerateAttribute(.attachment, in: line.characterRange) { value, range, _ in
             guard let equation = value as? InlineEquation else { return }
             let start = CGPoint(
-                x: point.x + line.typographicBounds.minX + line.locationForCharacter(at: range.location).x,
+                x: point.x + line.typographicBounds.minX + line.locationForCharacter(at: range.location).x + InlineEquation.side,
                 y: point.y + line.typographicBounds.minY + line.glyphOrigin.y
             )
             equation.art.draw(at: start, scale: equation.scale(in: textLayoutManager?.textContainer), in: context)

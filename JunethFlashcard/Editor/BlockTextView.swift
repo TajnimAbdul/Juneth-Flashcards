@@ -11,6 +11,8 @@ struct BlockTextEditor: NSViewRepresentable {
     var trailing: CGFloat = 0
     /// Whether whole blocks are selected, which is shown behind them. Read from the page here, it could come with old text.
     let isQuiet: Bool
+    /// Shown in it while it's empty.
+    var prompt: String?
     let label: String
 
     func makeNSView(context: Context) -> BlockHost {
@@ -22,6 +24,7 @@ struct BlockTextEditor: NSViewRepresentable {
 
     func updateNSView(_ host: BlockHost, context: Context) {
         host.text.setAccessibilityLabel(label)
+        host.text.setAccessibilityPlaceholderValue(prompt)
         host.text.show(block.text, look)
         host.text.isQuiet = isQuiet
         host.setInsets(leading: leading, trailing: trailing)
@@ -158,6 +161,20 @@ final class BlockTextView: NSTextView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // MARK: VoiceOver
+
+    /// There's nothing to type into a separator or an image.
+    override func accessibilityRole() -> NSAccessibility.Role? { isWhole ? .group : super.accessibilityRole() }
+
+    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+        editor.actions(for: id).map { action in
+            NSAccessibilityCustomAction(name: action.name) {
+                action.run()
+                return true
+            }
+        }
+    }
 
     // MARK: Following the page
 

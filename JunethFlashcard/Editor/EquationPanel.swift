@@ -100,7 +100,7 @@ private struct LatexField: NSViewRepresentable {
         field.cell?.isScrollable = true
         field.font = Self.font
         field.textColor = ink.nsColor
-        field.setAccessibilityLabel("LaTeX")
+        field.cell?.setAccessibilityLabel("LaTeX of the equation")
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.stringValue = latex
         field.delegate = context.coordinator

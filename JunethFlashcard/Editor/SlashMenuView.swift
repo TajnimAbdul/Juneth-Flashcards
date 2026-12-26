@@ -59,6 +59,8 @@ struct SlashMenuView: View {
             .transaction { $0.animation = nil }
             .geometryGroup()
             .menuGlass(palette, width: Self.width, height: Self.height(menu.commands.count))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Commands")
             .animation(PageEditor.spring, value: menu.commands)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
                 // It still reports while it fades out.

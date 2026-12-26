@@ -110,7 +110,7 @@ private struct TypingField: NSViewRepresentable {
         field.cell?.isScrollable = true
         field.font = TextStyle.body.nsFont
         field.textColor = NSColor(Color.ink)
-        field.setAccessibilityLabel(name)
+        field.cell?.setAccessibilityLabel(name)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.stringValue = text
         field.delegate = context.coordinator

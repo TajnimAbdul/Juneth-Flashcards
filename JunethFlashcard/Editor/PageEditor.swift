@@ -74,6 +74,8 @@ final class PageEditor: Identifiable {
     /// Tests have one of their own.
     @ObservationIgnored var board = NSPasteboard.general
     @ObservationIgnored var finish: () -> Void = {}
+    /// Tells VoiceOver what happened.
+    @ObservationIgnored var announce: (String) -> Void = Announcement.post
     /// Whether all of the page can be seen, once anything moving has settled.
     @ObservationIgnored var fits = true
 
@@ -143,9 +145,18 @@ final class PageEditor: Identifiable {
         edit(&new)
         guard new != page else { return }
         if new.blocks != page.blocks { remember(as: step) }
+        let old = page.blocks.first { $0.id == new.focus }
+        defer { announceChange(from: old) }
         // Going on to another line by writing, as Return does, keeps the one it came from.
         if new.focus != opened { opened = nil }
         show(new)
+    }
+
+    /// Text views say what's in them themselves, but not that a line has become something else.
+    private func announceChange(from old: Block?) {
+        guard page.selectedBlocks == nil else { return }
+        let kind = page.block.spokenKind
+        if let old { if old.spokenKind != kind { announce(kind) } } else if !page.block.kind.hasText { announce("\(kind), selected") }
     }
 
     private func show(_ new: Page) {
@@ -231,8 +242,10 @@ final class PageEditor: Identifiable {
         var new = page
         if !inserted.isEmpty, new.expandShortcut() {
             remember(as: .own)
+            let old = page.blocks.first { $0.id == new.focus }
             show(new)
             expanded = new
+            announceChange(from: old)
         }
         if menu != nil { filterMenu() } else if inserted == "/" { openMenu(at: page.selection.lowerBound - 1) } else { reopenMenu() }
     }
@@ -319,6 +332,7 @@ final class PageEditor: Identifiable {
         new.select(place..<place, in: open.block)
         new.setEquation(at: open.place, in: open.block, to: latex.isEmpty ? nil : latex)
         if let before = open.before, before.blocks != new.blocks { registerUndo(to: before) }
+        if let problem = Latex.problem(in: latex) { announce("This equation can’t be drawn. \(problem)") }
         lastStep = .own
         show(new)
     }
@@ -364,7 +378,27 @@ final class PageEditor: Identifiable {
         if let view = views[id]?.view { moveCaret(to: view, at: 0) }
     }
 
-    func toggle(_ style: InlineStyles) { change { $0.toggle(style) } }
+    func toggle(_ style: InlineStyles) {
+        change { $0.toggle(style) }
+        let blocks = page.selectedBlocks.map { page.blocks[$0].map(\.text) } ?? (page.selection.isEmpty ? [] : [page.block.text[page.selection]])
+        let isOn = blocks.isEmpty ? page.typingStyles.contains(style) : blocks.allSatisfy { $0.isAll(style) }
+        if let name = style.savedNames.first { announce("\(name.capitalized) \(isOn ? "on" : "off")") }
+    }
+
+    /// Moves a block without dragging it.
+    func move(_ id: Block.ID, by step: Int) {
+        guard let index = page.blocks.firstIndex(where: { $0.id == id }) else { return }
+        change { $0.move(id, to: max(1, index + step)) }
+        if let index = page.blocks.firstIndex(where: { $0.id == id }) { announce("Moved to line \(index + 1) of \(page.blocks.count)") }
+    }
+
+    func delete(_ id: Block.ID) {
+        change {
+            $0.selectBlocks(from: id, to: id)
+            $0.deleteBlocks()
+        }
+        announce("Deleted")
+    }
 
     func leaveBlock() { change { $0.leaveBlock() } }
 
@@ -389,8 +423,12 @@ final class PageEditor: Identifiable {
         guard new != page else { return }
         lastStep = .own
         expanded = nil
+        let old = page.selectedBlocks
         page = new
         settle()
+        guard new.selectedBlocks != old else { return }
+        guard let range = new.selectedBlocks, let head = new.blocks.first(where: { $0.id == new.head }) else { return announce("Nothing selected") }
+        announce([head.spokenKind, head.text.spoken, "\(counted(range.count, "block")) selected"].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     func deselectBlocks() { if page.selectedBlocks != nil { selectBlocks { $0.deselectBlocks() } } }
@@ -489,9 +527,14 @@ final class PageEditor: Identifiable {
     func copyBlocks() {
         guard let range = page.selectedBlocks else { return }
         board.write(Array(page.blocks[range]))
+        announce("\(counted(range.count, "block")) copied")
     }
 
-    func deleteBlocks() { change { $0.deleteBlocks() } }
+    func deleteBlocks() {
+        let count = page.selectedBlocks?.count ?? 0
+        change { $0.deleteBlocks() }
+        announce("\(counted(count, "block")) deleted")
+    }
 
     /// A `/` opens the menu for all of them. Anything else is written in their place.
     private func typeOverBlocks(_ string: String) {
@@ -505,6 +548,7 @@ final class PageEditor: Identifiable {
             guard let focus = frames[page.focus], let head = frames[page.head] else { return }
             let anchor = CGRect(x: 0, y: head.minY - focus.minY, width: 0, height: head.height)
             withAnimation(nil) { menu = SlashMenu(start: 0, anchor: anchor, query: "", commands: EditorCommand.forBlocks) }
+            announceMenu()
         } else {
             insert(string)
         }
@@ -618,7 +662,9 @@ final class PageEditor: Identifiable {
             self.opened = nil
         }
         lastStep = .own
+        let old = page.focus
         show(new)
+        if page.focus != old, !page.block.kind.hasText { announce("\(page.block.spokenKind), selected") }
     }
 
     /// How far a gap reaches over the lines on either side of it, as some gaps are too small to hit.
@@ -879,6 +925,7 @@ final class PageEditor: Identifiable {
         // A new block's text view says where it is when it arrives.
         let anchor = views[page.focus]?.view?.frameInHost(of: start) ?? .zero
         withAnimation(nil) { menu = SlashMenu(start: start, anchor: anchor, commands: EditorCommand.offered(inTitle: page.isInTitle, isStyled: !page.typingStyles.isEmpty)) }
+        announceMenu()
     }
 
     /// The commands that match what's typed after a `/`. `nil` if the `/` is gone, or the caret isn't after it.
@@ -905,6 +952,12 @@ final class PageEditor: Identifiable {
         guard commands != menu?.commands else { return }
         menu?.commands = commands
         menu?.selected = 0
+        announceMenu()
+    }
+
+    /// The keyboard stays in the text, so VoiceOver wouldn't notice the menu by itself.
+    private func announceMenu() {
+        if let menu { announce("\(menu.commands[menu.selected].name), \(menu.selected + 1) of \(menu.commands.count)") }
     }
 
     /// Opens the menu again once enough of what didn't match has been deleted.
@@ -942,8 +995,10 @@ final class PageEditor: Identifiable {
         switch command {
         case #selector(NSResponder.moveUp(_:)):
             highlight((menu.selected + menu.commands.count - 1) % menu.commands.count)
+            announceMenu()
         case #selector(NSResponder.moveDown(_:)):
             highlight((menu.selected + 1) % menu.commands.count)
+            announceMenu()
         case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
             choose(menu.commands[menu.selected])
         case #selector(NSResponder.cancelOperation(_:)):

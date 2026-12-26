@@ -297,6 +297,19 @@ Old cards are converted once, the first time the new version opens. A copy of th
 
 Mastery, due dates and the order of cards don't change. In the study queue and on deck tiles, a card goes by its short name if it has one, or else by the first line of text on its front. A card counts as blank, and is thrown away, when neither side has anything on it.
 
+## VoiceOver
+
+**Reading:** bullets, code, and lines in a Focus or Block say so first, with a bullet's level from the second on. The four headings are levels 1 to 4. Equations are read in words, such as "x squared" and "a over b".
+
+**Writing:** each line says what it is. These are announced, as nothing on screen with the keyboard in it would tell:
+
+- What the `/` menu has selected, and how many commands there are
+- A line turning into something else, and bold, italic or inline code going on or off
+- How many blocks are selected, copied or deleted, and which one was reached
+- An equation that can't be drawn, as its panel closes
+
+Each block has actions for what otherwise takes the pointer: Move up, Move down, Delete, an image's sizes, and editing an equation inside the line. The title can't be moved or deleted.
+
 ## Equations
 
 They're drawn by [SwiftMath](https://github.com/mgriebling/SwiftMath), which is written in Swift and has an MIT licence, which suits this project's AGPL. Its fonts are under the SIL Open Font License and the GUST Font License, and come with both. Equations are set in Latin Modern, the usual LaTeX font.
@@ -306,4 +319,4 @@ They're drawn by [SwiftMath](https://github.com/mgriebling/SwiftMath), which is 
 1. **Cards and editor:** done. Cards are stored as blocks, and edit mode has the text styles, bullets, decorations, code, separators, inline styles and the `/` menu.
 2. **Tuning:** done. The values are fixed in `PageStyle`, and the panel of sliders is gone.
 3. **Equations:** done, as blocks and inside a line.
-4. **Finish:** selecting several blocks is done. So are true italics for the bundled fonts. Still to come are VoiceOver, and every typeface.
+4. **Finish:** done. Several blocks can be selected, the bundled fonts have true italics, every kind of block has been checked in every typeface, and VoiceOver reads the page and can do what the pointer does.

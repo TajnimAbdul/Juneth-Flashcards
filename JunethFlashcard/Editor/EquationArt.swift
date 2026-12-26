@@ -125,6 +125,8 @@ final class InlineEquation: NSTextAttachment {
     private let lift: CGFloat
     /// Kept clear above and below one that's taller than its line.
     private static let clearance: CGFloat = 2
+    /// Kept clear on both sides, or a comma would touch a fraction before it.
+    static let side: CGFloat = 1.5
 
     init(_ latex: String, _ look: TextLook, ink: RGB) {
         self.latex = latex
@@ -138,7 +140,10 @@ final class InlineEquation: NSTextAttachment {
         isTall = art.ascent > look.baseline || art.descent > look.style.lineHeight - look.baseline
         super.init(data: nil, ofType: nil)
         // Without one, the system draws an icon of a document.
-        image = NSImage(size: CGSize(width: 1, height: 1))
+        let image = NSImage(size: CGSize(width: 1, height: 1))
+        // VoiceOver reads this in its place.
+        image.accessibilityDescription = "equation, \(latex.isEmpty ? "empty" : Latex.spoken(latex))"
+        self.image = image
     }
 
     @available(*, unavailable)
@@ -146,7 +151,7 @@ final class InlineEquation: NSTextAttachment {
 
     /// One wider than the page is made to fit.
     func scale(in container: NSTextContainer?) -> CGFloat {
-        guard let width = container?.size.width, width > 1, art.width > width else { return 1 }
+        guard let width = container.map({ $0.size.width - 2 * Self.side }), width > 1, art.width > width else { return 1 }
         return width / art.width
     }
 
@@ -157,7 +162,7 @@ final class InlineEquation: NSTextAttachment {
     ) -> CGRect {
         let scale = scale(in: textContainer), clearance = isTall ? Self.clearance : 0
         let above = art.ascent * scale + clearance + lift, below = max(0, art.descent * scale + clearance - lift)
-        return CGRect(x: 0, y: -below, width: art.width * scale, height: isTall ? above + below : 1)
+        return CGRect(x: 0, y: -below, width: art.width * scale + 2 * Self.side, height: isTall ? above + below : 1)
     }
 
     override func image(
@@ -173,6 +178,7 @@ final class InlineEquation: NSTextAttachment {
 
 /// An equation block: the equation in the middle of the page, and under it, while the caret is in it, its LaTeX.
 struct EquationBlock<Source: View>: View {
+    let id: Block.ID
     let latex: String
     let palette: CardPalette
     /// Whether its LaTeX shows.
@@ -207,8 +213,10 @@ struct EquationBlock<Source: View>: View {
             .contentShape(.rect)
             .selectsBlocks(editor) { _ in select() }
             .accessibilityElement()
-            .accessibilityLabel("Equation, \(latex)")
-            .accessibilityHidden(latex.isEmpty)
+            .accessibilityLabel("Equation, \(Latex.spoken(latex))")
+            .accessibilityHidden(latex.isEmpty && editor == nil)
+            .accessibilityAddTraits(.isStaticText)
+            .selectable(id, editor, select: select)
             source
         }
         .onChange(of: latex, initial: true) { if art != nil || latex.isEmpty { lastDrawn = latex } }
@@ -270,7 +278,7 @@ struct CardTitle: View {
                 .textStyle(style)
                 .minimumScaleFactor(1)
                 .frame(height: lines == 1 ? self.style.lineHeight : nil)
-                .accessibilityLabel(card.title)
+                .accessibilityLabel(title.spoken)
         } else {
             Text(card.title).textStyle(style)
         }

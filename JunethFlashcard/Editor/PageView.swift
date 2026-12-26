@@ -250,13 +250,15 @@ private struct BlockView: View {
             }
             .overlay(alignment: .leading) {
                 if let editor {
-                    BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, label: label).frame(width: 0, height: 0)
+                    BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, prompt: prompt, label: block.spokenKind).frame(width: 0, height: 0)
                 }
             }
             .allowsHitTesting(false)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor?.frames[block.id] = $0 }
             .accessibilityElement()
-            .accessibilityLabel(label)
+            .accessibilityLabel(block.spokenKind)
+            .accessibilityAddTraits(.isStaticText)
+            .selectable(block.id, editor)
     }
 
     /// An image or a video. While the page is written on, a click selects it. Otherwise it enlarges the image or plays
@@ -282,8 +284,12 @@ private struct BlockView: View {
                 .selectsBlocks(editor) { _ in editor.selectWhole(block.id) }
                 .contextMenu { choices(editor) }
                 .overlay(alignment: .top) {
-                    BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, label: label).frame(width: 0, height: 0)
+                    BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, label: block.spokenKind).frame(width: 0, height: 0)
                 }
+                .accessibilityElement()
+                .accessibilityLabel(block.spokenKind)
+                .accessibilityAddTraits(.isImage)
+                .selectable(block.id, editor)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.frames[block.id] = $0 }
         } else {
             content
@@ -301,11 +307,11 @@ private struct BlockView: View {
                 .onTapGesture { enlarger.open(block.id, picture, pictureFrame) }
                 .pointerStyle(.zoomIn)
                 .accessibilityElement()
-                .accessibilityLabel(label)
+                .accessibilityLabel(block.spokenKind)
                 .accessibilityAddTraits([.isImage, .isButton])
                 .accessibilityAction { enlarger.open(block.id, picture, pictureFrame) }
         } else {
-            view.accessibilityElement().accessibilityLabel(label).accessibilityAddTraits(.isImage)
+            view.accessibilityElement().accessibilityLabel(block.spokenKind).accessibilityAddTraits(.isImage)
         }
     }
 
@@ -359,31 +365,26 @@ private struct BlockView: View {
     @ViewBuilder
     private func text(_ look: TextLook, leading: CGFloat = 0, trailing: CGFloat = 0) -> some View {
         if let editor {
-            BlockTextEditor(block: block, editor: editor, look: look, leading: leading, trailing: trailing, isQuiet: isQuiet, label: label)
+            BlockTextEditor(block: block, editor: editor, look: look, leading: leading, trailing: trailing, isQuiet: isQuiet, prompt: prompt, label: block.spokenKind)
                 .pointerStyle(.horizontalText)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.frames[block.id] = $0 }
         } else {
             BlockText(text: block.text, look: look, leading: leading, trailing: trailing)
                 .accessibilityElement()
-                .accessibilityLabel(block.text.string)
+                .accessibilityLabel(block.spoken)
                 .accessibilityAddTraits(block.kind.isHeading ? .isHeader : .isStaticText)
+                .accessibilityHeading(headingLevel)
                 .accessibilityHidden(block.text.isBlank)
         }
     }
 
-    private var label: String {
+    private var headingLevel: AccessibilityHeadingLevel {
         switch block.kind {
-        case .title: "Title"
-        case .subtitle: "Subtitle"
-        case .heading: "Heading"
-        case .strong: "Strong"
-        case .body: "Body"
-        case .bullet: "Bullet"
-        case .code: "Code"
-        case .equation: "Equation"
-        case .separator: "Separator"
-        case .image: "Image"
-        case .video: "Video"
+        case .title: .h1
+        case .subtitle: .h2
+        case .heading: .h3
+        case .strong: .h4
+        default: .unspecified
         }
     }
 
@@ -408,7 +409,7 @@ private struct BlockView: View {
     /// Its LaTeX is always there while the page is written on, to take the caret, but only shows once it has it.
     private var equation: some View {
         let latex = block.text.string, isOpen = editor?.openSource == block.id
-        return EquationBlock(latex: latex, palette: palette, isOpen: isOpen, editor: editor, select: { editor?.openSource(of: block.id) }) {
+        return EquationBlock(id: block.id, latex: latex, palette: palette, isOpen: isOpen, editor: editor, select: { editor?.openSource(of: block.id) }) {
             if let editor {
                 BlockTextEditor(block: block, editor: editor, look: look, isQuiet: isQuiet, label: "LaTeX")
                     .pointerStyle(.horizontalText)
@@ -450,6 +451,22 @@ private struct BlockView: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.width) { codeWidth = $0 }
         .padding(PageStyle.codePadding)
         .overlay(RoundedRectangle(cornerRadius: Radius.field).strokeBorder(palette.border).allowsHitTesting(false))
+    }
+}
+
+extension View {
+    /// Lets VoiceOver select a block that isn't text itself, as a click does, and do what can be done with it.
+    @ViewBuilder
+    func selectable(_ id: Block.ID, _ editor: PageEditor?, select: (() -> Void)? = nil) -> some View {
+        if let editor {
+            accessibilityAction { if let select { select() } else { editor.selectWhole(id) } }
+                .accessibilityActions {
+                    // They're listed the other way round.
+                    ForEach(editor.actions(for: id).reversed()) { action in Button(action.name, action: action.run) }
+                }
+        } else {
+            self
+        }
     }
 }
 
