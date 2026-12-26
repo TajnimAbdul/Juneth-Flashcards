@@ -13,7 +13,8 @@ final class StudySession: Identifiable {
 
     /// The deck being studied. `nil` for a review, which draws on every deck.
     let deckID: Deck.ID?
-    private var allCards: [Card.ID]
+    /// Every card in the session, done or not.
+    private(set) var allCards: [Card.ID]
     private(set) var queue: [Card.ID]
     private(set) var reviewed: [Card.ID] = []
     private(set) var activeID: Card.ID?
@@ -58,6 +59,17 @@ final class StudySession: Identifiable {
         allCards.append(id)
         queue.append(id)
         select(id)
+    }
+
+    /// Puts cards that were made elsewhere at the end of the queue. The one on the stage stays there, and if there's
+    /// none, the first of them comes up.
+    func join(_ ids: [Card.ID]) {
+        allCards += ids
+        queue += ids
+        guard activeID == nil, let first = ids.first else { return }
+        activeID = first
+        isFlipped = false
+        turn += 1
     }
 
     /// Takes a card out of the lists. If it's the one on the stage, it stays there until another comes up.

@@ -17,7 +17,16 @@ nonisolated struct ToolReply: Codable, Hashable, Sendable {
 /// Carries calls from the connector to the app, over a socket in the sandbox container they share. Only this
 /// program can get to it there, so neither side needs access to the network.
 nonisolated enum LibraryLink {
-    enum Failure: Error { case appIsClosed, noReply }
+    enum Failure: LocalizedError {
+        case appIsClosed, noReply
+
+        var errorDescription: String? {
+            switch self {
+            case .appIsClosed: "Juneth Flashcard is closed."
+            case .noReply: "Juneth Flashcard closed before it answered. Read the deck or card to see whether the change was made."
+            }
+        }
+    }
 
     private struct Message: Codable { var key: String; var call: ToolCall }
 

@@ -93,7 +93,9 @@ final class LibraryStore {
     }
 
     /// How many new cards are over the day's limit, and wait for another day.
-    var heldBackCount: Int { max(0, dueNewCards.count - newCardsLeft) }
+    var heldBackCount: Int { heldBackCards.count }
+
+    var heldBackCards: [Card] { Array(dueNewCards.dropFirst(newCardsLeft)) }
 
     /// Oldest first, so one big deck doesn't hold up the others. Those as old as each other stay in the learner's order.
     private var dueNewCards: [Card] {
@@ -270,9 +272,9 @@ final class LibraryStore {
     }
 
     /// Adds an empty deck after the others, to be named on its tile. `nil` leaves it outside any folder.
-    func createDeck(in folder: Folder.ID? = nil) -> Deck {
+    func createDeck(_ title: String? = nil, in folder: Folder.ID? = nil) -> Deck {
         let deck = Deck(
-            title: Self.unusedTitle("untitled deck", among: decks.map(\.title)),
+            title: title ?? Self.unusedTitle("untitled deck", among: decks.map(\.title)),
             painting: .standard(forDeckAt: decks.count),
             folderID: folder,
             cards: []
@@ -285,8 +287,8 @@ final class LibraryStore {
     }
 
     /// Adds an empty folder, to be named on its tile.
-    func createFolder() -> Folder {
-        let folder = Folder(title: Self.unusedTitle("untitled folder", among: folders.map(\.title)))
+    func createFolder(_ title: String? = nil) -> Folder {
+        let folder = Folder(title: title ?? Self.unusedTitle("untitled folder", among: folders.map(\.title)))
         library.folders.append(folder)
         library.order.append(folder.id)
         save()
@@ -368,6 +370,22 @@ final class LibraryStore {
         library.decks[index].cards.append(card)
         save()
         return card.id
+    }
+
+    /// Adds cards that Claude has written to the end of a deck.
+    func addCards(_ texts: [CardText], toDeck id: Deck.ID) -> [Card.ID] {
+        guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return [] }
+        let blanks = texts.map { _ in Card(dueOn: today, createdOn: now()) }
+        let cards = zip(blanks, texts).map { blank, text in
+            var card = blank
+            card.text = text
+            card.revision = 1
+            return card
+        }
+        library.decks[index].cards += cards
+        save()
+        for (blank, card) in zip(blanks, cards) { record(card.text, on: blank, by: .claude) }
+        return cards.map(\.id)
     }
 
     /// Moves a card within its deck, to where it was put in the study queue. The queue can be missing cards that

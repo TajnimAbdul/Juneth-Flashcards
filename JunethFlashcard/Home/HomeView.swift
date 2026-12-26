@@ -61,6 +61,10 @@ struct HomeView: View {
         .ignoresSafeArea()
         .focusedSceneValue(\.homeActions, actions)
         .onDisappear(perform: finishNaming)
+        // Claude can delete the folder that's open.
+        .onChange(of: openFolderID != nil && openFolder == nil) { _, isGone in
+            if isGone { openFolderID = nil }
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
             finishNaming()
         }

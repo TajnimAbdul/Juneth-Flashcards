@@ -122,6 +122,11 @@ struct StudyView: View {
         }
         .background { shortcuts }
         .background {
+            LibraryWatcher(session: session, cardsGone: cardsAreGone, cardsAdded: { ids in
+                withAnimation(Motion.queue) { session.join(ids) }
+            }, deckGone: leave)
+        }
+        .background {
             if let editor { Autosave(editor: editor) { store.write(editor.draft, on: editor.side, of: editor.cardID) } }
         }
         .onChange(of: session.activeID) { _, id in
@@ -678,22 +683,43 @@ struct StudyView: View {
     private func delete(_ id: Card.ID, travel: CGSize? = nil) {
         finishEditing()
         guard let card = store.card(id), let deck = store.deck(containing: id) else { return }
-        if id == session.activeID {
-            thrown = Toss(
-                card: card,
-                deck: deck,
-                isFlipped: session.isFlipped,
-                exit: .binned(travel: travel),
-                offset: drag,
-                size: cardSize
-            )
-            // Before the next card comes up, or it would slide in from where this one was dropped.
-            drag = .zero
-            isOverTrash = false
-            withAnimation(Motion.dissolve) { paintingDrag = .zero }
-        }
+        if id == session.activeID { shrinkAway(card, deck, travel: travel) }
         withAnimation(Motion.queue) { session.delete(id) }
         store.deleteCard(id)
+        moveOnIfEmpty()
+    }
+
+    /// Claude has deleted some of the session's cards. The next one comes up, as when the learner does it.
+    private func cardsAreGone(_ ids: [Card.ID]) {
+        // The one on the stage goes last, so that a card that's gone too can't come up after it.
+        for id in ids.filter({ $0 != session.activeID }) + ids.filter({ $0 == session.activeID }) {
+            if id == session.activeID, let item = store.binnedItems.first(where: { $0.cards.contains { $0.id == id } }),
+               let card = item.cards.first(where: { $0.id == id }),
+               let deck = item.decks.first(where: { $0.cards.contains { $0.id == id } }) ?? item.decks.first {
+                shrinkAway(card, deck)
+            }
+            withAnimation(Motion.queue) { session.delete(id) }
+        }
+        if stagedID.map({ store.card($0) == nil }) ?? true { moveOnIfEmpty() }
+    }
+
+    /// Leaves a copy of the card on the stage, on its way out.
+    private func shrinkAway(_ card: Card, _ deck: Deck, travel: CGSize? = nil) {
+        thrown = Toss(
+            card: card,
+            deck: deck,
+            isFlipped: session.isFlipped,
+            exit: .binned(travel: travel),
+            offset: drag,
+            size: cardSize
+        )
+        // Before the next card comes up, or it would slide in from where this one was dropped.
+        drag = .zero
+        isOverTrash = false
+        withAnimation(Motion.dissolve) { paintingDrag = .zero }
+    }
+
+    private func moveOnIfEmpty() {
         guard session.activeID == nil else { return }
         // With no card to come up, the last one reviewed stays behind the message.
         stagedID = session.reviewed.last
@@ -816,6 +842,33 @@ struct StudyView: View {
     private func logStudyTime() {
         store.addStudyTime(min(300, Date.now.timeIntervalSince(clock)))
         clock = .now
+    }
+}
+
+/// Keeps the session in step with what Claude does to the library. The learner's own changes are made to both at once,
+/// so there's nothing to do for them. Kept apart, so the rest isn't redrawn with every change.
+private struct LibraryWatcher: View {
+    let session: StudySession
+    let cardsGone: ([Card.ID]) -> Void
+    let cardsAdded: ([Card.ID]) -> Void
+    let deckGone: () -> Void
+
+    @Environment(LibraryStore.self) private var store
+
+    var body: some View {
+        let deck = session.deckID.flatMap { store.deck($0) }
+        let isDeckGone = session.deckID != nil && deck == nil
+        let known = Set(store.decks.flatMap(\.cards).map(\.id)), listed = Set(session.allCards)
+        Color.clear
+            .accessibilityHidden(true)
+            .onChange(of: isDeckGone) { if isDeckGone { deckGone() } }
+            .onChange(of: isDeckGone ? [] : session.allCards.filter { !known.contains($0) }) { _, gone in
+                if !gone.isEmpty { cardsGone(gone) }
+            }
+            // A review under way stays as it is.
+            .onChange(of: deck?.cards.map(\.id).filter { !listed.contains($0) } ?? []) { _, added in
+                if !added.isEmpty { cardsAdded(added) }
+            }
     }
 }
 

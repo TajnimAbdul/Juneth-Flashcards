@@ -11,6 +11,15 @@ nonisolated struct InlineStyles: OptionSet, Hashable, Sendable {
     fileprivate static let names: [(name: String, style: InlineStyles)] = [("bold", .bold), ("italic", .italic), ("code", .code)]
 }
 
+nonisolated extension InlineStyles {
+    var savedNames: [String] { Self.names.filter { contains($0.style) }.map(\.name) }
+
+    init?(savedName: String) {
+        guard let match = Self.names.first(where: { $0.name == savedName }) else { return nil }
+        self = match.style
+    }
+}
+
 /// Stored by name so the library file stays readable.
 nonisolated extension InlineStyles: Codable {
     init(from decoder: Decoder) throws {
@@ -20,7 +29,7 @@ nonisolated extension InlineStyles: Codable {
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
-        try container.encode(Self.names.filter { contains($0.style) }.map(\.name))
+        try container.encode(savedNames)
     }
 }
 
