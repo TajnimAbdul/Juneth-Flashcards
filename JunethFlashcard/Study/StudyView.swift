@@ -91,7 +91,8 @@ struct StudyView: View {
     }
 
     private static let panelWidth: CGFloat = 288
-    private static let cardWidth: CGFloat = 576
+    /// The most width a card takes up. In a small window, it's narrower.
+    static let cardWidth: CGFloat = 670
     /// The gap between the edges of the stage and what floats in its top corners: the buttons and the inspector.
     private static let stageInset: CGFloat = 12
     /// The gap between the tops of the stage's buttons and the inspector below them.

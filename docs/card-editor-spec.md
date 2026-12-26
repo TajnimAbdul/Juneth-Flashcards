@@ -34,7 +34,7 @@ Every line or chunk is one block. "Space" is the empty gap between a block and i
 - Body is the smallest text you write in, apart from code.
 - The first block on a side has no space above it.
 - Where a heading meets another block, the heading's own space is used.
-- The text column on a card is 504 wide. Craft's was about 760, which is why the larger gaps shrink.
+- The text column on a card is 598 wide. Craft's was about 760, which is why the larger gaps shrink.
 
 **Bullets:** a 6-point dot, with the text 27 in from the edge. Tab adds a level, up to three. The second level has a hollow dot.
 

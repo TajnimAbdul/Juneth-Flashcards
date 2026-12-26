@@ -86,7 +86,7 @@ final class PictureStore {
     }
 
     /// The text column of a card, at two pixels a point.
-    private static let cardWidth = 1008
+    private static let cardWidth = Int(2 * (StudyView.cardWidth - 2 * Spacing.card))
 
     @concurrent private nonisolated static func decode(_ data: Data?, _ file: URL?, width: Int?) async -> CGImage? {
         guard let data = data ?? file.flatMap({ try? Data(contentsOf: $0) }) else { return nil }
