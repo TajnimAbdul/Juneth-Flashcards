@@ -17,6 +17,20 @@ struct HomeMenuTests {
     private final class Panel: NSPanel {
         var pointer: CGPoint?
         override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
+        private var realMouse: Any?
+
+        /// Or the real pointer could end a hover as it moves.
+        func ignoreRealMouse() {
+            realMouse = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] in
+                $0.window === self ? nil : $0
+            }
+        }
+
+        override func close() {
+            realMouse.map(NSEvent.removeMonitor)
+            realMouse = nil
+            super.close()
+        }
     }
 
     /// What was opened to study.
@@ -34,6 +48,9 @@ struct HomeMenuTests {
         window.titleVisibility = .hidden
         let opened = opened
         let home = HomeView(studyToday: { _ in }, study: { (opened.deck, opened.card) = ($0.id, $1) })
+        // As the view is put in, it notes whether the pointer is inside, and it ignores every move until it is.
+        window.pointer = CGPoint(x: 1, y: 1)
+        window.ignoreRealMouse()
         window.contentView = NSHostingView(rootView: home.standardTitleBar().environment(store))
         window.orderBack(nil)
         try await settle()
