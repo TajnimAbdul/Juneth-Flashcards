@@ -38,8 +38,12 @@ struct JunethFlashcardApp: App {
 enum AppInfo {
     /// Read from the bundle, so the product name in Xcode is the only place to change it.
     static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Juneth Flashcard"
-    /// Shown in each screen's top bar.
+    /// Shown in each screen's top bar. A debug build has a library of its own, so it says which one it is.
+    #if DEBUG
+    static let shortName = "Juneth Dev"
+    #else
     static let shortName = "Juneth"
+    #endif
     /// The tests run inside the app, which mustn't open the learner's own library then.
     static let isRunningTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 }

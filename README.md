@@ -62,7 +62,7 @@ xcodebuild -project JunethFlashcard.xcodeproj -scheme JunethFlashcard -derivedDa
 open "build/Build/Products/Debug/Juneth Flashcard.app"
 ```
 
-`scripts/make-dmg.sh` builds the DMG.
+This is a debug build, called "Juneth Dev", with a library of its own, so it can't touch the cards in the app you downloaded. `scripts/make-dmg.sh` builds the DMG of the real one.
 
 ## Licence
 
