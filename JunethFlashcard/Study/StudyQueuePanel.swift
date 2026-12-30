@@ -15,6 +15,7 @@ struct StudyQueuePanel: View {
     @Binding var trashFrame: CGRect
     let undoRating: (Card.ID) -> Void
     let delete: (Card.ID) -> Void
+    let showProperties: (Card.ID) -> Void
 
     @Environment(LibraryStore.self) private var store
     @Environment(\.hasTrafficLights) private var hasTrafficLights
@@ -345,6 +346,7 @@ struct StudyQueuePanel: View {
                     ) {
                         withAnimation(Motion.flip(reduced: false)) { session.select(id) }
                     }
+                    .contextMenu { Button("Properties", systemImage: "info.circle") { showProperties(id) } }
                     .opacity(id == risingID || id == drag?.card.id ? 0 : 1)
                     .highPriorityGesture(move(id), isEnabled: canDrag(id))
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rows.frames[id] = $0 }

@@ -1,0 +1,168 @@
+import Foundation
+import MCP
+
+/// How the tutor reads and writes what the learner knows. The app works out how likely that is: the tutor only says how
+/// a question was answered.
+struct MemoryTools {
+    let store: LibraryStore
+
+    static let all: [Value] = [
+        tool("read_prerequisites", "Reads what the learner should know before a card makes sense, and whether they do.", ["card_id": id("card")], ["card_id"]),
+        tool(
+            "set_prerequisites", """
+            Says what the learner should know before a card makes sense, in place of what was there. Include notation, and give everything needed, not only \
+            what's new. Each is a card that teaches it, or else a topic. A topic is atomic, so small that it has no topics inside it: "what n means in a graph", not "graph theory". \
+            Look for one with search_topics first. The reply says which of them the learner knows.
+            """,
+            ["card_id": id("card"), "prerequisites": [
+                "type": "array", "maxItems": 20,
+                "items": ["type": "object", "properties": [
+                    "card_id": id("card that teaches it"), "topic_id": id("topic, if there's one already"), "topic": ["type": "string", "description": "The name of a new topic, in a few words."]
+                ]]
+            ]], ["card_id", "prerequisites"]
+        ),
+        tool("search_topics", "Finds topics in the memory bank with a name like this, and whether the learner knows them.", ["text": ["type": "string"]], ["text"]),
+        tool(
+            "record_topic_result", """
+            Records how the learner answered a question about a topic. Call it for every topic that an answer says something about, right or wrong, also when it's asked \
+            again after an explanation. The reply says how that compares with what was expected.
+            """,
+            ["topic_id": id("topic"), "result": ["type": "string", "enum": .array(Topic.Grade.allCases.map { .string($0.rawValue) })]], ["topic_id", "result"]
+        ),
+        tool("set_topic_known", "Records that the learner says they know a topic, or that they don't. It isn't for your own judgement.", ["topic_id": id("topic"), "known": ["type": "boolean"]], ["topic_id", "known"]),
+        tool("link_topic_to_card", "Call it after making a card that teaches a topic. From then on, how well the card is known counts for the topic.", ["topic_id": id("topic"), "card_id": id("card")], ["topic_id", "card_id"])
+    ]
+
+    static func has(_ tool: String) -> Bool { all.contains { $0.objectValue?["name"]?.stringValue == tool } }
+
+    private static func id(_ what: String) -> Value { ["type": "string", "description": .string("The ID of the \(what).")] }
+
+    private static func tool(_ name: String, _ description: String, _ properties: [String: Value], _ required: [String]) -> Value {
+        ["type": "function", "name": .string(name), "description": .string(description), "parameters": [
+            "type": "object", "properties": .object(properties), "required": .array(required.map { .string($0) })
+        ]]
+    }
+
+    // MARK: Running
+
+    func run(_ call: ToolCall) -> TutorTools.Result {
+        do {
+            let value = try result(of: call)
+            return .init(text: Self.json(value))
+        } catch {
+            return .init(text: error.localizedDescription, isError: true)
+        }
+    }
+
+    static func json(_ value: Value) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+
+    private func result(of call: ToolCall) throws -> Value {
+        switch call.tool {
+        case "read_prerequisites":
+            let card = try card(call)
+            return Self.prerequisites(of: card, in: store) ?? ["note": "They haven't been worked out yet. Use set_prerequisites."]
+        case "set_prerequisites":
+            let card = try card(call)
+            guard let list = call.arguments["prerequisites"]?.arrayValue else { throw ToolError("prerequisites must be a list.") }
+            // All of them are looked at before any is saved.
+            let known = try list.map { try prerequisite($0.objectValue ?? [:]) }
+            store.setPrerequisites(known.map { $0() }, of: card.id)
+            return store.card(card.id).flatMap { Self.prerequisites(of: $0, in: store) } ?? []
+        case "search_topics":
+            let found = store.topics(like: call.arguments["text"]?.stringValue ?? ""), bank = store.memoryBank
+            return ["topics": .array(found.prefix(30).map { Self.value($0, bank.standing(of: $0)) }), "total": .int(found.count)]
+        case "record_topic_result":
+            let topic = try topic(call)
+            guard let grade = call.arguments["result"]?.stringValue.flatMap(Topic.Grade.init) else { throw ToolError("result must be right, partly or wrong.") }
+            guard let new = store.record(grade, for: topic.id), let result = new.results.last, let memory = new.memory else { throw missing("topic") }
+            var fields: [String: Value] = [
+                "topic": .string(new.name), "ask_again_in_days": .int(Int(FSRS.interval(for: memory, target: Standing.enough).rounded())),
+                "went": .string(result.isAsGood ? "as well as expected or better, so leave it for now" : "worse than hoped, so explain it and ask about it again near the end of the chat")
+            ]
+            if let expected = result.expected { fields["was_expected_percent"] = .int(Int((expected * 100).rounded())) }
+            return .object(fields)
+        case "set_topic_known":
+            let topic = try topic(call)
+            guard let isKnown = call.arguments["known"]?.boolValue else { throw ToolError("known must be true or false.") }
+            store.setKnown(isKnown, topic: topic.id)
+            return ["topic": .string(topic.name), "known": .bool(isKnown)]
+        case "link_topic_to_card":
+            let topic = try topic(call), card = try card(call)
+            store.give(topic.id, card: card.id)
+            return ["topic": .string(topic.name), "card": .string(card.title)]
+        default:
+            throw ToolError("There's no tool called \(call.tool).")
+        }
+    }
+
+    /// Returns what makes it, as a new topic should only be made once the whole list has been understood.
+    private func prerequisite(_ fields: [String: Value]) throws -> () -> Prerequisite {
+        func id(_ name: String) throws -> UUID? {
+            guard let text = fields[name]?.stringValue, !text.isEmpty else { return nil }
+            guard let id = UUID(uuidString: text) else { throw ToolError("\(name) isn't an ID. For a new topic, give its name as topic.") }
+            return id
+        }
+        if let card = try id("card_id") {
+            guard store.card(card) != nil else { throw missing("card") }
+            return { .card(card) }
+        }
+        if let topic = try id("topic_id") {
+            guard store.topic(topic) != nil else { throw missing("topic") }
+            return { .topic(topic) }
+        }
+        let name = fields["topic"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !name.isEmpty, name.count <= 120 else { throw ToolError("Each prerequisite needs a card_id, a topic_id, or a topic with a short name.") }
+        return { .topic(store.topic(named: name).id) }
+    }
+
+    private func card(_ call: ToolCall) throws -> Card {
+        guard let card = call.arguments["card_id"]?.stringValue.flatMap(UUID.init).flatMap({ store.card($0) }) else { throw missing("card") }
+        return card
+    }
+
+    private func topic(_ call: ToolCall) throws -> Topic {
+        guard let topic = call.arguments["topic_id"]?.stringValue.flatMap(UUID.init).flatMap({ store.topic($0) }) else { throw missing("topic") }
+        return topic
+    }
+
+    private func missing(_ what: String) -> ToolError {
+        ToolError("There's no \(what) with this ID. " + (what == "topic" ? "Use search_topics or read_prerequisites to find it." : "Use search_cards to find it."))
+    }
+
+    // MARK: Telling the tutor
+
+    /// `nil` if they haven't been worked out.
+    static func prerequisites(of card: Card, in store: LibraryStore) -> Value? {
+        guard let prerequisites = card.prerequisites else { return nil }
+        let bank = store.memoryBank
+        return ["prerequisites": .array(prerequisites.compactMap { prerequisite in
+            guard let standing = bank.standing(of: prerequisite) else { return nil }
+            switch prerequisite.kind {
+            case .topic: return store.topic(prerequisite.id).map { value($0, standing) }
+            case .card: return store.card(prerequisite.id).map { status(["card_id": .string($0.id.uuidString), "card": .string($0.title)], standing) }
+            }
+        })]
+    }
+
+    private static func value(_ topic: Topic, _ standing: Standing) -> Value {
+        var fields: [String: Value] = ["topic_id": .string(topic.id.uuidString), "topic": .string(topic.name)]
+        if !topic.results.isEmpty {
+            fields["results"] = .array(topic.results.suffix(5).map { [
+                "on": .string($0.date.formatted(.iso8601.year().month().day())), "result": .string($0.grade.rawValue)
+            ] })
+        }
+        return status(fields, standing)
+    }
+
+    private static func status(_ fields: [String: Value], _ standing: Standing) -> Value {
+        var fields = fields
+        fields["status"] = standing.isKnown ? "known" : "test first"
+        fields["why"] = .string(standing.text)
+        if let chance = standing.chance { fields["chance_percent"] = .int(Int((chance * 100).rounded())) }
+        return .object(fields)
+    }
+}

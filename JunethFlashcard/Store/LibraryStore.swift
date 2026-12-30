@@ -448,6 +448,66 @@ final class LibraryStore {
         }
     }
 
+    // MARK: The tutor's memory bank
+
+    var memoryBank: MemoryBank { MemoryBank(topics: library.topics, cards: decks.flatMap(\.cards), now: now()) }
+
+    func topic(_ id: Topic.ID) -> Topic? { library.topics.first { $0.id == id } }
+
+    /// The most alike first. Every one for no text.
+    func topics(like text: String) -> [Topic] {
+        guard !Topic.words(in: text).isEmpty else { return library.topics }
+        return library.topics.map { ($0, $0.likeness(to: text)) }.filter { $0.1 >= 0.5 }.sorted { $0.1 > $1.1 }.map(\.0)
+    }
+
+    /// The topic with this name. One is made if there's none, but never a second one for the same thing.
+    func topic(named name: String) -> Topic {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let known = library.topics.first(where: { $0.isSame(as: name) }) { return known }
+        let topic = Topic(name: name)
+        library.topics.append(topic)
+        return topic
+    }
+
+    func setPrerequisites(_ prerequisites: [Prerequisite], of id: Card.ID) {
+        var seen: Set<Prerequisite> = []
+        updateCards { card in
+            // A card can't need itself.
+            if card.id == id { card.prerequisites = prerequisites.filter { $0 != .card(id) && seen.insert($0).inserted } }
+        }
+        tidyTopics()
+        save()
+    }
+
+    /// Records an answer about a topic, and returns it with what was expected.
+    @discardableResult
+    func record(_ grade: Topic.Grade, for id: Topic.ID) -> Topic? {
+        guard let index = library.topics.firstIndex(where: { $0.id == id }) else { return nil }
+        library.topics[index].record(grade, on: now())
+        save()
+        return library.topics[index]
+    }
+
+    /// What the learner says goes, until they're next tested on it.
+    func setKnown(_ isKnown: Bool, topic id: Topic.ID) {
+        guard let index = library.topics.firstIndex(where: { $0.id == id }) else { return }
+        library.topics[index].statement = .init(isKnown: isKnown, date: now())
+        save()
+    }
+
+    /// From now on, how well the card is known is how well the topic is.
+    func give(_ topic: Topic.ID, card: Card.ID) {
+        guard let index = library.topics.firstIndex(where: { $0.id == topic }), self.card(card) != nil else { return }
+        library.topics[index].cardID = card
+        save()
+    }
+
+    /// Lets go of topics that nothing needs and nothing is known about.
+    private func tidyTopics() {
+        let needed = Set((decks.flatMap(\.cards) + library.bin.flatMap(\.cards)).flatMap { $0.prerequisites ?? [] })
+        library.topics.removeAll { $0.results.isEmpty && $0.statement == nil && $0.cardID == nil && !needed.contains(.topic($0.id)) }
+    }
+
     // MARK: Recently deleted
 
     /// Newest first.

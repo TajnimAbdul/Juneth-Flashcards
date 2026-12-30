@@ -35,6 +35,8 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     var startedOn: Date?
     /// Goes up each time something else is written on it.
     var revision = 0
+    /// What to know before it makes sense. `nil` until the tutor or the learner has worked that out.
+    var prerequisites: [Prerequisite]?
 
     var title: String {
         if let name { return name }
@@ -148,6 +150,7 @@ nonisolated extension Card {
             createdOn = try container.decodeIfPresent(Date.self, forKey: .createdOn)
             startedOn = try container.decodeIfPresent(Date.self, forKey: .startedOn)
             revision = try container.decodeIfPresent(Int.self, forKey: .revision) ?? 0
+            prerequisites = try container.decodeIfPresent([Prerequisite].self, forKey: .prerequisites)
         } else {
             let old = try decoder.container(keyedBy: OldKeys.self)
             self.init(
@@ -252,6 +255,8 @@ nonisolated struct Library: Codable, Hashable, Sendable {
     /// What was deleted lately, newest first.
     var bin: [BinnedItem] = []
     var newCardLimit = NewCardLimit.standard
+    /// What the tutor has found out about things that have no card.
+    var topics: [Topic] = []
 
     /// Leaves out anything that's gone, and puts what's missing at the end.
     mutating func tidyOrder() {
@@ -272,6 +277,7 @@ nonisolated extension Library {
         // Deleting used to be for good.
         bin = try container.decodeIfPresent([BinnedItem].self, forKey: .bin) ?? []
         newCardLimit = try container.decodeIfPresent(NewCardLimit.self, forKey: .newCardLimit) ?? .standard
+        topics = try container.decodeIfPresent([Topic].self, forKey: .topics) ?? []
     }
 }
 

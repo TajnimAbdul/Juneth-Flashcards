@@ -1,7 +1,8 @@
 import Foundation
 import MCP
 
-/// What the tutor can do in the app: everything Claude can through the connector, with the same tools.
+/// What the tutor can do in the app: everything Claude can through the connector, with the same tools, and use the memory
+/// bank.
 struct TutorTools {
     let store: LibraryStore
 
@@ -10,7 +11,7 @@ struct TutorTools {
     /// How they're described to Gemini. Always in the same order, as they come first in what it reads again.
     static let all: [Value] = LibraryTools.all.map { tool in
         ["type": "function", "name": .string(tool.name), "description": .string(tool.description ?? ""), "parameters": tool.inputSchema]
-    }
+    } + MemoryTools.all
 
     struct Result {
         var text: String
@@ -20,6 +21,7 @@ struct TutorTools {
     }
 
     func run(_ call: ToolCall) -> Result {
+        if MemoryTools.has(call.tool) { return MemoryTools(store: store).run(call) }
         // Found first, as something that's been deleted has no name.
         let name = target(of: call)
         let reply = library.run(call)
@@ -64,6 +66,7 @@ struct TutorTools {
         case "edit_card": "Editing"
         case "study_progress": "Looking at your progress"
         case "create_deck", "create_folder": "Tidying up"
+        case let tool where MemoryTools.has(tool): "Checking what you know"
         default: "Looking through your cards"
         }
     }

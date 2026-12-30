@@ -135,7 +135,7 @@ final class Conversation: Identifiable {
         let card = chat.cardID.flatMap(tutor.store.card)
         var content: [Value] = []
         if chat.steps.isEmpty {
-            content.append(Gemini.text(TutorRules.opening(card, chat.cardID.flatMap(tutor.store.deck(containing:)), hasSeenAnswer: hasSeenAnswer, on: tutor.now())))
+            content.append(Gemini.text(TutorRules.opening(card, chat.cardID.flatMap(tutor.store.deck(containing:)), prerequisites: card.flatMap { MemoryTools.prerequisites(of: $0, in: tutor.store) }, hasSeenAnswer: hasSeenAnswer, on: tutor.now())))
             content += (card.map { $0.front + $0.back } ?? []).compactMap(\.picture).map(Self.image)
         } else if let news = TutorRules.news(card, since: chat.told, hasSeenAnswer: hasSeenAnswer) {
             content.append(Gemini.text(news))

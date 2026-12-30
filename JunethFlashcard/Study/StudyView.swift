@@ -34,6 +34,11 @@ struct StudyView: View {
     @State private var previewCard = CGRect.zero
     @State private var previewDock = CGRect.zero
     @State private var isChoosingPainting = false
+    /// The card whose properties are up.
+    @State private var properties: Shown?
+
+    private struct Shown: Identifiable { let id: Card.ID }
+
     /// Holds what's being written on the side of the card that's showing. `nil` when not editing.
     @State private var editor: PageEditor?
     /// The last card added from the queue, which is still being written.
@@ -250,6 +255,7 @@ struct StudyView: View {
         .sheet(isPresented: $isChoosingPainting) {
             PaintingPicker(palette: palette) { store.setPainting($0, forDeck: deck.id) }
         }
+        .sheet(item: $properties) { CardProperties(id: $0.id) }
     }
 
     private func stageFrame(in window: CGSize) -> CGRect {
@@ -283,6 +289,10 @@ struct StudyView: View {
                     showQuestion: { setFlipped(false) }
                 )
                 .environment(\.enlarger, Enlarger(current: enlarged?.block, open: enlarge))
+                .contextMenu {
+                    // While it's being written on, the text has a menu of its own.
+                    if editor == nil, preview == nil { Button("Properties", systemImage: "info.circle") { properties = Shown(id: card.id) } }
+                }
                 .background {
                     if let editor {
                         let kept = [editor.menuFrame, editor.equationFrame, editor.barFrame] + (isFocused ? [] : [editButton])
@@ -435,7 +445,8 @@ struct StudyView: View {
                     trash: trash,
                     trashFrame: $trashFrame,
                     undoRating: { undoRating(of: $0) },
-                    delete: { delete($0) }
+                    delete: { delete($0) },
+                    showProperties: { properties = Shown(id: $0) }
                 )
                     .frame(width: Self.panelWidth)
                     // A card dragged out of the queue passes over the rest.

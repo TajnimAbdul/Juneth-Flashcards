@@ -80,6 +80,49 @@ extension StudyScreenTests {
             #expect(try #require(screen.find("How long does BFS take?")).frame.maxX < chat.minX)
         }
 
+        /// What a right-click at a point offers.
+        private func menu(at point: CGPoint, on screen: StudyScreen) throws -> NSMenu? {
+            let frame = try #require(screen.window.contentView?.superview), place = CGPoint(x: point.x, y: frame.bounds.height - point.y)
+            let event = try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: screen.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            var view = frame.hitTest(place)
+            while let here = view {
+                if let menu = here.menu(for: event) {
+                    menu.delegate?.menuNeedsUpdate?(menu)
+                    return menu
+                }
+                view = here.superview
+            }
+            return nil
+        }
+
+        @Test func aRightClickOnACardShowsItsProperties() async throws {
+            let (store, deck) = library(), screen = try await StudyScreen(store: store, deck: deck)
+            defer { screen.window.close() }
+            // The card on the stage, then the second one in the queue.
+            for (point, title) in [(CGPoint(x: 700, y: 450), "How long does BFS take?"), (CGPoint(x: 100, y: 200), "What is a tree?")] {
+                let menu = try #require(try menu(at: point, on: screen))
+                #expect(menu.items.map(\.title) == ["Properties"])
+                menu.performActionForItem(at: 0)
+                #expect(await screen.becomes { screen.window.attachedSheet?.control("Prerequisites") != nil })
+                let sheet = try #require(screen.window.attachedSheet)
+                #expect(sheet.control(title) != nil && sheet.control("The tutor works these out") != nil)
+                let escape = try #require(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
+                    context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+                ))
+                if !sheet.performKeyEquivalent(with: escape) { sheet.sendEvent(escape) }
+                #expect(await screen.becomes { screen.window.attachedSheet == nil })
+                try await screen.settle(300)
+            }
+            // On the stage it's gone while the card is written on, where the text has a menu of its own.
+            try await screen.press("e", code: 14, .command)
+            try await screen.settle(300)
+            #expect(try menu(at: CGPoint(x: 700, y: 450), on: screen)?.items.contains { $0.title == "Properties" } != true)
+        }
+
         @Test func withoutATutorThereIsNoButton() async throws {
             let screen = try await StudyScreen()
             defer { screen.window.close() }

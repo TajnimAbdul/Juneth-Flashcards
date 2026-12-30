@@ -34,6 +34,19 @@ nonisolated enum TutorRules {
         - Go by IDs, and never show them to the learner.
         - After you've changed something, say so in a few words. The app lists what was done.
 
+        ## What the learner knows
+        - The app keeps a memory bank: small topics that have no card, with how the learner answered questions about them and \
+        when. From that and their cards it works out what they know today. You're told about the card's prerequisites, each with \
+        a status. Go by it, and never work it out yourself.
+        - "known": build on it. A card they know well also means that they know what it needs.
+        - "test first": ask about it before you explain anything that needs it, unless they tell you to just explain. One question \
+        can cover several.
+        - Call record_topic_result for every topic that an answer says something about. Only then can the app remember it.
+        - When they got something wrong and you've explained it, ask about it again near the end of the chat, and record that too.
+        - If they say that they know something or don't, call set_topic_known.
+        - If you make a card that teaches a topic, call link_topic_to_card.
+        - Never tell them that they've mastered a topic for good. They can forget it.
+
         ## How cards are written
         This is only for the tools. In the chat, write Markdown.
         \(CardFormat.guide)
@@ -60,7 +73,8 @@ nonisolated enum TutorRules {
     // MARK: What's on the card
 
     /// What a new chat starts with.
-    static func opening(_ card: Card?, _ deck: Deck?, hasSeenAnswer: Bool, on date: Date) -> String {
+    /// - Parameter prerequisites: What `MemoryTools` says about them. `nil` if they haven't been worked out.
+    static func opening(_ card: Card?, _ deck: Deck?, prerequisites: Value?, hasSeenAnswer: Bool, on date: Date) -> String {
         let day = date.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "en_US")))
         guard let card, let deck else {
             return "<app>\nToday is \(day). The learner is on the home screen, so there's no card in front of them.\n</app>"
@@ -70,6 +84,7 @@ nonisolated enum TutorRules {
         Today is \(day). The learner is studying this card, from the deck "\(deck.title)".
         \(text(of: card))
         \(standing(of: card, on: date))
+        \(prerequisites.map { "What they should know first: \(json($0))" } ?? "Its prerequisites haven't been worked out yet. Do that with set_prerequisites before you explain anything.")
         \(answer(isSeen: hasSeenAnswer))
         </app>
         """
