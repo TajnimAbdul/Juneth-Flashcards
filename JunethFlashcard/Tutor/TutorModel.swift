@@ -69,6 +69,18 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// About how many tokens it thinks and writes in this time, going by a few answers in December 2026. For one that was stopped, which
+    /// never says.
+    func written(in time: TimeInterval) -> Int {
+        let pace: Double = switch self {
+        case .helium, .hydrogen: 230
+        case .neon: 90
+        case .carbon: 150
+        case .sonnet, .opus: 0
+        }
+        return Int(max(0, time) * pace)
+    }
+
     /// From this day, what Gemini keeps to read again costs a quarter more the first time.
     private static let dearerSince = Date(timeIntervalSince1970: 1_799_712_000)
     /// It keeps nothing shorter than this.

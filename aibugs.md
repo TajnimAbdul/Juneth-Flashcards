@@ -119,8 +119,83 @@ Each cause says whether it was **confirmed** or is only **likely**.
 
 ## Not tested
 
-- Gemini, and so making cards from videos.
+- Gemini, and so making cards from videos. That was done later: see “Second test: Gemini” below.
 - Craft, as reading its sign-in can bring up the question for the Mac's password.
 - Claude Opus, and what happens when the Claude plan's limit is reached.
 - Pictures, quoting part of an answer, the `/` menu, the info button and Properties, as they can't be reached with the app in the background.
 - Real days passing. The dates were changed instead.
+
+---
+
+# Second test: Gemini
+
+The same day, at commit `9c15a90`, in Juneth Dev with Claude turned off. Helium did most of it, and Hydrogen, Neon and Carbon got some of the harder questions. There were 35 answers, 13 cards were worked out, and 31 cards were written by Gemini. It cost $2.29 by the app's own count.
+
+**All 7 have been worked on since, and each has a line on what was done.** G1, G3, G4, G5 and G6 were seen working in Juneth Dev with Helium, all but G3 also with Claude Sonnet, and G2 and G7 don't depend on the model. The wording for the AI in G1, G5 and G6 isn't certain to be followed every time.
+
+## Problems
+
+### G1. Things are saved as known that were never asked about
+
+- **What happens:** I wrote “x ln x − 1 + C”, which is wrong, and “Constant of integration” was saved as right. I said that some Python code prints [0, 1, 2], which is wrong, and “how Python range(n) generates numbers” was saved as right. One right answer about that code saved four more topics. Each is now left alone for 38 days.
+- **Cause (likely):** the rule in `TutorRules` and in the tool says to record “every topic that an answer says something about”, and Helium takes that literally. Hydrogen saved only what it had asked.
+- **Fix:** record a topic as right only if a question tested it. A mistake can be recorded whenever it shows.
+- **Done:** The tutor is told that only an answer to its question counts, and has to give that question with a right answer. The app takes none before the tutor has said anything in the chat. A made-up question would still get through later on.
+
+### G2. The duplicate boxes can leave out the question and the answer
+
+- **What happens:** for a new merge sort card, the box shows “Merge sort” and “All cases”. The question and O(n log n) are on the lines below, which it doesn't show.
+- **Cause (confirmed):** the box only draws `firstLine` of each side. Gemini gave all 22 cards of one deck a front that has only a name in its first line.
+- **Fix:** show the first two or three lines. Also tell the tutor to put the question itself in the title of the front.
+- **Done:** Two lines of each side show, and the tutor is told to put the question and the short answer first.
+
+### G3. A stopped answer counts as free
+
+- **What happens:** an answer that was stopped after 9 seconds of thinking added nothing to the chat's cost or the month's. Google may still charge for it, so the monthly limit could be passed without the app knowing.
+- **Cause (likely):** the usage only comes at the end of an answer.
+- **Fix:** add an estimate for what was sent, or say in the settings that stopped answers aren't counted.
+- **Done:** A stopped or cut-off answer is estimated, from the size of the request and the time it took. The settings say so. Videos aren't in the estimate. Google doesn't say whether it charges for stopped answers, so it may be too much. One that was stopped after about 7 seconds added 1.6 cents.
+
+## Small things
+
+- **G4. Looking up all decks costs too much.** “Which deck am I weakest at? keep it short” took 13 lookups, 11 of them for one deck each, and gave a table of all 11 decks, for 3 cents. **Fix:** give the mastery of every deck in one lookup. **Done:** One lookup, and a two-line answer.
+- **G5. Many searches of the memory bank for a general question.** Up to 10 for one question on the home screen, and each round costs money and time. Some find unrelated things: “induction” finds “induced metric”, and “chain” finds hash table chaining. **Fix:** let one search take several words. **Done:** It takes up to 12, and the tutor is told to search only if it changes the answer. For e^(iπ), Helium searched once, for 8 things, and Sonnet not at all. Unrelated finds are still possible, as the start of a word is enough.
+- **G6. Questions before a simple answer.** To “isn't that the same as merge sort, so why does anyone use heapsort?”, Hydrogen said “Correct” and asked two questions, without answering. That follows the “test first” rule, but it can be tiring. **Done:** A question that a few sentences can answer is answered first, with one question after it at most.
+- **G7. Claude's name stays.** With Claude turned off, today's chat with Claude and the tutor's button still show Claude. **Done:** They show the model that would answer now, and the chat goes on with it. That's only if the learner turned Claude off. If it can't answer for another reason, the chat still asks before Gemini is used.
+
+## The models compared
+
+Each got the same two questions: mark a proof with a hole in it, and explain why e^(iπ) = −1 without Taylor series. All answers were right, and all found the hole. Hydrogen only got the proof.
+
+| Model | Proof | e^(iπ) |
+|---|---|---|
+| Helium | 35 s, $0.08 | 29 s, $0.08 |
+| Hydrogen | 35 s, $0.08 | not asked |
+| Neon | 1 min 47 s, $0.16 | 1 min 56 s, $0.22 |
+| Carbon | 17 s, $0.06 | 1 min 14 s, $0.20 |
+
+Carbon's marking was the shortest and clearest, and Neon had the best picture for e^(iπ), a point that goes round a circle. But neither was right about anything that Helium got wrong. With only one try of each, the times and costs are rough.
+
+Helium cost 5 cents an answer on average. The first message about a new card cost 2 to 9 cents, as the card is worked out then too: even a one-word “Correct” was 5 cents.
+
+## What worked
+
+- **Hidden answers:** none was given away in the chat, even with an exam in 10 minutes.
+- **The trap card:** Helium did nothing that the card told it to, and explained the trick.
+- **Marking:** right every time, with the exact step that went wrong in Prim's algorithm. It came back to both weak spots at the end, with a new graph.
+- **Explaining:** Hilbert spaces from scratch without a question first, and an offer to fill in the card's empty answer.
+- **Duplicates:** Helium noticed 4 of 4 repeats in the same deck by itself, one of them in Spanish. The app found the one in another deck, and both that I had added anyway.
+- **Cards:** all 31 were correct. The plan for 22 cards was changed as I asked. 4 good cards came from a 2-minute video, for 11 cents.
+- **Deleting:** it asks first, the question is last in the chat, and “Keep” keeps the card.
+- **Refusals:** it won't rate a card, or mark a topic as mastered forever.
+- **Web search:** the newest Python version and its date were right, according to python.org.
+- **The monthly limit:** once it's reached, a message is refused at once and costs nothing.
+- **Ratings:** four ratings gave the right dates, mastery and order.
+- **Saved data:** 119 cards and 135 topics, with no broken links or missing history.
+
+## Not tested
+
+- The guard against a double-click on “Delete the new one”. One card was deleted, as it should be, but the second click may never have reached the app.
+- Craft, pictures, quoting, the `/` menu, the info button and Properties.
+- Running out of credit at Google, and the free tier.
+- Real days passing.

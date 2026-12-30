@@ -123,6 +123,14 @@ struct ConnectorTests {
         #expect(all["due_today"] == .int(store.dueCards.count) && all["new_cards_held_back"] == .int(store.heldBackCount))
         #expect(store.heldBackCount > 0)
         #expect(all["streak_days"] == 1 && all["study_minutes_today"] == 10 && all["new_cards_a_day"] == "20")
+        // Every deck at once, as it would be for each of them.
+        let decks = try #require(all["decks"]?.arrayValue).compactMap(\.objectValue)
+        #expect(decks.map { $0["id"] } == store.decks.map { id($0.id) })
+        for (deck, shown) in zip(store.decks, decks) {
+            let alone = try call("study_progress", ["deck_id": id(deck.id)])
+            #expect(alone["decks"] == nil && shown["title"] == .string(deck.title))
+            for field in ["cards", "never_rated", "mastery_percent", "due_today"] { #expect(shown[field] == alone[field], "\(field)") }
+        }
         let forgotten = try #require(all["most_forgotten"]?.arrayValue).compactMap(\.objectValue)
         #expect(forgotten.map { $0["times_rated_again"] } == [2, 1])
         #expect(forgotten[0]["card_id"] == id(card.id))

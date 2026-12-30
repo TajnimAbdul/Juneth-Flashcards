@@ -48,7 +48,7 @@ struct UsagePanel: View {
             HStack(spacing: Spacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Monthly limit").textStyle(.labelLarge)
-                    Text("Goes by the paid tier's prices, without Google searches. The free tier is free.")
+                    Text("Goes by the paid tier's prices, without Google searches. Answers you stop are estimated. The free tier is free.")
                         .textStyle(.bodySmall)
                         .foregroundStyle(look.muted)
                         .fixedSize(horizontal: false, vertical: true)

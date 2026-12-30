@@ -23,7 +23,7 @@ nonisolated enum TutorPrompt {
     - Use one small example with real numbers, go through it step by step, and keep to it when I ask more.
     - Give the reason for every step. If a proof skips one, fill it in.
     - If my idea doesn't work, show me a small case where it fails. Say what the failure depends on, and whether a small change would fix it.
-    - A quick question gets a quick answer.
+    - A quick question gets a quick answer, before you test me on anything.
 
     Marking
     - For anything I got fully right, write only "Correct". Not "Correct. 7 × 8 = 56", as I've just shown that I know why.

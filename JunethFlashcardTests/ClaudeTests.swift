@@ -106,12 +106,15 @@ struct ClaudeTests {
         await kit.ask("Hint?")
         kit.tutor.isClaudeOn = false
         #expect(kit.tutor.canHaveClaude && kit.tutor.models == TutorModel.gemini && kit.tutor.currentModel == .helium)
-        // A chat that Claude has begun says so, and Gemini can go on with it.
+        // A chat that Claude has begun shows the model that would go on with it, also on the button.
+        #expect(kit.tutor.conversation.model == .helium && kit.tutor.model(for: card.id, or: .helium) == .helium)
+        // Until it does, the chat is still Claude's.
+        #expect(kit.tutor.conversation.chat.model == "claude-sonnet")
+        kit.tutor.isClaudeOn = true
+        #expect(kit.tutor.conversation.model == .sonnet && kit.tutor.model(for: card.id, or: .sonnet) == .sonnet)
+        kit.tutor.isClaudeOn = false
         await kit.ask("And now?")
-        #expect(problem(kit)?.contains("turn it on in the settings") == true && kit.tutor.conversation.offer == .gemini && claude.requests.count == 1)
-        kit.tutor.conversation.askGemini()
-        await kit.settle()
-        #expect(kit.answers == ["Hi.", "Hello."])
+        #expect(kit.answers == ["Hi.", "Hello."] && claude.requests.count == 1 && kit.tutor.conversation.chat.model == "gemini-helium")
         kit.tutor.follow(store.deck(deck.id)!.cards[1].id)
         #expect(kit.tutor.conversation.chat.model == "gemini-helium")
 
@@ -120,6 +123,17 @@ struct ClaudeTests {
         #expect(!kit.tutor.isClaudeOn)
         kit.tutor.isClaudeOn = true
         #expect(kit.tutor.currentModel == .sonnet)
+    }
+
+    /// Without a key, there's no other model to go on with.
+    @Test func withNothingElseItSaysThatItsOff() async throws {
+        let claude = FakeClaude([.says(["Hi."])]), kit = try kit(claude)
+        await kit.ask("Hint?")
+        try kit.key.remove()
+        kit.tutor.isClaudeOn = false
+        #expect(kit.tutor.conversation.model == .sonnet)
+        await kit.ask("And now?")
+        #expect(problem(kit)?.contains("turn it on in the settings") == true && claude.requests.count == 1 && kit.server.requests.isEmpty)
     }
 
     /// From the tutor, they open at its section, which is last.

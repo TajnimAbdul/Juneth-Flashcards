@@ -150,7 +150,7 @@ final class MemoryBankTests {
     /// No topic is left alone for longer than a card, as there are exams.
     @Test func aTopicIsAskedAboutAgainWithin60Days() throws {
         let topic = store.topic(named: "big O"), tools = MemoryTools(store: store)
-        func answer(_ result: Value) -> String { tools.run(ToolCall(tool: "record_topic_result", arguments: ["topic_id": .string(topic.id.uuidString), "result": result])).text }
+        func answer(_ result: Value) -> String { tools.run(ToolCall(tool: "record_topic_result", arguments: ["topic_id": .string(topic.id.uuidString), "result": result, "question": "What does it say?"])).text }
         #expect(answer("right").contains(#""ask_again_in_days":38"#))
         pass(days: 30)
         #expect(answer("right").contains(#""ask_again_in_days":60"#) && FSRS.interval(for: store.topic(topic.id)!.memory!, target: 0.8) > 60)
@@ -307,7 +307,7 @@ final class MemoryBankTests {
         // Also in the bin, and for a chat that knows the old one.
         store.restore(try #require(store.binnedItems.first).id)
         #expect(store.card(cards[1])?.prerequisites == [.topic(two.id)] && store.topic(one.id)?.id == two.id)
-        #expect(MemoryTools(store: store).run(ToolCall(tool: "record_topic_result", arguments: ["topic_id": .string(one.id.uuidString), "result": "right"])).isError == false)
+        #expect(MemoryTools(store: store).run(ToolCall(tool: "record_topic_result", arguments: ["topic_id": .string(one.id.uuidString), "result": "right", "question": "What is it?"])).isError == false)
         #expect(store.topic(two.id)?.results.count == 4)
         store.merge(one.id, two.id)
         #expect(store.library.topics.count == 1)
@@ -391,7 +391,7 @@ final class MemoryBankTests {
         await kit.ask("The exact time")
         #expect(store.topic(topic.id)?.results.map(\.grade) == [.wrong])
         #expect(server.requests[3].results.last?.text.contains("ask about it again near the end") == true)
-        server.add(.calls(("record_topic_result", json(["topic_id": .string(topic.id.uuidString), "result": "right"]))))
+        server.add(.calls(("record_topic_result", json(["topic_id": .string(topic.id.uuidString), "result": "right", "question": "What does O(n) mean?"]))))
         server.add(.says("Correct"))
         clock.now += 15 * 60
         await kit.ask("An upper bound on growth")
@@ -409,6 +409,50 @@ final class MemoryBankTests {
         // Only what this card needs is sent.
         _ = store.topic(named: "something else")
         #expect(!opening.contains("something else"))
+    }
+
+    /// "+ C" at the end of a wrong integral used to count as knowing about the constant.
+    @Test func onlyWhatWasAskedCountsAsKnown() async throws {
+        let topic = store.topic(named: "constant of integration"), tools = MemoryTools(store: store)
+        func call(_ result: Value, _ question: Value? = nil) -> ToolCall {
+            var arguments: [String: Value] = ["topic_id": .string(topic.id.uuidString), "result": result]
+            arguments["question"] = question
+            return ToolCall(tool: "record_topic_result", arguments: arguments)
+        }
+        for result in ["right", "partly"] as [Value] {
+            #expect(tools.run(call(result)).isError && tools.run(call(result, " ")).isError)
+        }
+        #expect(store.topic(topic.id)?.results.isEmpty == true)
+        // A mistake shows by itself.
+        #expect(!tools.run(call("wrong")).isError && !tools.run(call("right", "Why is there a C?")).isError)
+        #expect(store.topic(topic.id)?.results.map(\.grade) == [.wrong, .right])
+
+        // In the first answer of a chat, it can't have asked anything, whatever it says.
+        let other = store.topic(named: "range"), server = FakeGemini(), kit = try TutorKit(server, store: store)
+        func record(_ result: Value) -> FakeGemini.Reply {
+            .calls(("record_topic_result", json(["topic_id": .string(other.id.uuidString), "result": result, "question": "What does it print?"])))
+        }
+        for reply in [record("right"), .says("No. What does range(3) give?"), record("right"), .says("Correct")] { server.add(reply) }
+        kit.tutor.follow(nil)
+        await kit.ask("It prints [0, 1, 2], right?")
+        #expect(server.requests[1].results.last?.isError == true && store.topic(other.id)?.results.isEmpty == true)
+        await kit.ask("0, 1 and 2")
+        #expect(server.requests[3].results.last?.isError == false && store.topic(other.id)?.results.map(\.grade) == [.right])
+    }
+
+    @Test func oneSearchTakesSeveralWords() throws {
+        for name in ["chain rule", "product rule", "sine and cosine"] { _ = store.topic(named: name) }
+        for number in 1...20 { _ = store.topic(named: "graph number\(number)") }
+        func search(_ arguments: [String: Value]) throws -> [String: Value] {
+            try #require(try JSONDecoder().decode(Value.self, from: Data(MemoryTools(store: store).run(ToolCall(tool: "search_topics", arguments: arguments)).text.utf8)).objectValue)
+        }
+        func names(_ found: [String: Value]) -> [String] { (found["topics"]?.arrayValue ?? []).compactMap { $0.objectValue?["topic"]?.stringValue } }
+        let found = try search(["texts": ["graph", "chain rule", "product rule", "taylor"]])
+        // One with many doesn't push out the rest, and none is there twice.
+        #expect(names(found).count { $0.hasPrefix("graph") } == 8 && names(found).contains("chain rule") && names(found).count { $0 == "product rule" } == 1)
+        #expect(found["nothing_like"] == ["taylor"] && found["total"] == 22)
+        // As it was asked before.
+        #expect(try names(search(["text": "sine"])) == ["sine and cosine"])
     }
 
     @Test func theLearnersWordAndNewCardsAreRecorded() async throws {

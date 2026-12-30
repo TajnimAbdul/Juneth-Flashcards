@@ -243,6 +243,34 @@ struct TutorChatTests {
         #expect(kit.server.requests.last?.said.contains { $0.contains("stopped your answer here") && $0.contains("One two") } == true)
     }
 
+    /// Only a whole answer says what it cost, so one that's stopped is estimated. It used to count as free.
+    @Test func aStoppedAnswerCountsTowardsTheLimit() async throws {
+        let kit = try TutorKit(FakeGemini(.says("One ", "two ", "three ", "four", pause: .milliseconds(120)), .says("Fine.")))
+        kit.tutor.follow(nil)
+        kit.tutor.conversation.draft = "Count"
+        kit.tutor.conversation.send(hasSeenAnswer: false)
+        for _ in 0..<200 where !kit.tutor.conversation.reply.contains("One") { try await Task.sleep(for: .milliseconds(10)) }
+        kit.clock.now += 10
+        kit.tutor.conversation.stop()
+        let cost = kit.tutor.conversation.chat.cost
+        // 2,300 tokens in 10 seconds, and the instructions and tools it read.
+        #expect(cost > 2300 * 7.5 / 1_000_000 && cost < 0.05)
+        #expect(kit.tutor.spending.spent(in: kit.clock.now) == cost && kit.store.chats.all.first?.cost == cost)
+        // Once only, and a whole one is still counted as Gemini says.
+        kit.tutor.conversation.stop()
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(kit.tutor.conversation.chat.cost == cost)
+        await kit.ask("Go on")
+        #expect(abs(kit.tutor.conversation.chat.cost - cost - TutorModel.helium.cost(of: .init(input: 1000, output: 100, thought: 100), on: kit.clock.now)) < 1e-9)
+    }
+
+    /// A picture's data is long, but it's only read as a picture.
+    @Test func theSizeOfARequestIsEstimated() {
+        let picture: Value = ["type": "image", "data": .string(String(repeating: "A", count: 1_000_000))]
+        let request = Gemini.Request(model: "x", instructions: String(repeating: "a", count: 4000), steps: [Gemini.input([picture, Gemini.text(String(repeating: "b", count: 400))])])
+        #expect((2200...2300).contains(request.size))
+    }
+
     @Test func theKeyIsNeverSaved() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

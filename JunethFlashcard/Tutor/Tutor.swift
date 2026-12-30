@@ -70,8 +70,14 @@ final class Tutor {
     /// The one that a card's chat would answer with.
     /// - Parameter standard: What new chats have.
     func model(for card: Card.ID?, or standard: TutorModel) -> TutorModel {
-        if conversation.chat.cardID == card, conversation.isModelPicked, let model = TutorModel.named(conversation.chat.model) { return model }
-        return todaysChat(of: card).flatMap { TutorModel.named($0.model) } ?? standard
+        if conversation.chat.cardID == card, conversation.isModelPicked, let model = TutorModel.named(conversation.chat.model) { return usable(model, or: standard) }
+        return todaysChat(of: card).flatMap { TutorModel.named($0.model) }.map { usable($0, or: standard) } ?? standard
+    }
+
+    /// The model itself, or the one for new chats if the learner has turned Claude off since. Only then, and with a key: Gemini costs
+    /// something, so if Claude can't answer for any other reason, the chat says so and asks.
+    func usable(_ model: TutorModel, or standard: TutorModel? = nil) -> TutorModel {
+        model.isClaude && !isClaudeOn && hasGemini ? standard ?? currentModel : model
     }
 
     // MARK: Google Search
@@ -204,6 +210,10 @@ final class Conversation: Identifiable {
     /// What its searches gave, where a real link can come from.
     @ObservationIgnored private var found = ""
     @ObservationIgnored private var hasWarnedOfVideo = false
+    /// What Gemini is answering right now, and since when. Only a whole answer says what it cost.
+    @ObservationIgnored private var asked: (model: TutorModel, size: Int, since: Date)?
+    /// How much of this chat Gemini read last, which costs less to read again.
+    @ObservationIgnored private var lastRead = 0
     /// How often the tutor can use its tools for one answer.
     private static let mostRounds = 30
     /// Gemini takes no more in one request.
@@ -214,6 +224,12 @@ final class Conversation: Identifiable {
     var canSend: Bool { !isAnswering && !(TutorPrompt.isBlank(draft) && draftPictures.isEmpty) }
 
     init(_ chat: TutorChat) { self.chat = chat }
+
+    /// The one that answers next. What's saved is changed only once it does, so that Claude has its chats back when it's on again.
+    var model: TutorModel {
+        let model = TutorModel.named(chat.model) ?? .standard
+        return tutor?.usable(model) ?? model
+    }
 
     /// Whether the learner has switched this chat to another model than new ones have.
     private(set) var isModelPicked = false
@@ -294,6 +310,7 @@ final class Conversation: Identifiable {
     func stop() {
         task?.cancel()
         task = nil
+        countUnfinished()
         decide(false)
         guard isAnswering else { return }
         if !reply.isEmpty || !notes.isEmpty {
@@ -334,7 +351,8 @@ final class Conversation: Identifiable {
     /// Asks the model, and does what it asks for in the app, until it has nothing more to ask for.
     private func answer() async throws {
         guard let tutor else { return }
-        if let model = TutorModel.named(chat.model), model.isClaude { return try await answer(with: model, tutor) }
+        if let saved = TutorModel.named(chat.model), model != saved { chat.model = model.rawValue }
+        if model.isClaude { return try await answer(with: model, tutor) }
         guard let key = try await tutor.key.readForUse() else {
             throw Gemini.Failure.other("Add your Gemini API key in the settings first.")
         }
@@ -479,7 +497,7 @@ final class Conversation: Identifiable {
         if let limit = tutor.spending.reachedLimit(on: date) {
             throw Gemini.Failure.other("You've reached your limit of $\(Int(limit)) for \(date.formatted(.dateTime.month(.wide))). You can change it in the settings.")
         }
-        let model = TutorModel.named(chat.model) ?? .standard
+        let model = model
         let request = Gemini.Request(
             model: model.rawValue,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings)),
@@ -514,6 +532,7 @@ final class Conversation: Identifiable {
     private func receive(_ request: Gemini.Request, _ tutor: Tutor, _ key: String, _ model: TutorModel, _ date: Date) async throws -> Gemini.Turn {
         // What it says after using a tool is a paragraph of its own.
         var isApart = reply.isEmpty, result: Gemini.Turn?
+        asked = (model, request.size, date)
         for try await event in tutor.gemini.answer(request, key: key) {
             try Task.checkCancellation()
             switch event {
@@ -525,6 +544,7 @@ final class Conversation: Identifiable {
                 let cost = model.cost(of: turn.usage, on: date)
                 chat.cost += cost
                 tutor.spending.add(cost, on: date)
+                (asked, lastRead) = (nil, turn.usage.input)
                 result = turn
             }
         }
@@ -532,6 +552,19 @@ final class Conversation: Identifiable {
         guard let result else { throw Gemini.Failure.cutOff }
         takeSources(from: result)
         return result
+    }
+
+    /// Adds about what an answer has cost that was stopped or cut off. Google doesn't say whether it charges for one, so it may be
+    /// too much, but the learner's limit still holds.
+    private func countUnfinished() {
+        guard let asked, let tutor else { return }
+        self.asked = nil
+        let date = tutor.now()
+        let cost = asked.model.cost(
+            of: .init(input: asked.size, cached: min(lastRead, asked.size), output: asked.model.written(in: date.timeIntervalSince(asked.since))), on: date
+        )
+        chat.cost += cost
+        tutor.spending.add(cost, on: date)
     }
 
     // MARK: Using the app
@@ -550,7 +583,7 @@ final class Conversation: Identifiable {
             activity = TutorTools.activity(call.tool)
             let result = if TutorTools.isDeletion(call) && !mayDelete {
                 TutorTools.Result(text: "The learner said no, so nothing was deleted.", isError: true)
-            } else if let answer = planning(call) {
+            } else if let answer = planning(call) ?? untested(call) {
                 answer
             } else if isAdding, newTopics >= MemoryTools.mostNewTopics {
                 TutorTools.Result(text: "You've added \(MemoryTools.mostNewTopics) topics for this question, which is the most. Leave this one.", isError: true)
@@ -586,6 +619,13 @@ final class Conversation: Identifiable {
         return .init(text: "That's more than \(TutorTools.mostWithoutPlan) cards, so none were added. Call propose_cards first, and wait for the learner to agree.", isError: true)
     }
 
+    /// Before the tutor has said anything, no question of its own can have been answered, so nothing shows what the learner knows.
+    private func untested(_ call: ToolCall) -> TutorTools.Result? {
+        guard call.tool == "record_topic_result", call.arguments["result"]?.stringValue != Topic.Grade.wrong.rawValue,
+              !chat.messages.contains(where: { $0.sender == .tutor && !$0.text.isEmpty }) else { return nil }
+        return .init(text: "Nothing was recorded, as you haven't asked them anything in this chat yet.", isError: true)
+    }
+
     private static func cards(in reply: String) -> [Card.ID] {
         let fields = (try? JSONDecoder().decode(Value.self, from: Data(reply.utf8)))?.objectValue
         return (fields?["card_ids"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(UUID.init) }
@@ -619,6 +659,8 @@ final class Conversation: Identifiable {
         // What was said before it is written again, but what was done isn't done again.
         if !toolsUsed.isEmpty { chat.steps.append(ClaudeSteps.step("", tools: toolsUsed, isWhole: false)) }
         toolsUsed = []
+        if error as? Gemini.Failure == .cutOff { countUnfinished() }
+        asked = nil
         if let problem = error as? ClaudeCode.Failure { offer = problem == .video ? .geminiForVideo : .gemini }
         (state, reply, activity) = (.failed(error.localizedDescription), "", nil)
         save()

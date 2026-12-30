@@ -21,13 +21,22 @@ struct MemoryTools {
                 ]]
             ]], ["card_id", "prerequisites"]
         ),
-        tool("search_topics", "Finds topics in the memory bank with a name like this, and whether the learner knows them. The start of a word is enough.", ["text": ["type": "string"]], ["text"]),
+        tool(
+            "search_topics", """
+            Finds topics in the memory bank with names like these, and whether the learner knows them. The start of a word is enough. Give everything \
+            you want to look up at once, and don't call it again for more words.
+            """,
+            ["texts": ["type": "array", "minItems": 1, "maxItems": .int(mostSearches), "items": ["type": "string"]]], ["texts"]
+        ),
         tool(
             "record_topic_result", """
-            Records how the learner answered a question about a topic. Call it for every topic that an answer says something about, right or wrong, also when it's asked \
-            again after an explanation. The reply says how that compares with what was expected.
+            Records how the learner answered a question of yours about a topic, also when it's asked again after an explanation. Call it for each topic that the \
+            question tested. Something they only used or wrote on the way doesn't count as right. The reply says how that compares with what was expected.
             """,
-            ["topic_id": id("topic"), "result": ["type": "string", "enum": .array(Topic.Grade.allCases.map { .string($0.rawValue) })]], ["topic_id", "result"]
+            [
+                "topic_id": id("topic"), "result": ["type": "string", "enum": .array(Topic.Grade.allCases.map { .string($0.rawValue) })],
+                "question": ["type": "string", "description": "The question you asked that tested this topic, in a few words. Only a mistake can be recorded without one, as wrong."]
+            ], ["topic_id", "result"]
         ),
         tool(
             "note_gap", """
@@ -86,11 +95,13 @@ struct MemoryTools {
             store.setPrerequisites(known.map { $0() }, of: card.id)
             return store.card(card.id).flatMap { Self.prerequisites(of: $0, in: store) } ?? []
         case "search_topics":
-            let found = store.topics(like: call.arguments["text"]?.stringValue ?? ""), bank = store.memoryBank
-            return ["topics": .array(found.prefix(30).map { Self.value($0, bank.standing(of: $0), withNames: true) }), "total": .int(found.count)]
+            return searchTopics(call)
         case "record_topic_result":
             let topic = try topic(call)
             guard let grade = call.arguments["result"]?.stringValue.flatMap(Topic.Grade.init) else { throw ToolError("result must be right, partly or wrong.") }
+            guard grade == .wrong || !TutorPrompt.isBlank(call.arguments["question"]?.stringValue ?? "") else {
+                throw ToolError("Nothing was recorded, as only a question that you asked can show that they know it. If you asked one, give it as question. If not, leave this topic.")
+            }
             guard let new = store.record(grade, for: topic.id), let result = new.results.last else { throw missing("topic") }
             var fields: [String: Value] = [
                 "topic": .string(new.name), "ask_again_in_days": .int(new.wait),
@@ -111,6 +122,24 @@ struct MemoryTools {
         default:
             throw ToolError("There's no tool called \(call.tool).")
         }
+    }
+
+    /// The most things to look up at once.
+    private static let mostSearches = 12
+
+    private func searchTopics(_ call: ToolCall) -> Value {
+        // Chats from before it took several have it as text.
+        let texts = (call.arguments["texts"]?.arrayValue?.compactMap(\.stringValue) ?? [call.arguments["text"]?.stringValue ?? ""]).prefix(Self.mostSearches)
+        let results = texts.map { (text: $0, topics: store.topics(like: $0)) }, bank = store.memoryBank
+        // The best few for each, so that one with many doesn't hide the rest.
+        var shown: Set<Topic.ID> = []
+        let topics = results.flatMap { $0.topics.prefix(results.count > 1 ? 8 : 30) }.filter { shown.insert($0.id).inserted }
+        var fields: [String: Value] = [
+            "topics": .array(topics.map { Self.value($0, bank.standing(of: $0), withNames: true) }), "total": .int(Set(results.flatMap { $0.topics.map(\.id) }).count)
+        ]
+        let missing = results.filter(\.topics.isEmpty).map(\.text)
+        if results.count > 1, !missing.isEmpty { fields["nothing_like"] = .array(missing.map { .string($0) }) }
+        return .object(fields)
     }
 
     /// The most new topics for one question of the learner's.

@@ -116,6 +116,7 @@ A card can have a title that isn't its question, such as "B-tree vs hash index",
 - Each should take about 1 minute, and 3 at most.
 - One set should cover several prerequisites, and so can one question.
 - The learner can say "just explain" to skip them, or ask to have something explained from scratch.
+- A question that a few sentences can answer is answered first, and never held back by a test.
 
 ## 5. The memory bank
 
@@ -126,6 +127,7 @@ It holds what the learner knows that has no flashcard. Without it, nothing would
 - **Mastery drops every day** until the topic is tested again, which is after 60 days at the latest, as for cards.
 - **What the learner says they know** fades like one right answer.
 - When it's low enough, the AI asks a question to gauge the topic, and updates it from the answer. It does so only when the topic matters for the card being asked about, so it never interrupts a review.
+- **Only an answer to a question counts as knowing.** Someone who writes "+ C" at the end of a wrong integral hasn't shown why it's there. So the AI has to give the question it asked along with a right answer, and the app takes none before the AI has said anything in the chat. A mistake that shows a gap can always be recorded.
 - **If a card teaches a topic**, the card's mastery takes over from its first rating on, and the topic's old results stay as history. Until then, the topic's own results count, or a new card would hide what the learner knows.
 
 ### Questions that show a gap
@@ -213,7 +215,7 @@ One scrolling list, without a sidebar, as the user asked. Its sections are Gener
 
 - **Gemini API key.** Each learner enters their own. It must never reach GitHub.
 - **System prompt.** The learner can edit the tutoring part, and reset it. The rules for card format, deleting and hidden answers are fixed.
-- **Default model and cost.** Which model new chats start with, as the user asked. Only those that can be used are listed: Gemini's with a key, and Claude's while it's on (section 10). The same goes for the `/` menu. Until the learner chooses, it's Claude Sonnet, or Gemini Helium without Claude. Also the cost of each chat, and an optional monthly limit.
+- **Default model and cost.** Which model new chats start with, as the user asked. Only those that can be used are listed: Gemini's with a key, and Claude's while it's on (section 10). The same goes for the `/` menu. Until the learner chooses, it's Claude Sonnet, or Gemini Helium without Claude. Also the cost of each chat, and an optional monthly limit. Gemini only says what an answer cost at its end, and Google doesn't say whether a stopped one is charged, so the app estimates those from the size of the request and the time it took.
 - **Craft.** The learner's MCP link, and signing in.
 
 ## 8. What this means for the app
@@ -290,6 +292,7 @@ Tried on 12 new cards and a sample deck of 30, on the user's Mac:
 | Picking, then checking as a pair | 6 of 6 | 1 | 2.6 seconds |
 
 - The time grows with the deck, so it runs in the background after the cards are added.
+- The learner sees the first two lines of each side, as the first can be only a name, such as "Merge sort".
 - It needs Apple Intelligence to be turned on. Without it, cards aren't checked, and the chat says so.
 - Don't use `NLEmbedding`, which turns sentences into numbers. It scored the running times of BFS and DFS as 99% alike, and two wordings of "stable matching" as 48%.
 
@@ -355,7 +358,7 @@ The user was away, so these were chosen without asking. Change any of them.
 
 1. **Claude takes over all that Helium does**, as the user asked, except watching videos. New chats have Sonnet unless the learner chooses another model, and prerequisites cost nothing and need no Gemini key. If Claude can't work them out, as when the plan is used up, it says so instead of quietly paying for Gemini, and the tutor of the chat does it with its tools.
 2. **Videos.** For a message with a YouTube link, Claude isn't asked until the learner has chosen between Gemini and going on without the video.
-3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium. Without a Gemini key, it isn't offered.
+3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium. Without a Gemini key, it isn't offered. Only if the learner turns Claude off themselves does a chat with Claude go on with the model that new chats have, and it shows that model from then on. Turned on again before that, Claude has the chat back.
 4. **The logos** in the menu and on the button show what Claude's models are named after, as the user asked afterwards: a single note for a sonnet, which is Italian for a little song, and three notes for an opus, a great work. Gemini's keep their element's symbol.
 5. **Links** only stay if they were in what a search gave, or come from the card or the learner. There's no list of sources under the answer, as Claude puts them in it.
 6. **Effort** is left at what Claude Code has for each model.

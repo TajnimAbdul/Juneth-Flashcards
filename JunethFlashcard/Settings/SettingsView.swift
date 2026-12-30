@@ -316,7 +316,7 @@ private struct TutorSettings: View {
         ) {
             if !models.isEmpty { ChoiceMenu(name: "Default model", choices: models, choice: Binding { chosen } set: { model = $0 }) { $0.name } }
         }
-        SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. The free tier is free.") {
+        SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. Answers you stop are estimated. The free tier is free.") {
             ChoiceMenu(name: "Monthly limit", choices: TutorSpending.limits, choice: $limit, title: TutorSpending.text)
         }
 

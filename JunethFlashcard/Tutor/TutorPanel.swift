@@ -93,7 +93,7 @@ struct TutorPanel: View {
         .accessibilityLabel("Tutor")
     }
 
-    private var chatModel: TutorModel { TutorModel.named(conversation.chat.model) ?? .standard }
+    private var chatModel: TutorModel { conversation.model }
 
     // MARK: Top
 
@@ -286,7 +286,7 @@ struct TutorPanel: View {
                 } name: { command in
                     HStack(spacing: 0) {
                         Text(command.name).font(.system(size: 14)).foregroundStyle(look.text)
-                        if case .model(let model) = command, model.rawValue == conversation.chat.model {
+                        if case .model(let model) = command, model == chatModel {
                             Spacer(minLength: 0)
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(look.muted).accessibilityLabel("In use")
                         }
@@ -659,7 +659,7 @@ private struct TutorWelcome: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            if tutor.key.ending == nil, TutorModel.named(tutor.conversation.chat.model)?.isClaude != true {
+            if tutor.key.ending == nil, !tutor.conversation.model.isClaude {
                 Text("The tutor needs a Gemini API key").textStyle(.title)
                 Text("Google makes one for you in AI Studio, and there's a free tier. You have to be 18 or over. What you write, and the cards you ask about, are sent to Google.")
                     .textStyle(.bodySmall)

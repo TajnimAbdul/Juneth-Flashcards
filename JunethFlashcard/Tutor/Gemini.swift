@@ -13,6 +13,19 @@ nonisolated struct Gemini: Sendable {
         var form: Value?
         /// How much it thinks first: minimal, low, medium, high or xhigh. `nil` for what's usual for the model.
         var thinking: String?
+
+        /// About how many tokens it is. Videos aren't in it, as the app doesn't know how long they are.
+        var size: Int { (instructions.count + Self.letters(in: .array(steps + tools))) / 4 }
+
+        /// A picture counts as about 1,100 tokens, however large its data is.
+        private static func letters(in value: Value) -> Int {
+            switch value {
+            case .string(let text): text.count
+            case .array(let values): values.reduce(0) { $0 + letters(in: $1) }
+            case .object(let fields): fields.reduce(0) { $0 + $1.key.count + ($1.key == "data" ? 4400 : letters(in: $1.value)) }
+            default: 1
+            }
+        }
     }
 
     /// Everything the model did in answer to one request.

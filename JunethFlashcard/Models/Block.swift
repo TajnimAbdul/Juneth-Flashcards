@@ -122,9 +122,10 @@ nonisolated extension [Block] {
     var isBlank: Bool { allSatisfy(\.isBlank) }
 
     /// The first thing written on it, with its equations. `nil` if there are no words.
-    var firstLine: RichText? {
-        guard let line = first(where: { !$0.text.isBlank }) else { return nil }
-        return line.kind == .equation ? RichText(runs: [.equation(line.text.string)]) : line.text
+    var firstLine: RichText? { firstLines(1).first }
+
+    func firstLines(_ most: Int) -> [RichText] {
+        lazy.filter { !$0.text.isBlank }.prefix(most).map { $0.kind == .equation ? RichText(runs: [.equation($0.text.string)]) : $0.text }
     }
 
     /// Without the blank lines at either end, apart from an empty title with something under it.

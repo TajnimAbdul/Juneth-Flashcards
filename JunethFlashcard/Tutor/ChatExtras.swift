@@ -132,15 +132,15 @@ struct DuplicateBox: View {
     private func card(_ label: String, _ card: Card) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label).textStyle(.labelSmall).foregroundStyle(look.muted).lineLimit(1)
-            line(card.front).lineLimit(3)
-            if !card.back.isBlank { line(card.back).foregroundStyle(look.muted).lineLimit(2) }
+            lines(card.front).lineLimit(3)
+            if !card.back.isBlank { lines(card.back).foregroundStyle(look.muted).lineLimit(2) }
         }
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func line(_ side: [Block]) -> some View {
-        // The first thing on it is what it asks, or the answer in short.
-        if let text = side.firstLine { CardTitle(text: text, style: .bodySmall, width: 340, lines: 2) }
+    /// The first line can be only a name, such as "Merge sort", with what it asks under it.
+    private func lines(_ side: [Block]) -> some View {
+        ForEach(Array(side.firstLines(2).enumerated()), id: \.offset) { CardTitle(text: $1, style: .bodySmall, width: 340, lines: 2) }
     }
 }

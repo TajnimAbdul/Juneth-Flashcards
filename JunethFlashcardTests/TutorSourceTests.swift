@@ -276,6 +276,14 @@ struct TutorSourceTests {
         #expect(await clean("No links, $x$ and `a[0](b)`") == "No links, $x$ and `a[0](b)`")
     }
 
+    /// "Merge sort" and "All cases" alone don't say whether two cards are the same.
+    @Test func theFirstLinesOfASideSayWhatItAsks() {
+        let front = [Block(.title, "Merge sort"), Block(.body, " "), Block(.body, "How long does it take?"), Block(.body, "More")]
+        #expect(front.firstLines(2).map(\.string) == ["Merge sort", "How long does it take?"] && front.firstLine?.string == "Merge sort")
+        let back = [Block(.title, ""), Block(.equation, "O(n \\log n)")]
+        #expect(back.firstLines(2).count == 1 && back.firstLines(2).first?.hasEquation == true && [Block(.title, "")].firstLines(2).isEmpty)
+    }
+
     @Test func theTutorIsToldHowToGiveResources() {
         let rules = TutorRules.instructions("X")
         for part in ["never one from memory", "edition and the chapter's name", "Never give page numbers", "ask for its transcript"] { #expect(rules.contains(part), "\(part)") }

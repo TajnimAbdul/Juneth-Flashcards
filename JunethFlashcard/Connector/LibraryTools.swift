@@ -170,19 +170,20 @@ struct LibraryTools {
     private func studyProgress(_ input: ToolInput) throws -> Value {
         let decks = input.has("deck_id") ? [try deck(input)] : store.decks
         let cards = decks.flatMap(cards), ids = Set(cards.map(\.id))
-        let progress = cards.isEmpty ? 0 : cards.map(\.mastery.progress).reduce(0, +) / Double(cards.count)
+        func progress(of cards: [Card]) -> Double { cards.isEmpty ? 0 : cards.map(\.mastery.progress).reduce(0, +) / Double(cards.count) }
         let forgotten = cards
             .map { card in (card: card, count: card.reviews.count { $0.rating == .again }) }
             .filter { $0.count > 0 }
             .sorted { $0.count > $1.count }
             .prefix(20)
         func percent(_ share: Double) -> Value { .int(Int((share * 100).rounded())) }
+        let due = Set(store.dueCards.map(\.id))
         var fields: [String: Value] = [
             "cards": .int(cards.count),
             "never_rated": .int(cards.count(where: \.isNew)),
-            "mastery_percent": percent(progress),
+            "mastery_percent": percent(progress(of: cards)),
             "fully_mastered": .int(cards.count { $0.mastery.progress == 1 }),
-            "due_today": .int(store.dueCards.count { ids.contains($0.id) }),
+            "due_today": .int(due.intersection(ids).count),
             "new_cards_held_back": .int(store.heldBackCards.count { ids.contains($0.id) }),
             "most_forgotten": .array(forgotten.map { card, count in
                 [
@@ -194,6 +195,14 @@ struct LibraryTools {
         if input.has("deck_id") {
             fields["deck"] = .string(decks[0].title)
         } else {
+            // All of them here, or they'd be asked for one by one.
+            fields["decks"] = .array(decks.map { deck in
+                let cards = self.cards(in: deck)
+                return [
+                    "id": .id(deck.id), "title": .string(deck.title), "cards": .int(cards.count), "never_rated": .int(cards.count(where: \.isNew)),
+                    "mastery_percent": percent(progress(of: cards)), "due_today": .int(cards.count { due.contains($0.id) })
+                ]
+            })
             fields["streak_days"] = .int(store.streak)
             fields["study_minutes_today"] = .int(Int((store.studySecondsToday / 60).rounded()))
             fields["new_cards_a_day"] = .string(store.newCardLimit.name)

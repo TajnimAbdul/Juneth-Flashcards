@@ -44,7 +44,7 @@ nonisolated extension LibraryTools {
         ),
         Tool(
             name: "study_progress",
-            description: "Says how studying is going, for the whole library or one deck: mastery, what's due today, new cards held back by the daily limit, and the cards most often rated Again. For the whole library, also the streak and today's study time.",
+            description: "Says how studying is going, for the whole library or one deck: mastery, what's due today, new cards held back by the daily limit, and the cards most often rated Again. For the whole library, also the mastery of every deck, the streak and today's study time, so there's no need to ask for each deck.",
             inputSchema: input(["deck_id": id("deck", "to report on. Leave it out for all of them")]),
             title: "Study progress", annotations: [.readOnly, .closedWorld]
         ),
