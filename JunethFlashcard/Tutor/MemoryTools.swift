@@ -11,7 +11,7 @@ struct MemoryTools {
         tool(
             "set_prerequisites", """
             Says what the learner should know before a card makes sense, in place of what was there. Include notation, and give everything needed, not only \
-            what's new. Each is a card that teaches it, or else a topic. A topic is atomic, so small that it has no topics inside it: "what n means in a graph", not "graph theory". \
+            what's new. \(AssumedKnowledge.summary) Each is a card that teaches it, or else a topic. A topic is atomic, so small that it has no topics inside it: "what n means in a graph", not "graph theory". \
             Look for one with search_topics first. The reply says which of them the learner knows.
             """,
             ["card_id": id("card"), "prerequisites": [

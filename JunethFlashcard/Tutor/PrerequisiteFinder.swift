@@ -141,14 +141,19 @@ final class PrerequisiteFinder {
     private static func listing(_ card: Card, _ deck: Deck) -> [Value] {
         [Gemini.text("""
         List everything the learner has to know already before this card makes sense, the most important first.
+        - The learner already knows what's under KNOWN below, so never list any of it.
         - Each is one small idea with no smaller ideas inside it: "what n means in a graph", not "graph theory".
-        - Include the notation, symbols and code that the card uses, such as what O( ) means or what % does.
+        - Include the notation, symbols and code that the card uses, such as what O( ) means, if it's beyond that level.
+        - A short list is better than one with basics in it.
         - Leave out what the card itself teaches or asks for. The learner sees the list before they've answered, so no name may \
         give away any of the answer.
-        - Leave out what everyone knows, such as adding, dividing and reading.
         - Name each in at most 8 words, in the language of the card.
         - Give 3 to 6 other names for each: other wordings, its symbol, its abbreviation, and the full form of that.
-        - If the card needs nothing, give an empty list.
+        - If the card needs nothing beyond that level, give an empty list.
+
+        \(AssumedKnowledge.checklist)
+
+        # The card
 
         Deck: \(deck.title)
         Question: \(MemoryTools.json(CardFormat.value(card.front)))

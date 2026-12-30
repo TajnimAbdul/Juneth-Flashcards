@@ -93,6 +93,7 @@ Before explaining something, it looks at the card's mastery and at what it knows
 Example: a card about graphs has the answer O(n + m). Its prerequisites include what a graph is, what big O is, what n means and what m means.
 
 - The AI works out a card's prerequisites the first time the learner asks about it or opens its info panel, and they're then saved. It goes on in the background if the panel is closed.
+- **GCSE below grade 7 is taken as known**, so basics such as if statements and midpoints aren't listed, as the user asked. `AssumedKnowledge` has the checklist that Gemini gets. For maths, that's Edexcel's Foundation tier, and what's only in the Higher tier can be listed. For computer science, it's OCR's J277, where the line at grade 7 is the app's own judgement: neither OCR nor Ofqual says which topics belong to which grade.
 - **The info button** shows under the pointer on each card in the study queue. Its panel has the prerequisites in three groups: flashcards, those in the memory bank, and those that aren't. A topic is in the memory bank once there's something to go by, such as a test, the learner's word or a known card that needs it.
 - Right-clicking a card gives a menu with **Properties**, which shows the same list. The learner can correct it, or have it worked out again.
 - Without an API key, it asks for one and doesn't fall back on a weaker list. On four cards that were tried, Apple's on-device model left out things they needed, such as big O notation, and named things that the card itself teaches.

@@ -49,6 +49,8 @@ struct PrerequisiteTests {
         // First it only sees the card, then the list, and never the ID of anything.
         let requests = server.formRequests, all = requests.map { $0.said.joined() }
         #expect(requests.count == 2 && server.requests.isEmpty)
+        // The basics are never listed, whichever of the two makes the list.
+        #expect(all[0].contains(AssumedKnowledge.checklist) && MemoryTools.json(.array(MemoryTools.all)).contains(AssumedKnowledge.summary))
         #expect(all[0].contains("How long does BFS take?") && all[0].contains("O(n + m)") && !all[0].contains("What is a queue?"))
         #expect(all[1].contains("1. Topic: what big O means\n2. Flashcard: ") && all[1].contains("\(queue). Flashcard: What is a queue? → First in, first out") && !all[1].contains(cards[1].uuidString))
         let body = try #require(requests[0].body.objectValue)
