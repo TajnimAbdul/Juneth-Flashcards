@@ -12,16 +12,35 @@ struct TutorPanel: View {
     let openSettings: () -> Void
     let close: () -> Void
 
-    @State var isListShown = false
+    @State private var isListShown: Bool
     /// What's selected in one of the answers.
     @State private var selection: Selection?
     @State private var isChoosingPicture = false
     /// The room that the box to write in takes at the bottom, over the messages.
     @State private var composerHeight: CGFloat = 0
+    /// The same with the usage over it.
+    @State private var bottomHeight: CGFloat = 0
+    @State private var isUsageShown: Bool
+    @State private var commands = ChatCommands()
 
     private struct Selection: Equatable {
         let message: TutorChat.Message.ID
         let text: String
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// What a new chat would have.
+    @AppStorage private var model: TutorModel
+
+    init(
+        tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, hasSeenAnswer: @escaping () -> Bool, openSettings: @escaping () -> Void,
+        close: @escaping () -> Void, isListShown: Bool = false, isUsageShown: Bool = false
+    ) {
+        (self.tutor, self.look, _isWriting, self.hasSeenAnswer) = (tutor, look, isWriting, hasSeenAnswer)
+        (self.openSettings, self.close) = (openSettings, close)
+        (_isListShown, _isUsageShown) = (State(initialValue: isListShown), State(initialValue: isUsageShown))
+        _model = AppStorage(wrappedValue: .standard, TutorModel.storageKey, store: tutor.settings)
     }
 
     static let idealWidth: CGFloat = 420
@@ -29,6 +48,8 @@ struct TutorPanel: View {
 
     private var conversation: Conversation { tutor.conversation }
     private var canWrite: Bool { tutor.canCarryOn(conversation.chat) }
+    /// How much of the messages is under glass.
+    private var covered: CGFloat { !canWrite ? 0 : isUsageShown ? max(bottomHeight, composerHeight) : composerHeight }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -52,9 +73,12 @@ struct TutorPanel: View {
         .gesture(DragGesture(minimumDistance: 0), including: .gesture)
         .environment(\.colorScheme, look.scheme)
         .foregroundStyle(look.text)
+        // Changed in the settings, which are over the chat.
+        .onChange(of: model) { conversation.catchUp() }
         .onChange(of: conversation.id) {
             selection = nil
             isListShown = false
+            commands.close()
         }
         .fileImporter(isPresented: $isChoosingPicture, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             add((try? result.get() ?? [])?.compactMap { url in
@@ -146,10 +170,10 @@ struct TutorPanel: View {
             }
             .padding(.horizontal, Self.margin)
             .padding(.top, Spacing.sm)
-            .padding(.bottom, Spacing.md + (canWrite ? composerHeight : 0))
+            .padding(.bottom, Spacing.md + covered)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .contentMargins(.bottom, canWrite ? composerHeight : 0, for: .scrollIndicators)
+        .contentMargins(.bottom, covered, for: .scrollIndicators)
         // Stays at the end as an answer is written, until the learner scrolls away.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -163,6 +187,7 @@ struct TutorPanel: View {
                 if canWrite {
                     LinearGradient(stops: [.init(color: .black, location: 0.2), .init(color: .clear, location: 0.8)], startPoint: .top, endPoint: .bottom)
                         .frame(height: composerHeight)
+                    Color.clear.frame(height: covered - composerHeight)
                 }
             }
         }
@@ -197,6 +222,7 @@ struct TutorPanel: View {
 
     private var bottom: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
+            if isUsageShown { UsagePanel(tutor: tutor, look: look) { showUsage(false) }.transition(.opacity) }
             if let selection {
                 Button {
                     conversation.draftQuote = selection.text
@@ -214,12 +240,49 @@ struct TutorPanel: View {
                 .transition(.opacity)
             }
             composer
+                .overlay(alignment: .topLeading) { commandMenu }
                 .padding(.bottom, 12)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomHeight = $0 }
         .padding(.horizontal, 12)
         .animation(Motion.state, value: selection)
     }
+
+    /// The editor's menu, on top of the box.
+    @ViewBuilder
+    private var commandMenu: some View {
+        ZStack {
+            if commands.isOpen {
+                SlashMenuSheet(commands: commands.commands, selected: commands.selected, palette: look.palette, highlight: commands.highlight, choose: run) {
+                    if case .model(let model) = $0 { ElementSymbol(model: model, size: 13) } else if let symbol = $0.symbol { Image(systemName: symbol) }
+                } name: { command in
+                    HStack(spacing: 0) {
+                        Text(command.name).font(.system(size: 14)).foregroundStyle(look.text)
+                        if case .model(let model) = command, model.rawValue == conversation.chat.model {
+                            Spacer(minLength: 0)
+                            Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(look.muted).accessibilityLabel("In use")
+                        }
+                    }
+                }
+                .onClickOutside(ignoring: []) { commands.close() }
+                .transition(SlashMenuView.transition(from: .bottom, isPlain: reduceMotion))
+            }
+        }
+        .animation(.default, value: commands.isOpen)
+        .alignmentGuide(.top) { $0[.bottom] + SlashMenuView.gap }
+    }
+
+    private func run(_ command: ChatCommand) {
+        commands.take()
+        switch command {
+        case .usage: showUsage(true)
+        case .file: isChoosingPicture = true
+        case .model(let model): conversation.use(model)
+        }
+    }
+
+    private func showUsage(_ isShown: Bool) { withAnimation(Motion.queue) { isUsageShown = isShown } }
 
     private var composer: some View {
         @Bindable var conversation = conversation
@@ -243,7 +306,7 @@ struct TutorPanel: View {
                     }
                 }
             }
-            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: close, addImages: add)
+            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: leave, addImages: add, commands: commands, run: run)
                 .overlay(alignment: .topLeading) {
                     if conversation.draft.isEmpty {
                         Text("Ask the tutor").font(Font(TextStyle.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
@@ -310,7 +373,7 @@ struct TutorPanel: View {
                 .background(look.field, in: .capsule)
         }
         .buttonStyle(.plain)
-        .help("Choose the model in the settings. The cost is what this chat costs on Gemini's paid tier; on the free tier, it's free.")
+        .help("Write / to switch models, or choose one in the settings. The cost is what this chat costs on Gemini's paid tier; on the free tier, it's free.")
     }
 
     private func remove(_ name: String, action: @escaping () -> Void) -> some View {
@@ -330,7 +393,12 @@ struct TutorPanel: View {
             .padding(12)
     }
 
-    private func send() { conversation.send(hasSeenAnswer: hasSeenAnswer()) }
+    private func send() {
+        commands.close()
+        conversation.send(hasSeenAnswer: hasSeenAnswer())
+    }
+
+    private func leave() { isUsageShown ? showUsage(false) : close() }
 
     private func ask(_ question: String) {
         conversation.draft = question
@@ -364,7 +432,7 @@ private struct TutorGlass: ViewModifier {
 }
 
 /// Glass that floats over the messages, with a soft shadow around it.
-private struct FloatingGlass<S: InsettableShape>: ViewModifier {
+struct FloatingGlass<S: InsettableShape>: ViewModifier {
     let shape: S
     let look: ChatLook
 

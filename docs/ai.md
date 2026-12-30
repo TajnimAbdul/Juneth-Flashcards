@@ -268,3 +268,5 @@ The user was asleep, so these were chosen without asking. Change any of them.
 9. **Signing in to Craft comes back to a page on this Mac.** That needs the sandbox to allow incoming connections, which it now does. The page is only there while signing in, and only this Mac can reach it.
 10. **An earlier day's chat can be read but not carried on**, and Gemini's own steps are deleted from it.
 11. **Costs leave out Google searches**, as Google gives 5,000 a month before charging, and doesn't say how many are left.
+
+The user asked for this afterwards: a `/` in the box opens the card editor's menu with only Usage, File and the models. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, and in new chats. File adds a picture, as the + does.

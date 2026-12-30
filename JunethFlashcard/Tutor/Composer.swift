@@ -12,6 +12,9 @@ struct Composer: NSViewRepresentable {
     /// Escape.
     let leave: () -> Void
     let addImages: ([Data]) -> Void
+    /// The `/` menu, which has the arrows, Return and Escape while it's open.
+    let commands: ChatCommands
+    let run: (ChatCommand) -> Void
 
     static let tallest: CGFloat = 132
     private static let style = TextStyle.body
@@ -36,6 +39,7 @@ struct Composer: NSViewRepresentable {
         field.isAutomaticTextReplacementEnabled = false
         field.setAccessibilityLabel("Message to the tutor")
         field.coordinator = context.coordinator
+        commands.field = field
         field.registerForDraggedTypes([.fileURL, .png, .tiff])
         let scroll = NSScrollView()
         scroll.documentView = field
@@ -79,9 +83,26 @@ struct Composer: NSViewRepresentable {
         func textDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextView else { return }
             parent.text = field.string
+            parent.commands.textChanged()
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) { parent.commands.follow() }
+
+        private func handleInMenu(_ selector: Selector) -> Bool {
+            let commands = parent.commands
+            guard commands.isOpen else { return false }
+            switch selector {
+            case #selector(NSResponder.moveUp): commands.move(by: -1)
+            case #selector(NSResponder.moveDown): commands.move(by: 1)
+            case #selector(NSResponder.insertNewline), #selector(NSResponder.insertTab): parent.run(commands.commands[commands.selected])
+            case #selector(NSResponder.cancelOperation): commands.close()
+            default: return false
+            }
+            return true
         }
 
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+            if handleInMenu(selector) { return true }
             switch selector {
             case #selector(NSResponder.insertNewline):
                 if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {

@@ -91,6 +91,19 @@ struct TutorPictureTests {
         #expect(try await Snapshot.draw(panel(isListShown: false), CGSize(width: 440, height: 420), scheme, name: "earlier").colors > 3)
     }
 
+    @Test(arguments: [ColorScheme.light, .dark]) func theUsageOverTheBox(scheme: ColorScheme) async throws {
+        let (kit, _) = try kit(.says(Self.answer))
+        await kit.ask("Shouldn't it be 2?")
+        let look = ChatLook(scheme)
+        for (name, spent, limit) in [("nolimit", 0.08, 0.0), ("usage", 1.29, 5), ("over", 4, 5)] {
+            kit.tutor.spending.add(spent, on: kit.clock.now)
+            kit.settings.set(limit, forKey: TutorSpending.limitKey)
+            let view = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {}, isUsageShown: true)
+                .padding(12).background(look.back.mixed(with: look.ink, 0.12).color())
+            #expect(try await Snapshot.draw(view, CGSize(width: 440, height: 620), scheme, name: name).colors > 8)
+        }
+    }
+
     @Test(arguments: [ColorScheme.light, .dark]) func theSettings(scheme: ColorScheme) async throws {
         let (kit, _) = try kit()
         kit.tutor.spending.add(1.37, on: .now)
@@ -238,6 +251,60 @@ extension TypingTests {
         #expect(await screen.becomes { kit.tutor.conversation.draft == "d - t = 1" })
         try await screen.click("Remove picture")
         #expect(kit.tutor.conversation.draftPictures.isEmpty)
+    }
+
+    @Test func aSlashOpensTheMenu() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        kit.tutor.spending.add(1.37, on: kit.clock.now)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(400)
+        // In a word it's only a letter.
+        try await type("and/or", on: screen)
+        #expect(screen.find("Commands") == nil)
+        try await type(" /", on: screen)
+        #expect(await screen.becomes { ["Usage", "File", "Gemini Helium", "Gemini Hydrogen", "Gemini Neon", "Gemini Carbon"].allSatisfy { screen.find($0) != nil } })
+
+        // Return takes the command, and doesn't send.
+        try await type("neo", on: screen)
+        #expect(await screen.becomes { screen.find("Usage") == nil })
+        try await screen.press("\r", code: 36)
+        #expect(await screen.becomes { screen.find("Commands") == nil })
+        #expect(kit.tutor.conversation.chat.model == "gemini-4-neon" && kit.tutor.conversation.draft == "and/or " && kit.server.requests.isEmpty)
+
+        // Nothing matches, so it goes away, and it's back once that's deleted.
+        try await type("/x", on: screen)
+        #expect(await screen.becomes { screen.find("Commands") == nil })
+        try await screen.press("\u{7F}", code: 51)
+        #expect(await screen.becomes { screen.find("Commands") != nil })
+        // Down to File and back up to Usage.
+        for (key, code) in [("\u{F701}", 125), ("\u{F700}", 126)] as [(String, UInt16)] { try await screen.press(key, code: code) }
+        try await screen.press("\r", code: 36)
+        #expect(await screen.becomes { screen.count("$1.37 used") == 1 && screen.find("Commands") == nil })
+        #expect(kit.tutor.conversation.draft == "and/or ")
+
+        // Escape closes one thing at a time.
+        try await type("/", on: screen)
+        #expect(await screen.becomes { screen.find("Commands") != nil })
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("Commands") == nil })
+        #expect(screen.find("Close usage") != nil && kit.tutor.conversation.draft == "and/or /")
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("Close usage") == nil })
+        #expect(screen.find("Message to the tutor") != nil)
+        try await screen.press("\u{7F}", code: 51)
+
+        // The pointer does it too, and the keyboard stays where it was.
+        try await type("/", on: screen)
+        try await screen.click("Gemini Carbon")
+        #expect(kit.tutor.conversation.chat.model == "gemini-4-carbon" && kit.tutor.conversation.draft == "and/or ")
+        #expect(screen.window.firstResponder is Composer.Field)
+        try await type("/us", on: screen)
+        try await screen.click("Usage")
+        try await screen.click("Close usage")
+        #expect(await screen.becomes { screen.find("Close usage") == nil && screen.find("Message to the tutor") != nil })
     }
 
     /// Anywhere on the box, and not only on its first line.

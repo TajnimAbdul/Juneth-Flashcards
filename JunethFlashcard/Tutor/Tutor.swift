@@ -54,9 +54,14 @@ final class Tutor {
     /// there's a new one.
     func follow(_ card: Card.ID?) {
         // Already there.
-        guard conversation.chat.cardID != card || !isToday(conversation.chat) || conversation.chat.model.isEmpty else { return }
-        let today = store.chats.all.first { $0.cardID == card && isToday($0) }
-        show(today ?? fresh(card))
+        guard conversation.chat.cardID != card || !isToday(conversation.chat) || conversation.chat.model.isEmpty else { return conversation.catchUp() }
+        show(todaysChat(of: card) ?? fresh(card))
+        conversation.catchUp()
+    }
+
+    /// The one that `follow` would carry on with.
+    func todaysChat(of card: Card.ID?) -> TutorChat? {
+        store.chats.latest { $0.cardID == card && isToday($0) }
     }
 
     func startNew() { show(fresh(conversation.chat.cardID)) }
@@ -146,6 +151,21 @@ final class Conversation: Identifiable {
     var canSend: Bool { !isAnswering && !(TutorPrompt.isBlank(draft) && draftPictures.isEmpty) }
 
     init(_ chat: TutorChat) { self.chat = chat }
+
+    /// Switches this chat to another model, and new ones too. Gemini reads what another of its models said before.
+    func use(_ model: TutorModel) {
+        chat.model = model.rawValue
+        tutor?.settings.set(model.rawValue, forKey: TutorModel.storageKey)
+        // One that nothing was written in isn't kept.
+        if !chat.messages.isEmpty { save() }
+    }
+
+    /// Takes the model from the settings, until something is written.
+    func catchUp() {
+        guard let tutor, chat.messages.isEmpty else { return }
+        let model = TutorModel.current(in: tutor.settings).rawValue
+        if chat.model != model { chat.model = model }
+    }
 
     // MARK: Asking
 

@@ -22,6 +22,16 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The symbol of the element it's named after.
+    var element: String {
+        switch self {
+        case .helium: "He"
+        case .hydrogen: "H"
+        case .neon: "Ne"
+        case .carbon: "C"
+        }
+    }
+
     var detail: String {
         switch self {
         case .helium: "Fast, and works on the free tier."

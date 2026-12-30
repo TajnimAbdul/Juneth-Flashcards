@@ -7,21 +7,46 @@ extension EnvironmentValues {
     @Entry var showSettings: () -> Void = {}
 }
 
-/// Opens the chat, from the bottom right corner.
+/// A model's element, set as in the periodic table.
+struct ElementSymbol: View {
+    let model: TutorModel
+    let size: CGFloat
+
+    var body: some View {
+        // Helvetica comes with every Mac, and it's what most periodic tables are set in.
+        Text(model.element).font(.custom("Helvetica Neue", fixedSize: size).weight(.bold)).fixedSize()
+    }
+}
+
+/// Opens the chat, from the bottom right corner. It shows the model that the chat has.
 struct TutorButton: View {
-    var tint: Color?
-    var text = Color.ink
-    var muted = Color.inkMuted
-    var hoverLight = Color.hoverLight
+    let tutor: Tutor
+    /// `nil` on the home screen.
+    let card: Card.ID?
+    let tint: Color?
+    let text: Color
+    let muted: Color
+    let hoverLight: Color
     let open: () -> Void
 
+    /// What a new chat would have.
+    @AppStorage private var model: TutorModel
+
     static let size: CGFloat = 40
+
+    init(
+        tutor: Tutor, card: Card.ID?, tint: Color? = nil, text: Color = .ink, muted: Color = .inkMuted, hoverLight: Color = .hoverLight,
+        open: @escaping () -> Void
+    ) {
+        (self.tutor, self.card, self.tint, self.text) = (tutor, card, tint, text)
+        (self.muted, self.hoverLight, self.open) = (muted, hoverLight, open)
+        _model = AppStorage(wrappedValue: .standard, TutorModel.storageKey, store: tutor.settings)
+    }
 
     var body: some View {
         Button(action: open) {
             ShortcutLabel(shortcut: "⌘J", color: muted) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 16, weight: .medium))
+                ElementSymbol(model: tutor.todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? model, size: 17)
                     .foregroundStyle(text)
                     .frame(width: Self.size, height: Self.size)
             }

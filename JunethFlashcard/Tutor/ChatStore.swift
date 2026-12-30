@@ -31,6 +31,8 @@ final class ChatStore {
 
     subscript(id: TutorChat.ID) -> TutorChat? { load()[id] }
 
+    func latest(where matches: (TutorChat) -> Bool) -> TutorChat? { load().values.filter(matches).max { $0.lastOn < $1.lastOn } }
+
     func save(_ chat: TutorChat) {
         _ = load()
         chats?[chat.id] = chat

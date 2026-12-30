@@ -220,6 +220,7 @@ struct StudyView: View {
                 center: CGPoint(x: area.midX + paintingDrag.width, y: area.midY + paintingDrag.height)
             ) {
                 cards(card, deck, in: area, window: window)
+                credit(card, deck, palette, in: stage)
                 ratingNotes(deck, in: stage, window: window)
             } silhouettes: {
                 silhouettes(deck, in: area, window: window)
@@ -484,22 +485,6 @@ struct StudyView: View {
                     .transition(.offset(y: -Self.stageControlsRise))
             }
 
-            // With the chat open, the dock moves over to where it is.
-            if !isFocused, !isTutorShown {
-                ZStack {
-                    // Nothing to credit until some of the painting shows.
-                    if let artwork = deck.painting, card.mastery.progress > 0 {
-                        credit(artwork, palette)
-                            .environment(\.colorScheme, palette.sheetScheme)
-                            .frame(maxWidth: max(120, (stage.width - Self.dockAllowance) / 2), alignment: .leading)
-                            .padding(Spacing.md)
-                    }
-                }
-                .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
-                .offset(x: stage.minX, y: stage.minY)
-                .transition(.offset(y: Self.creditDrop))
-            }
-
             if !session.isComplete {
                 Group {
                     if let preview {
@@ -537,7 +522,7 @@ struct StudyView: View {
                 .offset(x: frame.minX, y: frame.minY)
                 .transition(.offset(x: frame.width + Spacing.xl).combined(with: .opacity))
             } else if !isFocused {
-                TutorButton(tint: palette.control, text: palette.text, muted: palette.muted, hoverLight: palette.hoverLight) { showTutor(true) }
+                TutorButton(tutor: tutor, card: session.activeID ?? stagedID, tint: palette.control, text: palette.text, muted: palette.muted, hoverLight: palette.hoverLight) { showTutor(true) }
                     .environment(\.colorScheme, palette.sheetScheme)
                     .padding(Spacing.md)
                     .frame(width: stage.width, height: stage.height, alignment: .bottomTrailing)
@@ -639,6 +624,24 @@ struct StudyView: View {
         .buttonStyle(.plain)
         // While editing, Escape ends that first. An enlarged image goes first too.
         .keyboardShortcut(editor == nil && enlarged == nil && !isWritingToTutor ? .cancelAction : nil)
+    }
+
+    /// Who made the painting. It slides under the frost as it comes and goes, like the notes, and isn't taken away for the
+    /// same reason. With the chat open, the dock moves over to where it is.
+    @ViewBuilder
+    private func credit(_ card: Card, _ deck: Deck, _ palette: StudyPalette, in stage: CGRect) -> some View {
+        // Nothing to credit until some of the painting shows.
+        if let artwork = deck.painting, card.mastery.progress > 0 {
+            let isShown = !isFocused && !isTutorShown
+            credit(artwork, palette)
+                .environment(\.colorScheme, palette.sheetScheme)
+                .contentTransition(.identity)
+                .accessibilityHidden(!isShown)
+                .frame(maxWidth: max(120, (stage.width - Self.dockAllowance) / 2), alignment: .leading)
+                .padding(Spacing.md)
+                .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
+                .offset(x: stage.minX, y: stage.minY + (isShown ? 0 : Self.creditDrop))
+        }
     }
 
     private func credit(_ artwork: Artwork, _ palette: StudyPalette) -> some View {

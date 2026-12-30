@@ -262,6 +262,55 @@ struct TutorChatTests {
         #expect(!"\(kit.settings.dictionaryRepresentation())".contains(TutorKit.secret))
     }
 
+    // MARK: Commands
+
+    @Test func theMenuOffersUsageFilesAndModels() {
+        #expect(ChatCommand.matching("").map(\.name) == ["Usage", "File", "Gemini Helium", "Gemini Hydrogen", "Gemini Neon", "Gemini Carbon"])
+        #expect(ChatCommand.matching("US") == [.usage] && ChatCommand.matching("cost") == [.usage] && ChatCommand.matching("pic") == [.file])
+        #expect(ChatCommand.matching("h") == [.model(.helium), .model(.hydrogen)] && ChatCommand.matching("gemini n") == [.model(.neon)])
+        #expect(ChatCommand.matching("2").isEmpty)
+    }
+
+    /// Gemini's documentation asks for everything the last model said to be sent on as it was.
+    @Test func aChatCanSwitchModelsPartWay() async throws {
+        let (store, cards) = library()
+        let usage = #""total_input_tokens":1000000,"total_cached_tokens":0,"total_output_tokens":0,"total_thought_tokens":0"#
+        let kit = try TutorKit(FakeGemini(.says("A queue.", usage: usage), .says("A tree.", usage: usage), .says("Hi.", usage: usage)), store: store)
+        kit.tutor.follow(cards[0].id)
+        await kit.ask("Why?")
+        kit.tutor.conversation.use(.carbon)
+        await kit.ask("And then?")
+        #expect(kit.server.requests.map { $0.body.objectValue?["model"] } == ["gemini-helium", "gemini-4-carbon"])
+        #expect(kit.server.requests[1].steps.contains(["type": "thought", "signature": "SIGNED"]))
+        #expect(abs(kit.tutor.conversation.chat.cost - 5.5) < 1e-9)
+
+        // The next card's chat uses it too, and only has what it cost itself. The month has both.
+        kit.tutor.follow(cards[1].id)
+        #expect(kit.tutor.conversation.chat.model == "gemini-4-carbon" && kit.tutor.conversation.chat.cost == 0)
+        await kit.ask("What is it?")
+        #expect(abs(kit.tutor.conversation.chat.cost - 4) < 1e-9 && abs(kit.tutor.spending.spent(in: kit.clock.now) - 9.5) < 1e-9)
+        kit.reopen()
+        kit.tutor.follow(cards[0].id)
+        #expect(kit.tutor.conversation.chat.model == "gemini-4-carbon" && abs(kit.tutor.conversation.chat.cost - 5.5) < 1e-9)
+    }
+
+    /// Until something is written in it, a chat goes by the settings.
+    @Test func anEmptyChatTakesTheModelFromTheSettings() async throws {
+        let (store, cards) = library(), kit = try TutorKit(FakeGemini(.says("A queue.")), store: store)
+        kit.tutor.follow(cards[0].id)
+        kit.settings.set(TutorModel.neon.rawValue, forKey: TutorModel.storageKey)
+        kit.tutor.follow(cards[0].id)
+        #expect(kit.tutor.conversation.chat.model == "gemini-4-neon" && kit.tutor.todaysChat(of: cards[0].id) == nil)
+        await kit.ask("Why?")
+        kit.settings.set(TutorModel.carbon.rawValue, forKey: TutorModel.storageKey)
+        kit.tutor.follow(cards[1].id)
+        kit.tutor.follow(cards[0].id)
+        // The button shows this one's model.
+        #expect(kit.tutor.conversation.chat.model == "gemini-4-neon" && kit.tutor.todaysChat(of: cards[0].id)?.model == "gemini-4-neon")
+        kit.clock.now += 2 * 86_400
+        #expect(kit.tutor.todaysChat(of: cards[0].id) == nil)
+    }
+
     // MARK: Cost
 
     @Test func costsGoByTheModelAndWhatWasReadBefore() {

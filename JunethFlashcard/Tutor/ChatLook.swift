@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The colours of the tutor's panel. On the study screen they're the deck's, as for everything else there.
 struct ChatLook {
+    /// For the `/` menu, which is the editor's.
+    let palette: StudyPalette
     let ink: RGB
     let back: RGB
     let muted: Color
@@ -15,6 +17,7 @@ struct ChatLook {
     let scheme: ColorScheme
 
     init(_ palette: StudyPalette) {
+        self.palette = palette
         ink = palette.card.font
         back = palette.card.card
         muted = palette.muted
