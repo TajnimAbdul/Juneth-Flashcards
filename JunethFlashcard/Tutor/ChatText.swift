@@ -5,10 +5,16 @@ import SwiftUI
 enum ChatTypeset {
     /// The LaTeX of an equation, which is what's copied and quoted.
     static let latex = NSAttributedString.Key("me.abdul.tajnim.JunethFlashcard.latex")
+    /// The colour of the pill behind code in a line.
+    static let pill = NSAttributedString.Key("me.abdul.tajnim.JunethFlashcard.chatPill")
+    /// The room at the ends of a pill, which isn't part of the text.
+    private static let pillEnd = NSAttributedString.Key("me.abdul.tajnim.JunethFlashcard.chatPillEnd")
+    private static let pillRoom: CGFloat = 4.5
+    private static let longestUnbroken = 24
 
     static let body = TextStyle.body
     private static let code = TextStyle(face: .mono, size: 11.5, weight: .medium, lineHeight: 17)
-    private static let gap: CGFloat = 9
+    private static let gap: CGFloat = 12
 
     /// - Parameter hasLinks: Without them, they're words like any other.
     static func text(_ markdown: String, _ look: ChatLook, hasLinks: Bool = true) -> NSAttributedString {
@@ -37,9 +43,9 @@ enum ChatTypeset {
         case .heading(let level, let spans):
             return line(spans, level <= 2 ? .title : .labelLarge, look, spacing: 4, above: 5)
         case .paragraph(let spans):
-            return line(spans, body, look, spacing: next?.isItem == true ? 5 : gap)
+            return line(spans, body, look, spacing: next?.isItem == true ? 8 : gap)
         case .item(let level, let mark, let spans):
-            return item(level, mark, spans, look, spacing: next?.isItem == true ? 4 : gap)
+            return item(level, mark, spans, look, spacing: next?.isItem == true ? 5 : gap)
         case .quote(let spans):
             let block = NSTextBlock()
             block.setContentWidth(100, type: .percentageValueType)
@@ -89,7 +95,7 @@ enum ChatTypeset {
     }
 
     private static func item(_ level: Int, _ mark: String?, _ spans: [ChatMarkdown.Span], _ look: ChatLook, spacing: CGFloat) -> NSAttributedString {
-        let text = NSMutableAttributedString(string: "\(mark ?? (level % 2 == 0 ? "•" : "◦"))\t", attributes: [.font: body.nsFont, .foregroundColor: look.faded.nsColor])
+        let text = NSMutableAttributedString(string: "\(mark ?? (level % 2 == 0 ? "•" : "◦"))\t", attributes: [.font: body.nsFont, .foregroundColor: look.ink.nsColor])
         text.append(words(spans, body, look))
         text.append(NSAttributedString(string: "\n", attributes: [.font: body.nsFont]))
         let style = paragraph(body, spacing: spacing), start = CGFloat(level) * 16, indent = start + (mark == nil ? 14 : 20 + CGFloat(max(0, (mark?.count ?? 0) - 2)) * 8)
@@ -151,7 +157,14 @@ enum ChatTypeset {
                 style.size = (style.size * 0.88).rounded()
                 style.isItalic = false
                 attributes[.font] = style.nsFont
-                attributes[.backgroundColor] = look.codeBack.nsColor
+                attributes[pill] = look.ink.nsColor.withAlphaComponent(0.08)
+                let end = pillEnd(attributes)
+                result.append(end)
+                // A short one stays on one line, in one pill.
+                let code = span.text.replacingOccurrences(of: "\n", with: " ")
+                result.append(NSAttributedString(string: code.count <= longestUnbroken ? code.replacingOccurrences(of: " ", with: "\u{A0}") : code, attributes: attributes))
+                result.append(end)
+                continue
             case .link(let url):
                 attributes[.link] = url
                 attributes[.foregroundColor] = look.link.nsColor
@@ -165,6 +178,16 @@ enum ChatTypeset {
             result.append(NSAttributedString(string: span.text.replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: attributes))
         }
         return result
+    }
+
+    /// A space that no line breaks at, as wide as the room at the end of a pill. So the pill keeps clear of the words
+    /// around it, and starts where the line does.
+    private static func pillEnd(_ attributes: [NSAttributedString.Key: Any]) -> NSAttributedString {
+        let space = "\u{A0}"
+        var attributes = attributes
+        attributes[.kern] = pillRoom - (space as NSString).size(withAttributes: attributes).width
+        attributes[pillEnd] = true
+        return NSAttributedString(string: space, attributes: attributes)
     }
 
     private static func attachment(_ art: EquationArt, _ source: String, side: CGFloat) -> NSAttributedString {
@@ -188,8 +211,9 @@ enum ChatTypeset {
     /// A stretch of an answer as plain text, with its equations as LaTeX.
     static func plain(_ text: NSAttributedString) -> String {
         var result = ""
-        text.enumerateAttribute(latex, in: NSRange(location: 0, length: text.length)) { value, range, _ in
-            result += (value as? String).map { "$\($0)$" } ?? text.attributedSubstring(from: range).string
+        text.enumerateAttributes(in: NSRange(location: 0, length: text.length)) { attributes, range, _ in
+            guard attributes[pillEnd] == nil else { return }
+            result += (attributes[latex] as? String).map { "$\($0)$" } ?? text.attributedSubstring(from: range).string.replacingOccurrences(of: "\u{A0}", with: " ")
         }
         return result.replacingOccurrences(of: "\u{2028}", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -231,6 +255,26 @@ private final class RoundedBlock: NSTextBlock {
         fill.setFill()
         let margin = width(for: .margin, edge: .maxY)
         NSBezierPath(roundedRect: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(0, frame.height - margin)), xRadius: 8, yRadius: 8).fill()
+    }
+}
+
+/// Draws the pills behind code in a line. The system's own background is a box as high as the line.
+private final class PillLayoutManager: NSLayoutManager {
+    override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
+        super.drawBackground(forGlyphRange: glyphs, at: origin)
+        guard let textStorage else { return }
+        textStorage.enumerateAttribute(ChatTypeset.pill, in: characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)) { color, characters, _ in
+            guard let color = color as? NSColor, let font = textStorage.attribute(.font, at: characters.location, effectiveRange: nil) as? NSFont else { return }
+            let glyphs = glyphRange(forCharacterRange: characters, actualCharacterRange: nil)
+            enumerateLineFragments(forGlyphRange: glyphs) { line, _, container, lineGlyphs, _ in
+                let part = NSIntersectionRange(glyphs, lineGlyphs)
+                guard part.length > 0 else { return }
+                let box = self.boundingRect(forGlyphRange: part, in: container), baseline = line.minY + self.location(forGlyphAt: part.location).y
+                let pill = CGRect(x: box.minX, y: baseline - font.ascender - 1, width: box.width, height: font.ascender - font.descender + 2)
+                color.setFill()
+                NSBezierPath(roundedRect: pill.offsetBy(dx: origin.x, dy: origin.y), xRadius: 5, yRadius: 5).fill()
+            }
+        }
     }
 }
 
@@ -279,7 +323,7 @@ struct ChatText: NSViewRepresentable {
 
         init() {
             // The first text system, as only it has tables.
-            let storage = NSTextStorage(), layout = NSLayoutManager(), container = NSTextContainer(size: CGSize(width: 380, height: CGFloat.greatestFiniteMagnitude))
+            let storage = NSTextStorage(), layout = PillLayoutManager(), container = NSTextContainer(size: CGSize(width: 380, height: CGFloat.greatestFiniteMagnitude))
             storage.addLayoutManager(layout)
             layout.addTextContainer(container)
             container.lineFragmentPadding = 0

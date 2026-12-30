@@ -107,4 +107,13 @@ struct ChatMarkdownTests {
         view.setSelectedRange(NSRange(location: 0, length: 0))
         #expect(view.selectedText == nil)
     }
+
+    /// The room at the ends of its pill is only there to be seen.
+    @Test @MainActor func codeInALineIsCopiedAsItWasWritten() {
+        FontLibrary.registerBundledFonts()
+        let view = ChatText.AnswerView()
+        view.show("Use `ORDER BY`, or `=`.", ChatLook(.light))
+        view.setSelectedRange(NSRange(location: 0, length: view.string.utf16.count))
+        #expect(view.selectedText == "Use ORDER BY, or =.")
+    }
 }

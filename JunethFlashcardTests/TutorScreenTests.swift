@@ -240,6 +240,21 @@ extension TypingTests {
         #expect(kit.tutor.conversation.draftPictures.isEmpty)
     }
 
+    /// Anywhere on the box, and not only on its first line.
+    @Test func aClickOnTheBoxStartsWriting() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        try await screen.click(at: CGPoint(x: 400, y: 860))
+        #expect(await screen.becomes { !(screen.window.firstResponder is Composer.Field) })
+        let send = screen.window.convertFromScreen(try #require(screen.find("Send")).frame)
+        try await screen.click(at: CGPoint(x: send.minX - 25, y: screen.window.contentView!.frame.height - send.midY))
+        #expect(await screen.becomes { screen.window.firstResponder is Composer.Field })
+    }
+
     /// The dock and the card move over, so the chat covers neither.
     @Test func theCardMakesRoom() async throws {
         defer { window.close() }

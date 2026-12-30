@@ -5,8 +5,10 @@ struct ChatLook {
     let ink: RGB
     let back: RGB
     let muted: Color
-    /// Behind the panel's text, over glass.
-    let sheet: Color
+    /// The panel itself, which is solid, so that nothing behind it gets in the way of reading.
+    let sheet: RGB
+    /// Washed over the glass that floats above the messages.
+    let glass: Color
     let field: Color
     let border: Color
     let hoverLight: Color
@@ -16,8 +18,10 @@ struct ChatLook {
         ink = palette.card.font
         back = palette.card.card
         muted = palette.muted
-        sheet = palette.menuSheet
+        // As light as the editor's menu.
+        sheet = back.mixed(with: ink, palette.card.isLightOnDark ? 0.09 : 0.02)
         scheme = palette.sheetScheme
+        glass = (palette.card.isLightOnDark ? sheet.mixed(with: ink, 0.06) : sheet.mixed(with: .white, 0.6)).color(0.45)
         field = ink.color(0.06)
         border = ink.color(0.12)
         hoverLight = palette.hoverLight
@@ -30,11 +34,11 @@ struct ChatLook {
 
     var text: Color { ink.color() }
     /// What the learner said.
-    var bubble: Color { ink.color(0.09) }
+    var bubble: Color { ink.color(0.07) }
 
     // Solid, as they're drawn outside SwiftUI.
-    var codeBack: RGB { back.mixed(with: ink, 0.07) }
-    var line: RGB { back.mixed(with: ink, 0.18) }
+    var codeBack: RGB { sheet.mixed(with: ink, 0.07) }
+    var line: RGB { sheet.mixed(with: ink, 0.18) }
     var faded: RGB { ink.mixed(with: back, 0.4) }
     var link: RGB { scheme == .dark ? RGB(0x8AB4FF) : RGB(0x1F5FD1) }
 }

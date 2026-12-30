@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The tutor's chat: a sheet of frosted glass that floats in the bottom right corner.
+/// The tutor's chat: a solid sheet in a ring of glass, that floats in the bottom right corner.
 struct TutorPanel: View {
     let tutor: Tutor
     let look: ChatLook
@@ -16,6 +16,8 @@ struct TutorPanel: View {
     /// What's selected in one of the answers.
     @State private var selection: Selection?
     @State private var isChoosingPicture = false
+    /// The room that the box to write in takes at the bottom, over the messages.
+    @State private var composerHeight: CGFloat = 0
 
     private struct Selection: Equatable {
         let message: TutorChat.Message.ID
@@ -26,6 +28,7 @@ struct TutorPanel: View {
     static let margin: CGFloat = 16
 
     private var conversation: Conversation { tutor.conversation }
+    private var canWrite: Bool { tutor.canCarryOn(conversation.chat) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,8 +40,10 @@ struct TutorPanel: View {
                 }
                 .transition(.opacity)
             } else {
-                messages.transition(.opacity)
-                if tutor.canCarryOn(conversation.chat) { bottom } else { earlierNote }
+                messages
+                    .overlay(alignment: .bottom) { if canWrite { bottom } }
+                    .transition(.opacity)
+                if !canWrite { earlierNote }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -65,31 +70,40 @@ struct TutorPanel: View {
     // MARK: Top
 
     private var header: some View {
-        HStack(spacing: Spacing.xs) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(isListShown ? "Earlier chats" : "Tutor").textStyle(.title)
-                if !isListShown, conversation.chat.cardID != nil || !conversation.chat.messages.isEmpty {
-                    Text(conversation.chat.title).textStyle(.labelSmall).foregroundStyle(look.muted).lineLimit(1)
+        ZStack {
+            Text(title)
+                .textStyle(.label)
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(height: 26)
+                .background(look.field, in: .capsule)
+                .overlay(Capsule().strokeBorder(look.border))
+                // Stays in the middle, clear of the buttons on both sides.
+                .padding(.horizontal, isNewShown ? 68 : 38)
+            HStack(spacing: Spacing.xs) {
+                icon(isListShown ? "chevron.left" : "line.3.horizontal", isListShown ? "Back to the chat" : "Earlier chats") {
+                    withAnimation(Motion.queue) { isListShown.toggle() }
                 }
+                Spacer(minLength: 0)
+                if isNewShown { icon("square.and.pencil", "New chat") { tutor.startNew() } }
+                icon("arrow.down.right.and.arrow.up.left", "Close", action: close)
             }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: Spacing.sm)
-            if !isListShown, conversation.chat.cardID == nil, !conversation.chat.messages.isEmpty {
-                icon("square.and.pencil", "New chat") { tutor.startNew() }
-            }
-            icon(isListShown ? "bubble.left" : "clock.arrow.circlepath", isListShown ? "Back to the chat" : "Earlier chats") {
-                withAnimation(Motion.queue) { isListShown.toggle() }
-            }
-            icon("xmark", "Close", action: close)
         }
-        .padding(.leading, Self.margin)
-        .padding(.trailing, Spacing.sm)
-        .frame(height: 52)
+        .padding(.horizontal, 12)
+        .frame(height: 54)
     }
+
+    private var title: String {
+        if isListShown { return "Earlier chats" }
+        let title = conversation.chat.title
+        return title.isEmpty || conversation.chat.cardID == nil && conversation.chat.messages.isEmpty ? "Tutor" : title
+    }
+
+    private var isNewShown: Bool { !isListShown && conversation.chat.cardID == nil && !conversation.chat.messages.isEmpty }
 
     private func icon(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .semibold)).frame(width: 30, height: 30).lightsUp(in: .circle, look.hoverLight)
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).lightsUp(in: .circle, look.hoverLight)
         }
         .buttonStyle(.plain)
         .help(name)
@@ -131,10 +145,11 @@ struct TutorPanel: View {
                 if conversation.isLookingForDuplicates { ThinkingDots(look: look, activity: "Looking for duplicates") }
             }
             .padding(.horizontal, Self.margin)
-            .padding(.top, Spacing.xs)
-            .padding(.bottom, Spacing.md)
+            .padding(.top, Spacing.sm)
+            .padding(.bottom, Spacing.md + (canWrite ? composerHeight : 0))
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .contentMargins(.bottom, canWrite ? composerHeight : 0, for: .scrollIndicators)
         // Stays at the end as an answer is written, until the learner scrolls away.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
@@ -142,8 +157,13 @@ struct TutorPanel: View {
         .scrollIndicators(.automatic)
         .mask(alignment: .top) {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 8)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12)
                 Color.black
+                // They show through the top of the glass, and are gone before its lower edge.
+                if canWrite {
+                    LinearGradient(stops: [.init(color: .black, location: 0.2), .init(color: .clear, location: 0.8)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: composerHeight)
+                }
             }
         }
         .id(conversation.id)
@@ -188,22 +208,23 @@ struct TutorPanel: View {
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .lightsUp(in: .capsule, look.hoverLight)
-                        .background(look.field, in: .capsule)
+                        .modifier(FloatingGlass(shape: .capsule, look: look))
                 }
                 .buttonStyle(.plain)
                 .transition(.opacity)
             }
             composer
-            caption
+                .padding(.bottom, 12)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
         }
         .padding(.horizontal, 12)
-        .padding(.bottom, 10)
         .animation(Motion.state, value: selection)
     }
 
     private var composer: some View {
         @Bindable var conversation = conversation
-        return VStack(alignment: .leading, spacing: Spacing.sm) {
+        let shape = RoundedRectangle(cornerRadius: 20)
+        return VStack(alignment: .leading, spacing: 10) {
             if let quote = conversation.draftQuote {
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     QuoteBar(text: quote, look: look)
@@ -222,45 +243,74 @@ struct TutorPanel: View {
                     }
                 }
             }
-            HStack(alignment: .bottom, spacing: Spacing.sm) {
+            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: close, addImages: add)
+                .overlay(alignment: .topLeading) {
+                    if conversation.draft.isEmpty {
+                        Text("Ask the tutor").font(Font(TextStyle.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .padding(.horizontal, Spacing.xs)
+            HStack(spacing: Spacing.sm) {
                 Button { isChoosingPicture = true } label: {
-                    Image(systemName: "photo").font(.system(size: 14, weight: .medium)).foregroundStyle(look.muted).frame(width: 26, height: 26).lightsUp(in: .circle, look.hoverLight)
+                    Image(systemName: "plus")
+                        .font(.system(size: 13, weight: .medium))
+                        .frame(width: Self.buttonSize, height: Self.buttonSize)
+                        .lightsUp(in: .circle, look.hoverLight)
+                        .background(look.field, in: .circle)
                 }
                 .buttonStyle(.plain)
                 .help("Add a picture. You can also paste one.")
                 .accessibilityLabel("Add a picture")
-
-                Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: close, addImages: add)
-                    .overlay(alignment: .topLeading) {
-                        if conversation.draft.isEmpty {
-                            Text("Ask the tutor").font(Font(TextStyle.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                    .padding(.vertical, 2)
-
+                modelButton
+                Spacer(minLength: 0)
                 sendButton
             }
         }
-        .padding(.horizontal, Spacing.sm)
-        .padding(.vertical, 7)
-        .background(look.field, in: .rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(look.border.opacity(isWriting ? 1 : 0.6)))
+        .padding(.horizontal, 10)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        // A click anywhere on it starts writing. It's a button, as the panel lets no taps through.
+        .background {
+            Button { isWriting = true } label: { Color.clear.contentShape(shape) }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+        }
+        .modifier(FloatingGlass(shape: shape, look: look))
     }
+
+    private static let buttonSize: CGFloat = 28
 
     private var sendButton: some View {
         let isAnswering = conversation.isAnswering, isOn = isAnswering || conversation.canSend
         return Button { isAnswering ? conversation.stop() : send() } label: {
             Image(systemName: isAnswering ? "stop.fill" : "arrow.up")
-                .font(.system(size: isAnswering ? 10 : 13, weight: .bold))
-                .foregroundStyle(look.back.color())
-                .frame(width: 26, height: 26)
+                .font(.system(size: isAnswering ? 10 : 13, weight: .semibold))
+                .foregroundStyle(isOn ? look.back.color() : look.muted)
+                .frame(width: Self.buttonSize, height: Self.buttonSize)
                 .lightsUp(in: .circle, look.back.color(0.2))
-                .background(look.text.opacity(isOn ? 1 : 0.3), in: .circle)
+                .background(isOn ? look.text : look.field, in: .circle)
         }
         .buttonStyle(.plain)
         .disabled(!isOn)
         .help(isAnswering ? "Stop" : "Send")
         .accessibilityLabel(isAnswering ? "Stop answering" : "Send")
+    }
+
+    /// The model, and what the chat has cost. Both the model and the monthly limit are in the settings.
+    private var modelButton: some View {
+        let name = TutorModel(rawValue: conversation.chat.model)?.name ?? "", cost = conversation.chat.cost
+        return Button(action: openSettings) {
+            Text(cost > 0 ? "\(name) · \(cost.dollarText)" : name)
+                .textStyle(.labelSmall)
+                .foregroundStyle(look.muted)
+                .lineLimit(1)
+                .padding(.horizontal, 11)
+                .frame(height: Self.buttonSize)
+                .lightsUp(in: .capsule, look.hoverLight)
+                .background(look.field, in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .help("Choose the model in the settings. The cost is what this chat costs on Gemini's paid tier; on the free tier, it's free.")
     }
 
     private func remove(_ name: String, action: @escaping () -> Void) -> some View {
@@ -270,19 +320,6 @@ struct TutorPanel: View {
         .buttonStyle(.plain)
         .help(name)
         .accessibilityLabel(name)
-    }
-
-    /// The model, and what the chat has cost.
-    private var caption: some View {
-        HStack(spacing: 0) {
-            Text(TutorModel(rawValue: conversation.chat.model)?.name ?? "")
-            if conversation.chat.cost > 0 { Text(" · \(conversation.chat.cost.dollarText)") }
-        }
-        .textStyle(.labelSmall)
-        .foregroundStyle(look.muted)
-        .padding(.leading, Spacing.sm)
-        .help("What this chat costs on Gemini's paid tier. On the free tier, it's free.")
-        .accessibilityElement(children: .combine)
     }
 
     private var earlierNote: some View {
@@ -307,7 +344,7 @@ struct TutorPanel: View {
     }
 }
 
-/// A sheet of frosted glass in a ring of clear glass, like the editor's menu.
+/// A solid sheet in a ring of clear glass, like the editor's menu.
 private struct TutorGlass: ViewModifier {
     let look: ChatLook
 
@@ -316,13 +353,36 @@ private struct TutorGlass: ViewModifier {
     func body(content: Content) -> some View {
         let sheet = RoundedRectangle(cornerRadius: Radius.card), glass = RoundedRectangle(cornerRadius: Radius.card + Self.rim)
         content
-            .background(look.sheet, in: sheet)
+            .background(look.sheet.color(), in: sheet)
             .clipShape(sheet)
             .overlay(sheet.strokeBorder(look.border.opacity(0.8), lineWidth: 0.5))
-            .glassEffect(.regular, in: sheet)
             .padding(Self.rim)
             .contentShape(glass)
-            .glassEffect(.clear, in: glass)
+            // Behind the sheet and not around it, as what's written in is glass too.
+            .background { Color.clear.glassEffect(.clear, in: glass) }
+    }
+}
+
+/// Glass that floats over the messages, with a soft shadow around it.
+private struct FloatingGlass<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let look: ChatLook
+
+    func body(content: Content) -> some View {
+        content
+            // The wash keeps it as light as the panel, as the glass alone is greyer. Clear glass hides more of the text
+            // under it than this does.
+            .background(look.glass, in: shape)
+            .glassEffect(.regular, in: shape)
+            .overlay(shape.strokeBorder(look.border, lineWidth: 0.5).allowsHitTesting(false))
+            .background {
+                // Only around the glass, or it would darken what shows through.
+                shape.fill(.black)
+                    .shadow(color: .black.opacity(look.scheme == .dark ? 0.4 : 0.16), radius: 12, y: 4)
+                    .overlay(shape.fill(.black).blendMode(.destinationOut))
+                    .compositingGroup()
+                    .allowsHitTesting(false)
+            }
     }
 }
 
@@ -370,9 +430,10 @@ private struct LearnersMessage: View {
             ForEach(message.pictures, id: \.file) { ChatPicture(picture: $0, height: 160) }
             if !message.text.isEmpty { Text(message.text).textStyle(.body).textSelection(.enabled) }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(look.bubble, in: .rect(cornerRadius: Radius.tile))
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(look.bubble, in: .rect(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(look.border))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 40)
         .accessibilityElement(children: .combine)

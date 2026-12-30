@@ -106,8 +106,10 @@ struct Composer: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard coordinator?.parent.isFocused == true else { return }
-            window?.makeFirstResponder(self)
+            guard let window, let coordinator, coordinator.parent.isFocused else { return }
+            // Or it wouldn't be noticed when the keyboard should go back before anything is written.
+            coordinator.wasFocused = true
+            window.makeFirstResponder(self)
         }
 
         // Once SwiftUI is done with what it's doing, as this can be in the middle of an update.
