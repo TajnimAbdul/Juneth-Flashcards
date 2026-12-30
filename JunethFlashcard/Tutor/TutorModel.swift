@@ -20,6 +20,9 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
 
     var id: Self { self }
 
+    /// What Claude Code calls it.
+    var claudeName: String { String(rawValue.dropFirst("claude-".count)) }
+
     var name: String {
         switch self {
         case .helium: "Gemini Helium"
@@ -78,9 +81,15 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
             + Double(usage.output + usage.thought) * prices.output) / 1_000_000
     }
 
-    /// The one the learner chose, unless it's Claude and that isn't set up on this Mac.
+    /// The one the learner chose, unless it's Claude and that's off or isn't set up on this Mac.
     static func current(in defaults: UserDefaults, from offered: [TutorModel] = gemini) -> TutorModel {
-        defaults.string(forKey: storageKey).flatMap(TutorModel.init).flatMap { offered.contains($0) ? $0 : nil } ?? standard
+        chosen(defaults.string(forKey: storageKey).flatMap(TutorModel.init), from: offered)
+    }
+
+    /// Until they choose, it's the cheapest one: Claude Haiku goes by a plan that's paid for already.
+    static func chosen(_ model: TutorModel?, from offered: [TutorModel]) -> TutorModel {
+        if let model, offered.contains(model) { return model }
+        return offered.contains(.haiku) ? .haiku : standard
     }
 }
 

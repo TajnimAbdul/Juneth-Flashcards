@@ -37,6 +37,8 @@ nonisolated final class FakeClaude: @unchecked Sendable {
     private let lock = NSLock()
     private var answers: [[Act]]
     private var received: [Request] = []
+    private var forms: [[Act]] = []
+    private var formsReceived: [Request] = []
     private var given: [(name: String, text: String, isError: Bool)] = []
     private var listed: [[Value]] = []
     private var stops = 0
@@ -46,6 +48,11 @@ nonisolated final class FakeClaude: @unchecked Sendable {
     init(_ answers: [Act]..., isInPlace: Bool = true) { (self.answers, isThere) = (answers, isInPlace) }
 
     var requests: [Request] { lock.withLock { received } }
+    /// Those for prerequisites, which are kept apart as in `FakeGemini`. Without an answer for them, it's busy.
+    var formRequests: [Request] { lock.withLock { formsReceived } }
+    func addForm(_ acts: Act...) { lock.withLock { forms.append(acts) } }
+    /// Fills in the form with this JSON.
+    func addForm(_ json: String) { addForm(.uses([(ClaudeCode.form, json)])) }
     /// What the app's tools gave back.
     var results: [(name: String, text: String, isError: Bool)] { lock.withLock { given } }
     /// The tools it was offered each time.
@@ -67,16 +74,21 @@ nonisolated final class FakeClaude: @unchecked Sendable {
         guard let ticket = await lines.next(), let line = await lines.next() else { return }
         let message = try JSONDecoder().decode(Value.self, from: line).objectValue
         let request = Request(arguments: arguments, ticket: String(decoding: ticket, as: UTF8.self), content: message?["message"]?.objectValue?["content"]?.arrayValue ?? [])
-        let acts: [Act] = lock.withLock {
-            received.append(request)
-            return answers.isEmpty ? [.dies] : answers.removeFirst()
-        }
         func write(_ line: String) { try? output.write(contentsOf: Data((line + "\n").utf8)) }
         func event(_ event: String) { write(#"{"type":"stream_event","event":\#(event),"parent_tool_use_id":null}"#) }
 
         _ = try await ask(request, #"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
         let offered = try await ask(request, #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)?["tools"]?.arrayValue ?? []
-        lock.withLock { listed.append(offered) }
+        let isForm = offered.compactMap { $0.objectValue?["name"]?.stringValue } == [ClaudeCode.form]
+        let acts: [Act] = lock.withLock {
+            if isForm {
+                formsReceived.append(request)
+                return forms.isEmpty ? [.fails(code: "overloaded", message: "Busy")] : forms.removeFirst()
+            }
+            received.append(request)
+            listed.append(offered)
+            return answers.isEmpty ? [.dies] : answers.removeFirst()
+        }
         write(#"{"type":"system","subtype":"init","tools":["WebSearch"]}"#)
         for act in acts {
             switch act {

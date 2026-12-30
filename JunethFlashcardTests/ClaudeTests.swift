@@ -53,7 +53,7 @@ struct ClaudeTests {
 
         // Without it, as on any other Mac, there's no trace of Claude, also if it was chosen before.
         claude.isInPlace = false
-        #expect(kit.tutor.models == TutorModel.gemini && kit.tutor.currentModel == .helium)
+        #expect(kit.tutor.models == TutorModel.gemini && kit.tutor.currentModel == .helium && !kit.tutor.hasClaude)
         kit.tutor.conversation.catchUp()
         #expect(kit.tutor.conversation.chat.model == "gemini-helium")
         #expect(ChatCommand.matching("clau", models: kit.tutor.models).isEmpty)
@@ -70,7 +70,46 @@ struct ClaudeTests {
             defer { window.close() }
             for _ in 0..<50 where window.control(detail) == nil { try await Task.sleep(for: .milliseconds(50)) }
             #expect(window.control(detail) != nil && window.control(other) == nil)
+            #expect((window.control("Use your Claude plan") != nil) == isInPlace)
         }
+    }
+
+    @Test func itCanBeTurnedOff() async throws {
+        let claude = FakeClaude([.says(["Hi."])]), kit = try kit(claude, FakeGemini(.says("Hello."), .says("Hey.")))
+        await kit.ask("Hint?")
+        kit.tutor.isClaudeOn = false
+        #expect(kit.tutor.canHaveClaude && kit.tutor.models == TutorModel.gemini && kit.tutor.currentModel == .helium)
+        // A chat that Claude has begun says so, and Gemini can go on with it.
+        await kit.ask("And now?")
+        #expect(problem(kit)?.contains("turn it on in the settings") == true && kit.tutor.conversation.offer == .gemini && claude.requests.count == 1)
+        kit.tutor.conversation.askGemini()
+        await kit.settle()
+        #expect(kit.answers == ["Hi.", "Hello."])
+        kit.tutor.follow(store.deck(deck.id)!.cards[1].id)
+        #expect(kit.tutor.conversation.chat.model == "gemini-helium")
+
+        // It stays that way, and what was chosen is still there once it's on again.
+        kit.reopen()
+        #expect(!kit.tutor.isClaudeOn)
+        kit.tutor.isClaudeOn = true
+        #expect(kit.tutor.currentModel == .haiku)
+    }
+
+    @Test func haikuTakesOverFromHeliumOnce() throws {
+        let claude = FakeClaude(isInPlace: false), kit = try TutorKit(FakeGemini(), store: store, claude: claude.code)
+        #expect(kit.tutor.currentModel == .helium)
+        // Without a choice, or with the one that was the standard until there was a switch.
+        claude.isInPlace = true
+        #expect(kit.tutor.currentModel == .haiku)
+        kit.settings.set("gemini-helium", forKey: TutorModel.storageKey)
+        kit.reopen()
+        #expect(kit.tutor.currentModel == .haiku)
+        // From then on, choosing Helium is a choice. So is any other.
+        kit.settings.set("gemini-helium", forKey: TutorModel.storageKey)
+        kit.reopen()
+        #expect(kit.tutor.currentModel == .helium && kit.tutor.hasClaude)
+        kit.settings.set("gemini-4-neon", forKey: TutorModel.storageKey)
+        #expect(kit.tutor.currentModel == .neon)
     }
 
     // MARK: What it's told
@@ -100,23 +139,55 @@ struct ClaudeTests {
         #expect(kit.server.requests.isEmpty && kit.server.formRequests.isEmpty)
     }
 
-    @Test func geminiWorksOutThePrerequisitesFirst() async throws {
-        let claude = FakeClaude([.says(["Hi."])]), gemini = FakeGemini(), kit = try kit(claude, gemini, model: .opus)
-        gemini.addForm(PrerequisiteTests.needs([("what a cycle is", [])]))
-        gemini.addForm(PrerequisiteTests.matches())
+    /// Whichever model the chat has, and without a Gemini key.
+    @Test(arguments: [TutorModel.opus, .helium]) func claudeWorksOutThePrerequisitesFirst(model: TutorModel) async throws {
+        let picture = try #require(store.pictures.add(TestImage.data(40, 20)))
+        store.write([Block(.title, "What is a tree?"), .image(picture)], on: .front, of: card.id)
+        let known = store.topic(named: "what a cycle is"), claude = FakeClaude([.says(["Hi."])]), gemini = FakeGemini(.says("Hi.")), kit = try kit(claude, gemini, model: model, hasKey: model == .helium)
+        // One that doesn't fit the form is sent back, and it tries again.
+        claude.addForm(.uses([("answer", #"{"title":"Trees"}"#)]), .uses([("answer", #"{"title":"Trees in graphs","prerequisites":[{"name":"cycles in a graph","other_names":["loops"]}],"teaches":[]}"#)]))
+        claude.addForm(#"{"matches":[{"needed":1,"item":1}],"taught":[],"same":[]}"#)
         await kit.ask("Explain")
-        #expect(gemini.formRequests.first?.body.objectValue?["model"] == "gemini-helium" && gemini.requests.isEmpty)
-        #expect(claude.requests.first?.model == "opus" && claude.requests.first?.texts.first?.contains("what a cycle is") == true)
-        #expect(store.card(card.id)?.prerequisites?.count == 1)
+        #expect(kit.answers == ["Hi."] && store.card(card.id)?.prerequisites == [.topic(known.id)] && store.card(card.id)?.name == "Trees in graphs")
+        #expect(gemini.formRequests.isEmpty && kit.tutor.prerequisites.states.isEmpty)
+
+        let forms = claude.formRequests
+        try #require(forms.count == 2)
+        #expect(forms.map(\.model) == ["sonnet", "haiku"] && forms.allSatisfy { $0.instructions.contains("calling the tool answer once") })
+        #expect(forms[0].text.contains(AssumedKnowledge.checklist) && forms[0].content.last?.objectValue?["type"] == "image" && !forms[0].text.contains("<learner>"))
+        #expect(forms[1].text.contains("1. Topic: what a cycle is") && claude.results.first?.text.contains("doesn't fit") == true)
+        // It costs nothing, and doesn't count for the month. Only Gemini's own answer does.
+        #expect((kit.tutor.conversation.chat.cost == 0) == model.isClaude && (kit.tutor.spending.spent(in: kit.clock.now) == 0) == model.isClaude)
+        let opening = model.isClaude ? claude.requests.first?.texts.first : gemini.requests.first?.said.first
+        #expect(opening?.contains("what a cycle is") == true)
     }
 
-    @Test func itWorksWithoutAGeminiKey() async throws {
-        let claude = FakeClaude([.says(["Hi."])]), kit = try kit(claude, hasKey: false)
+    @Test func geminiWorksThemOutWhileClaudeIsOff() async throws {
+        let claude = FakeClaude(), gemini = FakeGemini(.says("Hi.")), kit = try kit(claude, gemini)
+        kit.tutor.isClaudeOn = false
+        kit.tutor.follow(card.id)
+        gemini.addForm(PrerequisiteTests.needs([("what a cycle is", [])]))
+        gemini.addForm(PrerequisiteTests.matches())
+        #expect(kit.tutor.prerequisites.canWork)
+        try await kit.tutor.prerequisites.find(card.id)
+        #expect(gemini.formRequests.first?.body.objectValue?["model"] == "gemini-helium" && claude.formRequests.isEmpty && store.card(card.id)?.prerequisites?.count == 1)
+        try kit.key.remove()
+        #expect(!kit.tutor.prerequisites.canWork)
+        kit.tutor.isClaudeOn = true
+        #expect(kit.tutor.prerequisites.canWork)
+    }
+
+    /// It isn't Gemini's turn then, as that would cost something without asking.
+    @Test func whenItCantWorkThemOutTheChatGoesOn() async throws {
+        let claude = FakeClaude([.says(["Hi."])]), kit = try kit(claude)
+        claude.addForm(.limit(resets: 1_790_000_000), .fails(code: "rate_limit", message: "You've hit your limit"))
+        try? await kit.tutor.prerequisites.find(card.id)
+        guard case .failed(let problem) = kit.tutor.prerequisites.states[card.id] else { return #expect(Bool(false), "It didn't fail") }
+        #expect(problem.contains("used up your Claude plan") && store.card(card.id)?.prerequisites == nil)
         await kit.ask("Explain")
-        #expect(kit.answers == ["Hi."] && kit.server.formRequests.isEmpty)
         // It works them out itself then.
+        #expect(kit.answers == ["Hi."] && kit.server.formRequests.isEmpty && claude.formRequests.count == 2)
         #expect(claude.requests.first?.texts.first?.contains("Do that with set_prerequisites") == true)
-        #expect(kit.tutor.prerequisites.states.isEmpty)
     }
 
     // MARK: Its tools

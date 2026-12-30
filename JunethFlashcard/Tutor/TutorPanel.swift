@@ -30,8 +30,8 @@ struct TutorPanel: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// What a new chat would have.
-    @AppStorage private var model: TutorModel
+    /// What the learner chose for new chats.
+    @AppStorage private var model: TutorModel?
 
     init(
         tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, hasSeenAnswer: @escaping () -> Bool, openSettings: @escaping () -> Void,
@@ -40,7 +40,7 @@ struct TutorPanel: View {
         (self.tutor, self.look, _isWriting, self.hasSeenAnswer) = (tutor, look, isWriting, hasSeenAnswer)
         (self.openSettings, self.close) = (openSettings, close)
         (_isListShown, _isUsageShown) = (State(initialValue: isListShown), State(initialValue: isUsageShown))
-        _model = AppStorage(wrappedValue: .standard, TutorModel.storageKey, store: tutor.settings)
+        _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
     }
 
     static let idealWidth: CGFloat = 420
@@ -74,7 +74,7 @@ struct TutorPanel: View {
         .environment(\.colorScheme, look.scheme)
         .foregroundStyle(look.text)
         // Changed in the settings, which are over the chat.
-        .onChange(of: model) { conversation.catchUp() }
+        .onChange(of: TutorModel.chosen(model, from: tutor.models)) { conversation.catchUp() }
         .onChange(of: conversation.id) {
             selection = nil
             isListShown = false

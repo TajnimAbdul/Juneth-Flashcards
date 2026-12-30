@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// What the learner should know before a card: other cards, then what's in their memory bank, then what isn't. The first
-/// time it's shown for a card, Gemini starts working that out.
+/// time it's shown for a card, the AI starts working that out.
 struct PrerequisiteList: View {
     struct Look {
         var text = Color.ink
@@ -38,7 +38,7 @@ struct PrerequisiteList: View {
                         note("Write the card first. Then the tutor can work out what to know before it.")
                     } else if store.cardBeingWritten == id {
                         note("Once you've finished writing, the tutor works out what to know before this card.")
-                    } else if finder?.hasKey != true {
+                    } else if finder?.canWork != true {
                         note("The tutor works these out, and needs your Gemini API key for that.")
                         button("Add your key", action: showSettings)
                     } else {
@@ -170,7 +170,7 @@ struct RedoPrerequisitesButton: View {
     @Environment(\.tutor) private var tutor
 
     var body: some View {
-        if let finder = tutor?.prerequisites, finder.hasKey, finder.states[id] == nil, store.card(id)?.prerequisites != nil {
+        if let finder = tutor?.prerequisites, finder.canWork, finder.states[id] == nil, store.card(id)?.prerequisites != nil {
             Button { finder.start(id) } label: {
                 Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .semibold)).foregroundStyle(look.text)
                     .frame(width: 26, height: 26).lightsUp(in: .circle, look.hoverLight)

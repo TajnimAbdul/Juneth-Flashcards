@@ -270,7 +270,7 @@ private struct TutorSettings: View {
 
     /// `nil` for the standard one.
     @AppStorage(TutorPrompt.storageKey) private var prompt: String?
-    @AppStorage(TutorModel.storageKey) private var model = TutorModel.standard
+    @AppStorage(TutorModel.storageKey) private var model: TutorModel?
     /// Zero for none.
     @AppStorage(TutorSpending.limitKey) private var limit = 0.0
     @Environment(\.tutor) private var tutor
@@ -291,8 +291,15 @@ private struct TutorSettings: View {
             Text(problem ?? "")
         }
 
-        if let tutor { CraftRow(craft: tutor.craft, hasClaude: tutor.models.contains(where: \.isClaude)) }
-        let models = tutor?.models ?? TutorModel.gemini, chosen = models.contains(model) ? model : .standard
+        // Without the script, there's no trace of Claude.
+        if let tutor, tutor.canHaveClaude {
+            @Bindable var tutor = tutor
+            SettingRow(title: "Use your Claude plan", detail: "Claude answers new chats and works out what to know before a card, so you don't pay for Gemini. It's limited by your plan. Your cards and what you ask go to Anthropic. Only Gemini can watch videos.") {
+                Toggle("Use your Claude plan", isOn: $tutor.isClaudeOn).toggleStyle(.switch).labelsHidden()
+            }
+        }
+        if let tutor { CraftRow(craft: tutor.craft, hasClaude: tutor.hasClaude) }
+        let models = tutor?.models ?? TutorModel.gemini, chosen = TutorModel.chosen(model, from: models)
         SettingRow(title: "Model", detail: "\(chosen.detail) New chats use it.") {
             ChoiceMenu(name: "Model", choices: models, choice: Binding { chosen } set: { model = $0 }) { $0.name }
         }

@@ -31,7 +31,7 @@ nonisolated struct ClaudeCode: Sendable {
     }
 
     enum Failure: LocalizedError, Hashable {
-        case notSetUp, notInstalled, signedOut, modelNotInPlan, offline, busy, cutOff, tooLong
+        case notSetUp, turnedOff, notInstalled, signedOut, modelNotInPlan, offline, busy, cutOff, tooLong
         case usedUp(until: Date?)
         case video
         case other(String)
@@ -39,6 +39,7 @@ nonisolated struct ClaudeCode: Sendable {
         var errorDescription: String? {
             switch self {
             case .notSetUp: "Claude isn't set up on this Mac."
+            case .turnedOff: "Claude is off. You can turn it on in the settings."
             case .notInstalled: "Claude Code isn't installed on this Mac."
             case .signedOut: "Claude Code is signed out. Open Terminal, write “claude” and sign in, then try again."
             case .modelNotInPlan: "Your Claude plan doesn't have this model. Write / to choose another."
@@ -101,6 +102,32 @@ nonisolated struct ClaudeCode: Sendable {
             stream.onTermination = { _ in task.cancel() }
         }
     }
+
+    /// Asks for something in a certain form, which is how the one tool it's given has to be filled in.
+    /// - Parameter content: As in a step of the chat, but written by the app.
+    func fill<Answer: Decodable>(_ form: Value, model: String, instructions: String, content: [Value], picture: (String) -> (data: Data, type: String)?) async throws -> Answer {
+        func read(_ call: ToolCall) -> Answer? {
+            guard let data = try? JSONEncoder().encode(Value.object(call.arguments)) else { return nil }
+            return try? JSONDecoder().decode(Answer.self, from: data)
+        }
+        let request = Request(
+            model: model, instructions: "\(instructions)\n\nGive your answer by calling the tool \(Self.form) once. Don't search the web, and write nothing else.",
+            content: content.compactMap { ClaudeSteps.part($0, picture: picture) },
+            tools: [["type": "function", "name": .string(Self.form), "description": "Takes your answer.", "parameters": form]]
+        )
+        let answers = answer(request) { call in
+            // If it does fit, Claude has been stopped by now.
+            ToolReply(text: "This doesn't fit the form. Fill in everything it asks for, and call the tool again.", isError: true)
+        }
+        for try await case .wants(let call) in answers where call.tool == Self.form {
+            // There's nothing more to wait for, and ending this stops Claude Code.
+            if let answer = read(call) { return answer }
+        }
+        try Task.checkCancellation()
+        throw Failure.cutOff
+    }
+
+    static let form = "answer"
 
     private func read(_ request: Request, use: @escaping @Sendable (ToolCall) async -> ToolReply, pass: (Event) -> Void) async throws {
         guard isInPlace() else { throw Failure.notSetUp }
@@ -308,17 +335,9 @@ nonisolated enum ClaudeSteps {
         steps.compactMap(\.objectValue).flatMap { step -> [Value] in
             switch step["type"]?.stringValue {
             case "user_input":
-                return (step["content"]?.arrayValue ?? []).compactMap(\.objectValue).compactMap { part in
-                    switch part["type"]?.stringValue {
-                    case "text":
-                        let text = part["text"]?.stringValue ?? ""
-                        return Self.text(text.hasPrefix("<app>") ? text : "<learner>\n\(text)\n</learner>")
-                    case "image":
-                        guard let image = part["file"]?.stringValue.flatMap(picture) else { return nil }
-                        return ["type": "image", "source": ["type": "base64", "media_type": .string(image.type), "data": .string(image.data.base64EncodedString())]]
-                    case "video": return Self.text("<app>\nThey sent a video that you can't watch: \(part["uri"]?.stringValue ?? "")\n</app>")
-                    default: return nil
-                    }
+                return (step["content"]?.arrayValue ?? []).compactMap { part in
+                    guard let text = part.objectValue?["text"]?.stringValue, !text.hasPrefix("<app>") else { return Self.part(part, picture: picture) }
+                    return Self.text("<learner>\n\(text)\n</learner>")
                 }
             case "model_output":
                 let text = (step["content"]?.arrayValue ?? []).compactMap { $0.objectValue?["text"]?.stringValue }.joined()
@@ -334,6 +353,19 @@ nonisolated enum ClaudeSteps {
                     + (step["is_whole"] == false ? [Self.text("<app>\nThen something went wrong. Go on from there, and don't do anything twice.\n</app>")] : [])
             default: return []
             }
+        }
+    }
+
+    /// One part of a message, in Claude's form. `nil` for an image whose file is gone.
+    static func part(_ part: Value, picture: (String) -> (data: Data, type: String)?) -> Value? {
+        guard let part = part.objectValue else { return nil }
+        switch part["type"]?.stringValue {
+        case "text": return text(part["text"]?.stringValue ?? "")
+        case "image":
+            guard let image = part["file"]?.stringValue.flatMap(picture) else { return nil }
+            return ["type": "image", "source": ["type": "base64", "media_type": .string(image.type), "data": .string(image.data.base64EncodedString())]]
+        case "video": return text("<app>\nThey sent a video that you can't watch: \(part["uri"]?.stringValue ?? "")\n</app>")
+        default: return nil
         }
     }
 

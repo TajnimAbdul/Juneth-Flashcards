@@ -32,9 +32,16 @@ final class Tutor {
         (self.claude, self.duplicates, self.videoExists) = (claude, duplicates, videoExists)
         self.craft = craft ?? Craft(keychain: Craft.standardKeychain, settings: settings)
         spending = TutorSpending(settings: settings)
-        prerequisites = PrerequisiteFinder(store: store, key: key, spending: spending, gemini: gemini, now: now)
+        isClaudeOn = settings.object(forKey: Self.claudeKey) as? Bool ?? true
+        if claude.isInPlace(), settings.object(forKey: Self.claudeKey) == nil {
+            // The first time there's a switch for it. Helium was the standard model then, and Claude takes over from it.
+            settings.set(true, forKey: Self.claudeKey)
+            if settings.string(forKey: TutorModel.storageKey) == TutorModel.standard.rawValue { settings.removeObject(forKey: TutorModel.storageKey) }
+        }
+        prerequisites = PrerequisiteFinder(store: store, key: key, spending: spending, gemini: gemini, claude: claude, now: now)
         conversation = Conversation(TutorChat(title: "", model: "", startedOn: now()))
         conversation.tutor = self
+        prerequisites.usesClaude = { [weak self] in self?.hasClaude ?? false }
         store.chats.trim { !isToday($0) }
         // Google's terms allow what it found to be kept for two years.
         for chat in store.chats.all where now().timeIntervalSince(chat.lastOn) > 2 * 365 * 86_400 && chat.messages.contains(where: { !$0.sources.isEmpty }) {
@@ -44,8 +51,16 @@ final class Tutor {
 
     // MARK: Models
 
-    /// Those the learner can choose. Claude's only show if its script is in place.
-    var models: [TutorModel] { TutorModel.gemini + (claude.isInPlace() ? TutorModel.claude : []) }
+    private static let claudeKey = "tutorClaude"
+
+    /// Whether to use the learner's Claude plan. It isn't in the backups, as the script is only on this Mac either.
+    var isClaudeOn: Bool { didSet { settings.set(isClaudeOn, forKey: Self.claudeKey) } }
+    /// Whether the learner can turn it on, which takes the script.
+    var canHaveClaude: Bool { claude.isInPlace() }
+    var hasClaude: Bool { isClaudeOn && canHaveClaude }
+
+    /// Those the learner can choose.
+    var models: [TutorModel] { TutorModel.gemini + (hasClaude ? TutorModel.claude : []) }
 
     /// The one that new chats have.
     var currentModel: TutorModel { TutorModel.current(in: settings, from: models) }
@@ -340,7 +355,8 @@ final class Conversation: Identifiable {
 
     /// Asks Claude, which does all its rounds by itself and asks the app for its tools in the meantime.
     private func answer(with model: TutorModel, _ tutor: Tutor) async throws {
-        guard tutor.claude.isInPlace() else { throw ClaudeCode.Failure.notSetUp }
+        guard tutor.canHaveClaude else { throw ClaudeCode.Failure.notSetUp }
+        guard tutor.isClaudeOn else { throw ClaudeCode.Failure.turnedOff }
         if !hasWarnedOfVideo, chat.steps.last.map(Self.hasVideo) == true {
             hasWarnedOfVideo = true
             throw ClaudeCode.Failure.video
@@ -350,7 +366,7 @@ final class Conversation: Identifiable {
         let number = answerNumber
         (toolsUsed, deletions, mayDelete, isAsking, found, lastCall) = ([], [], nil, false, "", nil)
         let request = ClaudeCode.Request(
-            model: String(model.rawValue.dropFirst("claude-".count)),
+            model: model.claudeName,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings), isClaude: true),
             content: ClaudeSteps.content(chat.steps) { tutor.store.pictures.toSend($0, takesHEIC: false) },
             tools: TutorTools.all + tutor.craft.tools

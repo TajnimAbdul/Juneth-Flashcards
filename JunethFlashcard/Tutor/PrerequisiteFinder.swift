@@ -3,9 +3,9 @@ import MCP
 import Observation
 
 /// Works out what the learner should know before a card makes sense, once for each card. It costs about the same however
-/// many cards there are: Gemini reads only this card, the app finds what may match on this Mac, and Gemini then
+/// many cards there are: the AI reads only this card, the app finds what may match on this Mac, and the AI then
 /// chooses from that short list. In the same two requests, it says which topic the card itself teaches, whoever wrote the
-/// card, and which topics are there twice. As Gemini reads the whole card for it, it also thinks of a title for one that has none.
+/// card, and which topics are there twice. As the AI reads the whole card for it, it also thinks of a title for one that has none.
 @Observable
 final class PrerequisiteFinder {
     enum State: Equatable {
@@ -15,29 +15,35 @@ final class PrerequisiteFinder {
 
     /// Only for cards that it's busy with, or couldn't do.
     private(set) var states: [Card.ID: State] = [:]
-    /// Whether there's a key to ask Gemini with.
-    var hasKey: Bool { key.ending != nil }
+    /// Whether the learner's Claude plan is used for it, which saves them the cost of Gemini. It's up to the tutor to say.
+    @ObservationIgnored var usesClaude: () -> Bool = { false }
+    /// Whether there's an AI to ask.
+    var canWork: Bool { usesClaude() || key.ending != nil }
 
     @ObservationIgnored private var tasks: [Card.ID: Task<Void, any Error>] = [:]
     @ObservationIgnored private let store: LibraryStore
     private let key: TutorKey
     @ObservationIgnored private let spending: TutorSpending
     @ObservationIgnored private let gemini: Gemini
+    @ObservationIgnored private let claude: ClaudeCode
     @ObservationIgnored private let now: () -> Date
 
     /// The everyday model does it, whichever one the learner talks to.
     private static let model = TutorModel.standard
+    /// Claude's for each of the two requests. Haiku matches as well as Sonnet, but leaves out things that a card needs, and
+    /// gives it a vague title. `docs/ai.md` says how they compared.
+    private static let reader = TutorModel.sonnet, matcher = TutorModel.haiku
     private static let mostThings = 15
     private static let mostTaught = 2
     private static let longestName = 120
 
-    init(store: LibraryStore, key: TutorKey, spending: TutorSpending, gemini: Gemini, now: @escaping () -> Date) {
-        (self.store, self.key, self.spending, self.gemini, self.now) = (store, key, spending, gemini, now)
+    init(store: LibraryStore, key: TutorKey, spending: TutorSpending, gemini: Gemini, claude: ClaudeCode, now: @escaping () -> Date) {
+        (self.store, self.key, self.spending, self.gemini, self.claude, self.now) = (store, key, spending, gemini, claude, now)
     }
 
     /// Whether a card's prerequisites still have to be worked out, and can be. Not while the learner is still writing it.
     func isNeeded(_ id: Card.ID) -> Bool {
-        guard hasKey, let card = store.card(id) else { return false }
+        guard canWork, let card = store.card(id) else { return false }
         return card.prerequisites == nil && !card.isBlank && store.cardBeingWritten != id
     }
 
@@ -69,9 +75,11 @@ final class PrerequisiteFinder {
     }
 
     private func workOut(_ id: Card.ID, _ before: [Prerequisite], _ spend: @escaping (Double) -> Void) async throws {
-        guard let key = try await key.readForUse() else { throw Gemini.Failure.other("Add your Gemini API key in the settings first.") }
+        // The key is left alone for Claude, as reading it can bring up a question for the learner's password.
+        let isClaude = usesClaude(), key = isClaude ? nil : try await key.readForUse()
+        guard isClaude || key != nil else { throw Gemini.Failure.other("Add your Gemini API key in the settings first.") }
         guard let card = store.card(id), let deck = store.deck(containing: id) else { return }
-        let answer: Needed = try await ask(Self.listing(card, deck), form: Self.neededForm, thinking: "medium", key, spend)
+        let answer: Needed = try await ask(Self.listing(card, deck), form: Self.neededForm, Self.reader, thinking: "medium", key, spend)
         let things = Self.tidy(answer.prerequisites), taught = Self.tidy(answer.teaches ?? []).prefix(Self.mostTaught)
 
         let topics = store.library.topics, cards = store.decks.flatMap(\.cards).filter { $0.id != id && !$0.isBlank }
@@ -83,7 +91,7 @@ final class PrerequisiteFinder {
         }.value
         var matches: [Int: Prerequisite] = [:]
         if !things.isEmpty || !taught.isEmpty, !list.isEmpty {
-            let answer: Matches = try await ask(Self.matching(things, Array(taught), card, list), form: Self.matchesForm, thinking: "low", key, spend)
+            let answer: Matches = try await ask(Self.matching(things, Array(taught), card, list), form: Self.matchesForm, Self.matcher, thinking: "low", key, spend)
             func topic(_ item: Int) -> Topic.ID? {
                 guard list.indices.contains(item - 1), list[item - 1].prerequisite.kind == .topic else { return nil }
                 return list[item - 1].prerequisite.id
@@ -114,7 +122,13 @@ final class PrerequisiteFinder {
         store.setPrerequisites(found + (now.prerequisites ?? []).filter { !before.contains($0) }, of: id)
     }
 
-    private func ask<Answer: Decodable>(_ content: [Value], form: Value, thinking: String, _ key: String, _ spend: (Double) -> Void) async throws -> Answer {
+    /// - Parameters:
+    ///   - claudes: The model, if it's Claude that's asked.
+    ///   - key: Gemini's. `nil` to ask Claude.
+    private func ask<Answer: Decodable>(_ content: [Value], form: Value, _ claudes: TutorModel, thinking: String, _ key: String?, _ spend: (Double) -> Void) async throws -> Answer {
+        guard let key else {
+            return try await claude.fill(form, model: claudes.claudeName, instructions: Self.rules, content: content) { [store] in store.pictures.toSend($0, takesHEIC: false) }
+        }
         let date = now()
         if let limit = spending.reachedLimit(on: date) {
             throw Gemini.Failure.other("You've reached your limit of $\(Int(limit)) for \(date.formatted(.dateTime.month(.wide))). You can change it in the settings.")
@@ -138,7 +152,7 @@ final class PrerequisiteFinder {
         return answer
     }
 
-    // MARK: What Gemini is asked
+    // MARK: What the AI is asked
 
     private struct Needed: Decodable {
         var title: String?
@@ -256,7 +270,7 @@ final class PrerequisiteFinder {
         ]
     ]
 
-    /// Gemini isn't held to lengths, and can repeat itself.
+    /// The AI isn't held to lengths, and can repeat itself.
     private static func tidy(_ things: [Thing]) -> [Thing] {
         var seen: Set<Set<String>> = [], tidy: [Thing] = []
         for thing in things {

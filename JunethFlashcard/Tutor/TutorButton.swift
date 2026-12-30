@@ -48,8 +48,8 @@ struct TutorButton: View {
     let hoverLight: Color
     let open: () -> Void
 
-    /// What a new chat would have.
-    @AppStorage private var model: TutorModel
+    /// What the learner chose for new chats.
+    @AppStorage private var model: TutorModel?
 
     static let size: CGFloat = 40
 
@@ -59,13 +59,13 @@ struct TutorButton: View {
     ) {
         (self.tutor, self.card, self.tint, self.text) = (tutor, card, tint, text)
         (self.muted, self.hoverLight, self.open) = (muted, hoverLight, open)
-        _model = AppStorage(wrappedValue: .standard, TutorModel.storageKey, store: tutor.settings)
+        _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
     }
 
     var body: some View {
         Button(action: open) {
             ShortcutLabel(shortcut: "⌘J", color: muted) {
-                ModelLogo(model: tutor.todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? (tutor.models.contains(model) ? model : .standard), size: 17)
+                ModelLogo(model: tutor.todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? TutorModel.chosen(model, from: tutor.models), size: 17)
                     .foregroundStyle(text)
                     .frame(width: Self.size, height: Self.size)
             }

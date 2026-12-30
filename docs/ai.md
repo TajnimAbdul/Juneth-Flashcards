@@ -176,7 +176,7 @@ Asking when a topic drops below 80% gives the few weeks' rest the user wants.
 
 It costs about 1 cent a card (an estimate, not measured with a real key), and as much with 2,000 cards as with 20:
 
-1. Gemini Helium gets only this card, and lists what's needed, each with 3 to 6 other names. It gives the card a title too, if it has none, and says what the card itself teaches.
+1. Gemini Helium, or Claude if it's on (section 10), gets only this card, and lists what's needed, each with 3 to 6 other names. It gives the card a title too, if it has none, and says what the card itself teaches.
 2. The Mac looks for each of them among all topics and cards. It goes by a card's title and its question alike, and less by the rest of both sides. Then it makes a list of at most 60 (`KnowledgeSearch`). Nothing is sent.
 3. Gemini picks the real matches from that list. The rest become new topics. It also says which topic the card teaches, so that they're linked whoever wrote the card, and which topics are there twice.
 
@@ -333,7 +333,7 @@ A learner with a Claude plan can have Claude answer in the chat in place of Gemi
 cp scripts/claude.sh ~/Library/"Application Scripts/me.abdul.tajnim.JunethFlashcard.dev/"
 ```
 
-To turn it off, delete the copy.
+From then on, there's a switch for it in the settings, "Use your Claude plan", as the user asked. It starts out on. To take away every trace of Claude, delete the copy.
 
 ### How it works
 
@@ -349,9 +349,24 @@ To turn it off, delete the copy.
 
 The user was away, so these were chosen without asking. Change any of them.
 
-1. **Prerequisites still come from Gemini Helium**, which costs about a cent a card and does count for the month. Without a Gemini key, Claude works them out itself with its tools.
+1. **Claude takes over all that Helium does**, as the user asked, except watching videos. New chats have Haiku unless the learner chooses another model, and prerequisites cost nothing and need no Gemini key. If Claude can't work them out, as when the plan is used up, it says so instead of quietly paying for Gemini, and the tutor of the chat does it with its tools.
 2. **Videos.** For a message with a YouTube link, Claude isn't asked until the learner has chosen between Gemini and going on without the video.
 3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium, while the `/` menu also changes the model for new chats.
 4. **The logos** in the menu and on the button show what Claude's models are named after, as the user asked afterwards: three short lines for a haiku, a single note for a sonnet, which is Italian for a little song, and three notes for an opus, a great work. Gemini's keep their element's symbol.
 5. **Links** only stay if they were in what a search gave, or come from the card or the learner. There's no list of sources under the answer, as Claude puts them in it.
 6. **Effort** is left at what Claude Code has for each model.
+7. **The answer is a tool.** Prerequisites have to come back in a certain form, so Claude is given one tool that takes it. Once it's filled in, Claude Code is stopped.
+
+### Haiku or Sonnet
+
+Prerequisites take two requests (section 5). Sonnet does the first, which reads the card, and Haiku the second, which picks from a list. Both were tried in December 2026 with the app's own prompts, on six cards and one list of 24 things whose right answers were written down first:
+
+| | Haiku | Sonnet |
+|---|---|---|
+| Matches, what the card teaches, and topics that are there twice | 6 of 6 runs right | 4 of 4 runs right |
+| What a card needs | Leaves things out, such as what a B-tree is | Fuller |
+| Titles | Often vague: "Greedy shortest-path limits" | "Dijkstra and negative weights" |
+| Time for a request | 7 to 17 seconds | 2 to 8 seconds |
+| At the API's prices, which the plan doesn't charge | $0.001 to $0.002 | $0.006 to $0.02 |
+
+Haiku is slower as it thinks for longer. Less effort made it a little faster, with titles as vague.
