@@ -107,8 +107,7 @@ struct PlanBox: View {
 
 /// Two cards that ask for the same thing. The learner decides whether to keep both.
 struct DuplicateBox: View {
-    let new: Card
-    let old: Card
+    let pair: Conversation.Pair
     let look: ChatLook
     /// `true` to delete the new one.
     let settle: (Bool) -> Void
@@ -116,8 +115,8 @@ struct DuplicateBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text("These may be the same card").textStyle(.labelLarge)
-            card("New", new)
-            card("You had", old)
+            card("New" + (pair.decks.map { ", in “\($0.new)”" } ?? ""), pair.new)
+            card("You had" + (pair.decks.map { ", in “\($0.old)”" } ?? ""), pair.old)
             HStack(spacing: Spacing.sm) {
                 Button { settle(false) } label: { ChatCapsule(text: "Keep both", look: look) }
                 Button { settle(true) } label: { ChatCapsule(text: "Delete the new one", look: look) }
@@ -129,11 +128,19 @@ struct DuplicateBox: View {
         .background(look.field, in: .rect(cornerRadius: Radius.field))
     }
 
+    /// The question and the answer, as their titles alone can be quite different.
     private func card(_ label: String, _ card: Card) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(label).textStyle(.labelSmall).foregroundStyle(look.muted)
-            Text(card.title).textStyle(.bodySmall).lineLimit(2)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label).textStyle(.labelSmall).foregroundStyle(look.muted).lineLimit(1)
+            line(card.front).lineLimit(3)
+            if !card.back.isBlank { line(card.back).foregroundStyle(look.muted).lineLimit(2) }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func line(_ side: [Block]) -> some View {
+        // The first thing on it is what it asks, or the answer in short.
+        if let text = side.firstLine { CardTitle(text: text, style: .bodySmall, width: 340, lines: 2) }
     }
 }

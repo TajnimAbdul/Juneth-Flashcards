@@ -13,6 +13,9 @@ nonisolated struct DuplicateFinder: Sendable {
 
     /// How many cards it looks through at once. With more, it misses some.
     static let batch = 10
+    /// How many of the cards that have words in common with it are compared one by one. `pick` often says that none is the
+    /// same when it's given only a few.
+    static let near = 3
     private static let longest = 400
 
     /// What a card says, short enough to look through many.
@@ -22,8 +25,16 @@ nonisolated struct DuplicateFinder: Sendable {
     }
 
     /// The first card that says the same.
-    func match(for card: Card, in others: [Card]) async -> Card.ID? {
+    /// - Parameters:
+    ///   - near: The most alike by their words, in any deck.
+    ///   - others: The rest of its deck, which can say the same in quite other words.
+    func match(for card: Card, near: [Card] = [], in others: [Card]) async -> Card.ID? {
         let text = Self.text(of: card)
+        for other in near {
+            if Task.isCancelled { return nil }
+            if (try? await isSame(text, Self.text(of: other))) == true { return other.id }
+        }
+        let others = others.filter { other in !near.contains { $0.id == other.id } }
         for start in stride(from: 0, to: others.count, by: Self.batch) {
             if Task.isCancelled { return nil }
             let batch = Array(others[start..<min(start + Self.batch, others.count)]), list = batch.map(Self.text)

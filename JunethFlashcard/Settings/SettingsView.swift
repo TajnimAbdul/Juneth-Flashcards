@@ -5,26 +5,36 @@ struct SettingsView: View {
     let key: TutorKey
     /// A study session holds on to its cards, so the review and the library can't be changed under it.
     let isStudying: Bool
+    /// Whether it opens at the tutor's settings, which are last.
+    var startsAtTutor = false
 
     @Environment(\.dismiss) private var dismiss
 
     private static let size = CGSize(width: 680, height: 640)
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Spacing.xl) {
-                section("General") { GeneralSettings() }
-                section("Study") { StudySettings(isStudying: isStudying, close: { dismiss() }) }
-                section("Backups") { BackupSettings(isStudying: isStudying) }
-                // Last, as its box is so tall.
-                section("AI tutor") { TutorSettings(key: key) }
-            }
-            .padding(Spacing.lg)
+        ScrollViewReader { list in
+            ScrollView { sections }
+                .topBar { header }
+                // Once it has been laid out.
+                .task { if startsAtTutor { list.scrollTo(Self.tutor, anchor: .top) } }
         }
-        .topBar { header }
         .frame(width: Self.size.width, height: Self.size.height)
         .background(Color.surfaceCard)
         .presentationBackground(Color.surfaceCard)
+    }
+
+    private static let tutor = "tutor"
+
+    private var sections: some View {
+        VStack(spacing: Spacing.xl) {
+            section("General") { GeneralSettings() }
+            section("Study") { StudySettings(isStudying: isStudying, close: { dismiss() }) }
+            section("Backups") { BackupSettings(isStudying: isStudying) }
+            // Last, as its box is so tall.
+            section("AI tutor") { TutorSettings(key: key) }.id(Self.tutor)
+        }
+        .padding(Spacing.lg)
     }
 
     private var header: some View {

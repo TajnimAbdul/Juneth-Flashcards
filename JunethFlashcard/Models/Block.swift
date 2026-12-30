@@ -121,6 +121,12 @@ nonisolated extension [Block] {
 
     var isBlank: Bool { allSatisfy(\.isBlank) }
 
+    /// The first thing written on it, with its equations. `nil` if there are no words.
+    var firstLine: RichText? {
+        guard let line = first(where: { !$0.text.isBlank }) else { return nil }
+        return line.kind == .equation ? RichText(runs: [.equation(line.text.string)]) : line.text
+    }
+
     /// Without the blank lines at either end, apart from an empty title with something under it.
     var trimmed: [Block] {
         guard let first = firstIndex(where: { !$0.isBlank }),

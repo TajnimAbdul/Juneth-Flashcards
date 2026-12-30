@@ -21,7 +21,7 @@ struct MemoryTools {
                 ]]
             ]], ["card_id", "prerequisites"]
         ),
-        tool("search_topics", "Finds topics in the memory bank with a name like this, and whether the learner knows them.", ["text": ["type": "string"]], ["text"]),
+        tool("search_topics", "Finds topics in the memory bank with a name like this, and whether the learner knows them. The start of a word is enough.", ["text": ["type": "string"]], ["text"]),
         tool(
             "record_topic_result", """
             Records how the learner answered a question about a topic. Call it for every topic that an answer says something about, right or wrong, also when it's asked \
@@ -87,14 +87,14 @@ struct MemoryTools {
             return store.card(card.id).flatMap { Self.prerequisites(of: $0, in: store) } ?? []
         case "search_topics":
             let found = store.topics(like: call.arguments["text"]?.stringValue ?? ""), bank = store.memoryBank
-            return ["topics": .array(found.prefix(30).map { Self.value($0, bank.standing(of: $0)) }), "total": .int(found.count)]
+            return ["topics": .array(found.prefix(30).map { Self.value($0, bank.standing(of: $0), withNames: true) }), "total": .int(found.count)]
         case "record_topic_result":
             let topic = try topic(call)
             guard let grade = call.arguments["result"]?.stringValue.flatMap(Topic.Grade.init) else { throw ToolError("result must be right, partly or wrong.") }
-            guard let new = store.record(grade, for: topic.id), let result = new.results.last, let memory = new.memory else { throw missing("topic") }
+            guard let new = store.record(grade, for: topic.id), let result = new.results.last else { throw missing("topic") }
             var fields: [String: Value] = [
-                "topic": .string(new.name), "ask_again_in_days": .int(Int(FSRS.interval(for: memory, target: Standing.enough).rounded())),
-                "went": .string(result.isAsGood ? "as well as expected or better, so leave it for now" : "worse than hoped, so explain it and ask about it again near the end of the chat")
+                "topic": .string(new.name), "ask_again_in_days": .int(new.wait),
+                "went": .string(result.isAsGood ? "as well as expected or better, so leave it for the rest of this chat" : "worse than hoped, so explain it and ask about it again near the end of the chat")
             ]
             if let expected = result.expected { fields["was_expected_percent"] = .int(Int((expected * 100).rounded())) }
             return .object(fields)
@@ -146,6 +146,8 @@ struct MemoryTools {
             } else {
                 fields["note"] = "The card's prerequisites haven't been worked out yet, so this isn't one of them. Use set_prerequisites."
             }
+        } else if topic.cardID.flatMap(store.card) == nil, !store.decks.flatMap(\.cards).contains(where: { $0.prerequisites?.contains(.topic(topic.id)) == true }) {
+            fields["note"] = "No card needs this, so nothing would bring it up again. After you've explained it, offer in one short sentence to make a card for it, and link that to the topic if they say yes."
         }
         return .object(fields)
     }
@@ -160,9 +162,9 @@ struct MemoryTools {
         guard !topics.isEmpty || !cards.isEmpty else { return nil }
         let bank = store.memoryBank
         return [
-            "noted": false, "topics": .array(topics.map { Self.value($0, bank.standing(of: $0)) }),
+            "noted": false, "topics": .array(topics.map { Self.value($0, bank.standing(of: $0), withNames: true) }),
             "cards": .array(cards.map { ["card_id": .string($0.id.uuidString), "card": .string($0.title)] }),
-            "note": "If one of these topics is the same, call note_gap again with its topic_id. If one of these cards teaches exactly this, leave it, as its ratings say how well it's known. Otherwise call it again with is_new."
+            "note": "If one of these topics is the same idea, also if only one of its other_names is, call note_gap again with its topic_id. If one of these cards teaches exactly this, leave it, as its ratings say how well it's known. Otherwise call it again with is_new."
         ]
     }
 
@@ -215,8 +217,10 @@ struct MemoryTools {
         })]
     }
 
-    private static func value(_ topic: Topic, _ standing: Standing) -> Value {
+    /// - Parameter withNames: What else it's called, to compare it with something new. It would only cost more in a card's list.
+    private static func value(_ topic: Topic, _ standing: Standing, withNames: Bool = false) -> Value {
         var fields: [String: Value] = ["topic_id": .string(topic.id.uuidString), "topic": .string(topic.name)]
+        if withNames, let names = topic.otherNames { fields["other_names"] = .array(names.map { .string($0) }) }
         if !topic.results.isEmpty {
             fields["results"] = .array(topic.results.suffix(5).map { [
                 "on": .string($0.date.formatted(.iso8601.year().month().day())), "result": .string($0.grade.rawValue)

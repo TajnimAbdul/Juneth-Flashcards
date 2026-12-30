@@ -8,8 +8,12 @@ struct RootView: View {
     @Environment(\.tutor) private var tutor
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
     @State private var session: StudySession?
+    /// Opened from the tutor, the settings start at its section.
+    @State private var isAboutTutor = false
 
     var body: some View {
+        // Read here, as the sheet would otherwise be made with what it was before.
+        let isAboutTutor = isAboutTutor
         ZStack {
             if let session {
                 StudyView(session: session) { self.session = nil }
@@ -21,11 +25,13 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.26), value: session?.id)
-        .sheet(isPresented: $isShowingSettings) { SettingsView(key: tutor?.key ?? .shared, isStudying: session != nil) }
+        .sheet(isPresented: $isShowingSettings, onDismiss: { self.isAboutTutor = false }) {
+            SettingsView(key: tutor?.key ?? .shared, isStudying: session != nil, startsAtTutor: isAboutTutor)
+        }
         .preferredColorScheme(appearance.colorScheme)
         .environment(\.youTube, .shared)
         .environment(\.pictures, store.pictures)
-        .environment(\.showSettings) { isShowingSettings = true }
+        .environment(\.showTutorSettings) { (self.isAboutTutor, isShowingSettings) = (true, true) }
         .task { await store.followDays() }
     }
 

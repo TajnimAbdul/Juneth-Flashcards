@@ -259,19 +259,22 @@ private struct EquationFrame: View {
 
 // MARK: - In a title
 
-/// The name of a card, with any equations in it drawn.
+/// The name of a card, or another line of it, with any equations in it drawn.
 struct CardTitle: View {
-    let card: Card
+    let title: RichText
     let style: TextStyle
     /// About how much room there is across. The equations can't wrap, nor be shrunk by the system along with the words.
-    var width: CGFloat = 200
+    let width: CGFloat
     /// One line is always as tall as any other, as a tall equation would push things out of place.
-    var lines = 1
+    let lines: Int
+
+    init(card: Card, style: TextStyle, width: CGFloat = 200, lines: Int = 1) { self.init(text: card.richTitle, style: style, width: width, lines: lines) }
+
+    init(text: RichText, style: TextStyle, width: CGFloat = 200, lines: Int = 1) { (title, self.style, self.width, self.lines) = (text, style, width, lines) }
 
     private static let smallest: CGFloat = 0.6
 
     var body: some View {
-        let title = card.richTitle
         if title.hasEquation {
             let style = fitted(title)
             title.runs.reduce(Text(verbatim: "")) { Text("\($0)\(part($1, style))") }
@@ -282,7 +285,7 @@ struct CardTitle: View {
                 .frame(height: lines == 1 ? self.style.lineHeight : nil)
                 .accessibilityLabel(title.spoken)
         } else {
-            Text(card.title).textStyle(style)
+            Text(title.string.trimmingCharacters(in: .whitespacesAndNewlines)).textStyle(style)
         }
     }
 

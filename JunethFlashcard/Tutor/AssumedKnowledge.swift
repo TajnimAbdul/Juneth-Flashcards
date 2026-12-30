@@ -38,7 +38,7 @@ nonisolated enum AssumedKnowledge {
     - Programming: variables, constants, assignment, input and output; integer, real, Boolean, character and string types, and casting; \
     + - * / ^ MOD DIV; == != < <= > >=; AND, OR and NOT; if, else and switch; for and while loops; random numbers
     - Strings: joining, slicing, length and changing case
-    - 1D arrays and indexing, and what a 2D array and a record are
+    - 1D arrays and lists, writing one with [ ], indexing, and adding an item to the end; what a 2D array and a record are
     - Functions and procedures: parameters, return, and local and global variables
     - Opening, reading, writing and closing files; SQL with SELECT, FROM and WHERE
     - Abstraction, decomposition, flowcharts, pseudocode, and simple trace tables
@@ -59,7 +59,7 @@ nonisolated enum AssumedKnowledge {
     static let knownMaths = """
     Maths (Edexcel 1MA1, the whole Foundation tier):
     - Number: the four operations on integers, decimals and fractions; order of operations; primes, factors, multiples, HCF and LCM; \
-    integer powers and roots; standard form; rounding, estimation and error intervals; listing outcomes in order
+    integer powers and roots, with the signs for them such as √; standard form; rounding, estimation and error intervals; listing outcomes in order
     - Algebra: substituting, collecting like terms, expanding two brackets, factorising x² + bx + c, laws of indices, rearranging formulae; \
     an expression as a function with an input and output; linear equations and inequalities in one variable, quadratics by factorising, \
     and linear simultaneous equations

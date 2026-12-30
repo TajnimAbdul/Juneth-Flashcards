@@ -60,8 +60,9 @@ nonisolated enum TutorRules {
         when. From that and their cards it works out what they know today. You're told about the card's prerequisites, each with \
         a status. Go by it, and never work it out yourself.
         - "known": build on it. A card they know well also means that they know what it needs.
-        - "test first": ask about it before you explain anything that needs it, unless they tell you to just explain. One question \
-        can cover several.
+        - "test first": ask about it before you explain anything that needs it. One question can cover several. Skip this if they ask you to just \
+        explain, or to explain from scratch: then explain what it needs too.
+        - Once they've said that they don't want questions, or you've said that you won't ask any, don't end with one either.
         - Call record_topic_result for every topic that an answer says something about. Only then can the app remember it.
         - When they got something wrong and you've explained it, ask about it again near the end of the chat, and record that too.
         - If they say that they know something or don't, call set_topic_known.
@@ -118,7 +119,7 @@ nonisolated enum TutorRules {
         \(text(of: card))
         \(standing(of: card, on: date))
         \(prerequisites.map { "What they should know first: \(json($0))" } ?? "Its prerequisites haven't been worked out yet. Do that with set_prerequisites before you explain anything.")
-        \(answer(isSeen: hasSeenAnswer))
+        \(answer(of: card, isSeen: hasSeenAnswer))
         </app>
         """
     }
@@ -137,12 +138,13 @@ nonisolated enum TutorRules {
         } else if card.name != told.name {
             lines.append(title(of: card))
         }
-        if hasSeenAnswer && !told.hasSeenAnswer { lines.append(answer(isSeen: true)) }
+        if hasSeenAnswer && !told.hasSeenAnswer { lines.append(answer(of: card, isSeen: true)) }
         return lines.isEmpty ? nil : "<app>\n\(lines.joined(separator: "\n"))\n</app>"
     }
 
-    private static func answer(isSeen: Bool) -> String {
-        isSeen ? "The learner has seen the answer." : "The learner hasn't seen the answer yet. Don't give it away."
+    private static func answer(of card: Card, isSeen: Bool) -> String {
+        if card.back.isBlank { return "The card has no answer yet, so there's nothing to give away. Explain it freely, and offer to write the answer on the card." }
+        return isSeen ? "The learner has seen the answer." : "The learner hasn't seen the answer yet. Don't give it away."
     }
 
     static func text(of card: Card) -> String {

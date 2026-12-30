@@ -124,6 +124,111 @@ final class MemoryBankTests {
         #expect(standing(topic.id).isKnown)
     }
 
+    /// A card that's forgotten comes back until it's rated better, which mustn't settle the doubt at once.
+    @Test func rememberingACardAgainInTheSameSessionSettlesNothing() {
+        let topic = store.topic(named: "queues")
+        store.setPrerequisites([.topic(topic.id)], of: cards[0])
+        let other = store.topic(named: "stacks")
+        store.setPrerequisites([.topic(other.id)], of: cards[1])
+        store.record(.right, for: topic.id)
+        store.record(.right, for: other.id)
+        learn(cards[0])
+        store.recordReview(of: cards[0], rating: .again, comesBack: true)
+        pass(days: 0.001)
+        store.recordReview(of: cards[0], rating: .good, comesBack: false)
+        #expect(standing(topic.id) == Standing(isKnown: false, reason: .doubt("How long does BFS take?")))
+        // On a later day, it does.
+        pass(days: 1)
+        #expect(!standing(topic.id).isKnown)
+        store.recordReview(of: cards[0], rating: .good, comesBack: false)
+        #expect(standing(topic.id).isKnown)
+        // A new card that's still being learned hasn't been forgotten.
+        store.recordReview(of: cards[1], rating: .again, comesBack: true)
+        #expect(standing(other.id).isKnown)
+    }
+
+    /// No topic is left alone for longer than a card, as there are exams.
+    @Test func aTopicIsAskedAboutAgainWithin60Days() throws {
+        let topic = store.topic(named: "big O"), tools = MemoryTools(store: store)
+        func answer(_ result: Value) -> String { tools.run(ToolCall(tool: "record_topic_result", arguments: ["topic_id": .string(topic.id.uuidString), "result": result])).text }
+        #expect(answer("right").contains(#""ask_again_in_days":38"#))
+        pass(days: 30)
+        #expect(answer("right").contains(#""ask_again_in_days":60"#) && FSRS.interval(for: store.topic(topic.id)!.memory!, target: 0.8) > 60)
+        pass(days: 60)
+        #expect(standing(topic.id).isKnown)
+        pass(days: 1)
+        #expect(!standing(topic.id).isKnown && (standing(topic.id).chance ?? 0) > 0.8)
+        // What it's told doesn't contradict itself.
+        #expect(answer("wrong").contains(#""ask_again_in_days":0"#))
+        let right = answer("right")
+        #expect(!right.contains(#""ask_again_in_days":0"#) && right.contains("leave it for the rest of this chat"))
+    }
+
+    @Test func anAnswerJustAfterAnExplanationSaysLittle() {
+        let topic = store.topic(named: "Bellman-Ford"), told = store.topic(named: "heaps"), known = store.topic(named: "queues"), wrong = store.topic(named: "stacks")
+        store.record(.right, for: known.id)
+        pass(days: 7)
+        store.noteGap(in: topic.id)
+        store.noteGap(in: known.id)
+        store.setKnown(false, topic: told.id)
+        store.record(.wrong, for: wrong.id)
+        let before = store.topic(known.id)?.memory
+        pass(days: 0.01)
+        for id in [topic.id, told.id, known.id, wrong.id] { store.record(.right, for: id) }
+        // It's settled for now, but no longer than after a wrong answer.
+        #expect(standing(topic.id).isKnown && standing(told.id).isKnown && store.topic(topic.id)?.wait == store.topic(wrong.id)?.wait)
+        #expect(store.topic(topic.id)!.wait <= 2 && store.topic(told.id)?.wait == store.topic(topic.id)?.wait)
+        // One that was known before stays as it was, and doesn't gain from it.
+        #expect(store.topic(known.id)?.memory == before)
+        // Taking in another topic works it out the same way.
+        let memory = store.topic(topic.id)?.memory
+        store.merge(topic.id, store.topic(named: "shortest paths").id)
+        #expect(store.topic(topic.id)?.memory == memory && store.topic(topic.id)?.results.map(\.isTaught) == [true])
+        // On another day, it counts as any other.
+        store.noteGap(in: topic.id)
+        pass(days: 7)
+        store.record(.right, for: topic.id)
+        #expect(store.topic(topic.id)?.results.last?.isTaught == nil && store.topic(topic.id)?.memory != memory && store.topic(topic.id)!.wait > 2)
+    }
+
+    @Test func whatTheLearnerSaysTheyKnowFades() {
+        let topic = store.topic(named: "queues")
+        store.setPrerequisites([.topic(topic.id)], of: cards[0])
+        store.setKnown(true, topic: topic.id)
+        let day = clock.now
+        pass(days: 30)
+        #expect(standing(topic.id) == Standing(isKnown: true, reason: .said(day, isKnown: true)))
+        pass(days: 15)
+        #expect(standing(topic.id) == Standing(isKnown: false, reason: .said(day, isKnown: true)) && standing(topic.id).text.hasPrefix("You said you knew it"))
+        // A card that needs it can show it instead.
+        learn(cards[0])
+        #expect(standing(topic.id).reason == .implied(by: ["How long does BFS take?"]))
+        // That they don't know it doesn't fade.
+        store.setKnown(false, topic: topic.id)
+        pass(days: 100)
+        #expect(standing(topic.id).text.hasPrefix("You said you don't know it"))
+    }
+
+    @Test func aTopicIsFoundByAnotherNameButNotByAVagueOne() {
+        let topic = store.topic(named: "updating distances through neighbours", or: ["edge relaxation", "network", "du/dx", "relaxing an edge"])
+        #expect(store.topic(named: "Edge relaxation").id == topic.id && store.topic(named: "What relaxing an edge means").id == topic.id)
+        #expect(store.topic(named: "network").id != topic.id && store.topic(named: "du/dx").id != topic.id)
+        // The start of a word is enough to search by.
+        let tools = MemoryTools(store: store), found = tools.run(ToolCall(tool: "search_topics", arguments: ["text": "relax"])).text
+        #expect(found.contains("updating distances through neighbours") && found.contains(#""other_names":["edge relaxation""#))
+        #expect(store.topics(like: "rel").isEmpty && store.topics(like: "relaxed").map(\.id) == [topic.id])
+    }
+
+    @Test func theTutorOffersACardForAGapThatNothingNeeds() {
+        let tools = MemoryTools(store: store), topic = store.topic(named: "queues")
+        store.setPrerequisites([.topic(topic.id)], of: cards[0])
+        let lone = store.topic(named: "stacks")
+        func note(_ id: Topic.ID) -> String { tools.run(ToolCall(tool: "note_gap", arguments: ["topic_id": .string(id.uuidString)])).text }
+        #expect(note(lone.id).contains("offer in one short sentence to make a card") && !note(topic.id).contains("offer"))
+        store.give(lone.id, card: cards[1])
+        #expect(!note(lone.id).contains("offer"))
+    }
+
     @Test func aCardMadeForATopicTakesOverAtItsFirstRating() {
         let topic = store.topic(named: "queues"), untested = store.topic(named: "stacks")
         store.record(.right, for: topic.id)
@@ -138,6 +243,8 @@ final class MemoryBankTests {
         store.recordReview(of: cards[1], rating: .again, comesBack: true)
         #expect(!standing(topic.id).isKnown)
         if case .card = standing(topic.id).reason {} else { Issue.record("The card hasn't taken over") }
+        // It says which card, so that a wrong one can be seen.
+        #expect(standing(topic.id).text.hasSuffix("on “How long does DFS take?”"))
         pass(days: 4)
         store.recordReview(of: cards[1], rating: .good, comesBack: false)
         learn(cards[1])

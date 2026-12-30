@@ -43,7 +43,7 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
 
     /// The first line of its front.
     var question: String {
-        if let line = firstLine { return line.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if let line = front.firstLine { return line.string.trimmingCharacters(in: .whitespacesAndNewlines) }
         return switch front.first(where: \.kind.isMedia)?.kind {
         case .image: "Image"
         case .video: "Video"
@@ -51,12 +51,15 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
         }
     }
 
-    private var firstLine: Block? { front.first { !$0.text.isBlank } }
-
     /// The title with its equations.
     var richTitle: RichText {
-        guard name == nil, let line = firstLine else { return RichText(title) }
-        return line.kind == .equation ? RichText(runs: [.equation(line.text.string)]) : line.text
+        name == nil ? front.firstLine ?? RichText(title) : RichText(title)
+    }
+
+    /// The title in words, where equations can't be drawn.
+    var plainTitle: String {
+        let title = richTitle
+        return title.hasEquation ? title.spoken : self.title
     }
 
     /// True until its first rating. Cards rated before FSRS have no log of it, but their mastery or date shows it.
@@ -100,7 +103,7 @@ nonisolated extension Card {
     }
 
     /// The most days a card is put off for, so that none goes unseen for most of a university year.
-    private static let longestWait = 60.0
+    static let longestWait = 60.0
     /// The same for a new card's first rating.
     private static let longestFirstWait = 14.0
 

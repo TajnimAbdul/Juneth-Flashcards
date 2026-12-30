@@ -7,14 +7,17 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
     case hydrogen = "gemini-4-hydrogen"
     case neon = "gemini-4-neon"
     case carbon = "gemini-4-carbon"
-    case haiku = "claude-haiku"
     case sonnet = "claude-sonnet"
     case opus = "claude-opus"
 
     static let storageKey = "tutorModel"
     static let standard = TutorModel.helium
     static let gemini: [TutorModel] = [.helium, .hydrogen, .neon, .carbon]
-    static let claude: [TutorModel] = [.haiku, .sonnet, .opus]
+    static let claude: [TutorModel] = [.sonnet, .opus]
+
+    /// The one with a name that was saved. One of Claude's that's no longer here, as Haiku was, is Sonnet: with Gemini in its
+    /// place, a chat would start to cost something.
+    static func named(_ name: String) -> TutorModel? { TutorModel(rawValue: name) ?? (name.hasPrefix("claude-") ? .sonnet : nil) }
 
     var isClaude: Bool { Self.claude.contains(self) }
 
@@ -29,20 +32,19 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         case .hydrogen: "Gemini Hydrogen"
         case .neon: "Gemini Neon"
         case .carbon: "Gemini Carbon"
-        case .haiku: "Claude Haiku"
         case .sonnet: "Claude Sonnet"
         case .opus: "Claude Opus"
         }
     }
 
-    /// The symbol of the element it's named after. `nil` for Claude's, which are named after poems and music.
+    /// The symbol of the element it's named after. `nil` for Claude's, which are named after music.
     var element: String? {
         switch self {
         case .helium: "He"
         case .hydrogen: "H"
         case .neon: "Ne"
         case .carbon: "C"
-        case .haiku, .sonnet, .opus: nil
+        case .sonnet, .opus: nil
         }
     }
 
@@ -52,8 +54,7 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         case .hydrogen: "Google's everyday model. Works on the free tier."
         case .neon: "Better at hard problems. Costs twice as much as Helium, on the paid tier only."
         case .carbon: "Google's strongest at reasoning. The dearest, on the paid tier only."
-        case .haiku: "The fastest Claude. Uses the least of your Claude plan. What you ask goes to Anthropic."
-        case .sonnet: "Anthropic's everyday model. Uses your Claude plan. What you ask goes to Anthropic."
+        case .sonnet: "Anthropic's everyday model, and fast. Uses your Claude plan. What you ask goes to Anthropic."
         case .opus: "The strongest Claude. Uses the most of your Claude plan. What you ask goes to Anthropic."
         }
     }
@@ -64,7 +65,7 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         case .helium, .hydrogen: (1.5, 0.075, 7.5)
         case .neon: (3, 0.15, 15)
         case .carbon: (4, 0.2, 20)
-        case .haiku, .sonnet, .opus: (0, 0, 0)
+        case .sonnet, .opus: (0, 0, 0)
         }
     }
 
@@ -83,13 +84,13 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
 
     /// The one the learner chose, unless it's Claude and that's off or isn't set up on this Mac.
     static func current(in defaults: UserDefaults, from offered: [TutorModel] = gemini) -> TutorModel {
-        chosen(defaults.string(forKey: storageKey).flatMap(TutorModel.init), from: offered)
+        chosen(defaults.string(forKey: storageKey).flatMap(named), from: offered)
     }
 
-    /// Until they choose, it's the cheapest one: Claude Haiku goes by a plan that's paid for already.
+    /// Until they choose, it's Claude Sonnet if it's there, which goes by a plan that's paid for already.
     static func chosen(_ model: TutorModel?, from offered: [TutorModel]) -> TutorModel {
         if let model, offered.contains(model) { return model }
-        return offered.contains(.haiku) ? .haiku : standard
+        return offered.contains(.sonnet) ? .sonnet : standard
     }
 }
 

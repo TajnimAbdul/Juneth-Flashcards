@@ -50,7 +50,7 @@ struct TutorTools {
     /// What a deletion would take away, for the learner to decide on. `nil` if there's no such thing.
     func target(of call: ToolCall) -> String? {
         func id(_ name: String) -> UUID? { call.arguments[name]?.stringValue.flatMap(UUID.init) }
-        if let card = id("card_id").flatMap({ store.card($0) }) { return "the card “\(card.title)”" }
+        if let card = id("card_id").flatMap({ store.card($0) }) { return "the card “\(card.plainTitle)”" }
         if let deck = id("deck_id").flatMap({ store.deck($0) }) {
             return Self.isDeletion(call) ? "the deck “\(deck.title)” with \(counted(deck.cards.count, "card"))" : "“\(deck.title)”"
         }

@@ -37,6 +37,8 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
     struct Duplicate: Codable, Identifiable, Hashable, Sendable {
         var card: Card.ID
         var other: Card.ID
+        /// The answer it was made in, which it's shown under. `nil` in chats from before this was kept.
+        var message: Message.ID?
 
         var id: Card.ID { card }
     }

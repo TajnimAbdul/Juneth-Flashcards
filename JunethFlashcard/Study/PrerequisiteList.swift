@@ -16,7 +16,7 @@ struct PrerequisiteList: View {
 
     @Environment(LibraryStore.self) private var store
     @Environment(\.tutor) private var tutor
-    @Environment(\.showSettings) private var showSettings
+    @Environment(\.showTutorSettings) private var showSettings
 
     private var finder: PrerequisiteFinder? { tutor?.prerequisites }
 

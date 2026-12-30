@@ -99,7 +99,7 @@ Example: a card about graphs has the answer O(n + m). Its prerequisites include 
 - Without an API key, it asks for one and doesn't fall back on a weaker list. On four cards that were tried, Apple's on-device model left out things they needed, such as big O notation, and named things that the card itself teaches.
 - **A prerequisite can be implied.** If the learner knows a card that uses proof by contradiction, the AI assumes they know proof by contradiction, unless they say otherwise.
 - A card counts as known when its mastery is 48% or more and its last rating wasn't Again.
-- If the learner fails a card that implied something, the AI becomes unsure of it and tests them. They may have failed the card for another reason.
+- If the learner fails a card that implied something, the AI becomes unsure of it and tests them. They may have failed the card for another reason. Rating the card better later that day doesn't settle it, as a failed card comes back until it's rated better. Being tested on the topic does, or remembering the card on a later day. A new card that's still being learned casts no doubt.
 
 ### Titles
 
@@ -107,7 +107,7 @@ A card can have a title that isn't its question, such as "B-tree vs hash index",
 
 - The learner clicks on the glass to write it.
 - The AI gives one to each card it makes, and to any number of others when it's asked (`set_titles`). A card without one also gets it along with its prerequisites, as Gemini reads the whole card for those anyway. It never takes the place of one that's there, unless the learner asks.
-- It shows before the answer does, so the AI is told not to give any of that away.
+- It shows before the answer does, so the AI is told not to give any of that away. The second request for the prerequisites checks it again, and their names too.
 - It isn't part of what's written on the card, so it isn't in the card's history.
 
 ### Testing when unsure
@@ -115,7 +115,7 @@ A card can have a title that isn't its question, such as "B-tree vs hash index",
 - The AI asks before it explains, up to **5 questions** at a time.
 - Each should take about 1 minute, and 3 at most.
 - One set should cover several prerequisites, and so can one question.
-- The learner can say "just explain" to skip them.
+- The learner can say "just explain" to skip them, or ask to have something explained from scratch.
 
 ## 5. The memory bank
 
@@ -123,7 +123,8 @@ It holds what the learner knows that has no flashcard. Without it, nothing would
 
 - **Topics are atomic:** they have no topics inside them. "What n means in a graph" is one. "Graph theory" isn't.
 - **Each topic keeps its results with their dates.** It never says a topic is mastered for good.
-- **Mastery drops every day** until the topic is tested again.
+- **Mastery drops every day** until the topic is tested again, which is after 60 days at the latest, as for cards.
+- **What the learner says they know** fades like one right answer.
 - When it's low enough, the AI asks a question to gauge the topic, and updates it from the answer. It does so only when the topic matters for the card being asked about, so it never interrupts a review.
 - **If a card teaches a topic**, the card's mastery takes over from its first rating on, and the topic's old results stay as history. Until then, the topic's own results count, or a new card would hide what the learner knows.
 
@@ -131,10 +132,11 @@ It holds what the learner knows that has no flashcard. Without it, nothing would
 
 "Why can't a hash index do this?" is no answer to anything, but it can show that the learner doesn't know how a hash index stores its keys. The AI notes that with `note_gap`, as the user asked, and the topic is tested next time.
 
-- It counts for less than a wrong answer, as they may only be curious. What FSRS remembers of the topic stays the same, and one right answer settles it.
+- It counts for less than a wrong answer, as they may only be curious. What FSRS remembers of the topic stays the same, and one right answer settles it for now.
+- A right answer within a day of a noted gap, or of "I don't know this", mostly repeats what the tutor has just explained. For a new topic, it counts as one after a wrong answer, so it's asked about again a day or so later. A topic that was known before doesn't gain from it.
 - A topic that isn't there is added, but only for a clear gap, never for what the card itself teaches, and at most two for one question. The app holds the AI to the two.
 - Before one is added, the app shows the AI the topics and cards that are like it.
-- If the card needs it, the topic becomes one of its prerequisites. Otherwise nothing would bring it up again.
+- If the card needs it, the topic becomes one of its prerequisites. If no card does, the AI offers to make one for it, as nothing else would bring it up again.
 
 ### In one chat
 
@@ -169,8 +171,8 @@ Asking when a topic drops below 80% gives the few weeks' rest the user wants.
 
 - A topic is a short name, its FSRS memory and its dated results.
 - A card's prerequisites point to topics and to other cards. So the AI is sent only the topics this card needs, never the whole bank.
-- Before adding a topic, the AI searches the bank, so that "big O" and "big-O notation" don't become two.
-- Two topics that mean the same in other words are made into one, with the results of both. Gemini looks for them in the list it gets for a card's prerequisites, so they're found when a card brings them up, and not before. Two that are each taught by a card of their own stay apart.
+- Before adding a topic, the AI searches the bank, so that "big O" and "big-O notation" don't become two. The app itself knows a topic by its name and by its other names, but not by short ones: "network" and "du/dx" are used for many things.
+- Two topics that mean the same in other words are made into one, with the results of both. The AI looks for them in the list it gets for a card's prerequisites, so they're found when a card brings them up, and not before. Two that are each taught by a card of their own stay apart.
 
 ### Working out the prerequisites
 
@@ -178,7 +180,7 @@ It costs about 1 cent a card (an estimate, not measured with a real key), and as
 
 1. Gemini Helium, or Claude if it's on (section 10), gets only this card, and lists what's needed, each with 3 to 6 other names. It gives the card a title too, if it has none, and says what the card itself teaches.
 2. The Mac looks for each of them among all topics and cards. It goes by a card's title and its question alike, and less by the rest of both sides. Then it makes a list of at most 60 (`KnowledgeSearch`). Nothing is sent.
-3. Gemini picks the real matches from that list. The rest become new topics. It also says which topic the card teaches, so that they're linked whoever wrote the card, and which topics are there twice.
+3. Gemini picks the real matches from that list. The rest become new topics. It also says which topic the card teaches, so that they're linked whoever wrote the card, and which topics are there twice. The list is numbered from 101. A topic was once linked to a card that had nothing to do with it, probably as the number came from another list in the request.
 
 A card that needs nothing still has a second request if there are topics that it may teach. A card that's being written isn't looked at until the learner is done.
 
@@ -203,7 +205,7 @@ Apple's on-device model made up the other names for this test. Gemini's should b
 
 Above 20 cards, it first shows the topics and how many cards there would be.
 
-**Duplicates.** Cards that mean nearly the same are flagged, and the learner decides whether to keep or delete them. Apple's on-device AI model finds them (section 8).
+**Duplicates.** Cards that mean nearly the same are flagged under the answer that made them, with both questions and answers, and the learner decides whether to keep or delete them. Every deck is searched. Apple's on-device AI model finds them (section 8).
 
 ## 7. Settings
 
@@ -211,7 +213,7 @@ One scrolling list, without a sidebar, as the user asked. Its sections are Gener
 
 - **Gemini API key.** Each learner enters their own. It must never reach GitHub.
 - **System prompt.** The learner can edit the tutoring part, and reset it. The rules for card format, deleting and hidden answers are fixed.
-- **Default model and cost.** Which model new chats start with, as the user asked. Only those that can be used are listed: Gemini's with a key, and Claude's while it's on (section 10). The same goes for the `/` menu. Until the learner chooses, it's Claude Haiku, or Gemini Helium without Claude. Also the cost of each chat, and an optional monthly limit.
+- **Default model and cost.** Which model new chats start with, as the user asked. Only those that can be used are listed: Gemini's with a key, and Claude's while it's on (section 10). The same goes for the `/` menu. Until the learner chooses, it's Claude Sonnet, or Gemini Helium without Claude. Also the cost of each chat, and an optional monthly limit.
 - **Craft.** The learner's MCP link, and signing in.
 
 ## 8. What this means for the app
@@ -273,17 +275,19 @@ An estimate for Gemini Helium, with 6,000 tokens of fixed instructions and 950 f
 
 ### Finding duplicates
 
-Each new card is compared with the deck it's going into, by the model behind Apple Intelligence (`FoundationModels`). It's free, and nothing leaves the Mac.
+Each new card is compared with others by the model behind Apple Intelligence (`FoundationModels`). It's free, and nothing leaves the Mac.
 
-1. The model gets the new card and 10 cards of the deck at a time, and picks the one that tests the same fact, if there is one.
-2. Each match is checked again as a pair. Only those that pass are flagged.
+1. `KnowledgeSearch` finds the 3 cards in any deck that have the most words in common with it. The model compares each of them with the new card, as a pair.
+2. If none is the same, the model gets the new card and 10 cards of its own deck at a time, and picks the one that tests the same fact, if there is one. Each match is checked again as a pair.
+
+The first step came later. Given a list of only one or two cards, the model often says that none is the same, even if one is. With it, 13 of 15 new cards were judged right: "DFS" and "depth-first search" weren't matched across decks, and what TCP and UDP guarantee was taken for one card. The table is from before, with only the second step.
 
 Tried on 12 new cards and a sample deck of 30, on the user's Mac:
 
 | | Duplicates found | Wrong flags | Time for each new card |
 |---|---|---|---|
-| Step 1 only | 6 of 6 | 6 | 1.9 seconds |
-| Both steps | 6 of 6 | 1 | 2.6 seconds |
+| Picking only | 6 of 6 | 6 | 1.9 seconds |
+| Picking, then checking as a pair | 6 of 6 | 1 | 2.6 seconds |
 
 - The time grows with the deck, so it runs in the background after the cards are added.
 - It needs Apple Intelligence to be turned on. Without it, cards aren't checked, and the chat says so.
@@ -337,36 +341,38 @@ From then on, there's a switch for it in the settings, "Use your Claude plan", a
 
 ### How it works
 
-- **Out of the sandbox.** A sandboxed app can't start Claude Code, as that would be in the sandbox too, without its sign-in. macOS runs scripts from that one folder outside it (`NSUserUnixTask`). What Claude Code may do is set in the script and not by the app, which can only give it one of three models, the instructions, a port and the chat.
+- **Out of the sandbox.** A sandboxed app can't start Claude Code, as that would be in the sandbox too, without its sign-in. macOS runs scripts from that one folder outside it (`NSUserUnixTask`). What Claude Code may do is set in the script and not by the app, which can only give it one of two models, the instructions, a port and the chat.
 - **Nothing but the tutor.** Claude Code's own tools are off, except web search. So are the learner's other connectors, hooks, skills, settings and `CLAUDE.md`. It runs in an empty folder, and keeps no record of the chat. An API key in the environment is taken out, so nothing is billed.
 - **The tools** are the tutor's, the same as Gemini's. The app offers them over MCP on this Mac, at an address that's only there for one answer and only opens to a ticket made for it. So deleting still waits for a yes, more than 20 cards still need a plan, and Craft is read by the app.
 - **Stopping.** Claude Code runs for one answer at a time. The script stops it once the app closes its end, which also happens if the app quits or crashes.
 - **What was said before.** Each answer gets the whole chat as one message, in parts that say who wrote them. Claude's answers are steps of their own kind in the chat, and Gemini is told about them in words, as it refuses steps of its own kind that it didn't write. So the model can be switched at any point.
-- **Speed.** On the user's Mac, the first words came after 1 to 4 seconds with Haiku for short questions, and later when it thinks first or searches the web.
+- **Speed.** On the user's Mac, whole answers in a chat took 4 to 16 seconds with Sonnet. It takes longer when it searches the web, or has to work out the card's prerequisites first.
 - **The login** is never read by the app or the script. Claude Code looks after it.
 
 ### Decided while building it
 
 The user was away, so these were chosen without asking. Change any of them.
 
-1. **Claude takes over all that Helium does**, as the user asked, except watching videos. New chats have Haiku unless the learner chooses another model, and prerequisites cost nothing and need no Gemini key. If Claude can't work them out, as when the plan is used up, it says so instead of quietly paying for Gemini, and the tutor of the chat does it with its tools.
+1. **Claude takes over all that Helium does**, as the user asked, except watching videos. New chats have Sonnet unless the learner chooses another model, and prerequisites cost nothing and need no Gemini key. If Claude can't work them out, as when the plan is used up, it says so instead of quietly paying for Gemini, and the tutor of the chat does it with its tools.
 2. **Videos.** For a message with a YouTube link, Claude isn't asked until the learner has chosen between Gemini and going on without the video.
 3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium. Without a Gemini key, it isn't offered.
-4. **The logos** in the menu and on the button show what Claude's models are named after, as the user asked afterwards: three short lines for a haiku, a single note for a sonnet, which is Italian for a little song, and three notes for an opus, a great work. Gemini's keep their element's symbol.
+4. **The logos** in the menu and on the button show what Claude's models are named after, as the user asked afterwards: a single note for a sonnet, which is Italian for a little song, and three notes for an opus, a great work. Gemini's keep their element's symbol.
 5. **Links** only stay if they were in what a search gave, or come from the card or the learner. There's no list of sources under the answer, as Claude puts them in it.
 6. **Effort** is left at what Claude Code has for each model.
 7. **The answer is a tool.** Prerequisites have to come back in a certain form, so Claude is given one tool that takes it. Once it's filled in, Claude Code is stopped.
 
-### Haiku or Sonnet
+### Why there's no Haiku
 
-Prerequisites take two requests (section 5). Sonnet does the first, which reads the card, and Haiku the second, which picks from a list. Both were tried in December 2026 with the app's own prompts, on six cards and one list of 24 things whose right answers were written down first:
+It was in the app at first, as the standard model and for half of the prerequisites. The user asked to take it out, as Sonnet did better and neither costs anything on a plan. Sonnet does use up the plan's limits sooner. A chat or a setting that still has Haiku goes on with Sonnet, and never with Gemini, which would cost something.
+
+This is how they compared in December 2026, with the app's own prompts for prerequisites (section 5):
 
 | | Haiku | Sonnet |
 |---|---|---|
-| Matches, what the card teaches, and topics that are there twice | 6 of 6 runs right | 4 of 4 runs right |
+| Easy matches in a list of 24 things | 6 of 6 runs right | 4 of 4 runs right |
+| Seeing that "Tentative distances being updated through neighbours" and "What relaxing an edge means" are one topic | 0 of 8 runs | 4 of 4 runs |
 | What a card needs | Leaves things out, such as what a B-tree is | Fuller |
 | Titles | Often vague: "Greedy shortest-path limits" | "Dijkstra and negative weights" |
 | Time for a request | 7 to 17 seconds | 2 to 8 seconds |
-| At the API's prices, which the plan doesn't charge | $0.001 to $0.002 | $0.006 to $0.02 |
 
-Haiku is slower as it thinks for longer. Less effort made it a little faster, with titles as vague.
+In the chat, Haiku explained well but kept less to the learner's instructions. It went over lines of a proof that were already right.

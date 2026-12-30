@@ -467,7 +467,7 @@ final class LibraryStore {
 
     // MARK: The tutor's memory bank
 
-    var memoryBank: MemoryBank { MemoryBank(topics: library.topics, cards: decks.flatMap(\.cards), now: now()) }
+    var memoryBank: MemoryBank { MemoryBank(topics: library.topics, cards: decks.flatMap(\.cards), now: now(), calendar: calendar) }
 
     /// Which topics have been merged into which others since the app was opened, as a chat can still go by the old ID.
     @ObservationIgnored private var merged: [Topic.ID: Topic.ID] = [:]

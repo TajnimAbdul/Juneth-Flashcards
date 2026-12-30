@@ -6,7 +6,7 @@ import MCP
 /// it, there's no Claude in the app.
 nonisolated struct ClaudeCode: Sendable {
     struct Request: Sendable {
-        /// What Claude Code calls it: haiku, sonnet or opus.
+        /// What Claude Code calls it: sonnet or opus.
         var model: String
         var instructions: String
         /// Text and images, in the form of Claude's own messages.

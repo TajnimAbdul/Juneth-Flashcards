@@ -166,6 +166,24 @@ struct TutorSourceTests {
         #expect(store.binnedItems.count == 1)
     }
 
+    /// They're under the answer that made them, so a later question isn't hidden above them.
+    @Test func duplicatesInOtherDecksAreFoundAndStayWithTheirAnswer() async throws {
+        let other = store.createDeck("Everything"), names = (0..<40).map { "What is rule \($0) of sorting?" }
+        store.addCards((names + ["How fast is BFS on a graph?"]).map { CardText(front: [Block(.title, $0)], back: [Block(.title, "Fast")]) }, toDeck: other.id)
+        let sizes = Sizes()
+        let finder = DuplicateFinder(isAvailable: { true }, pick: { _, _ in nil }, isSame: { card, other in await sizes.add(1); return card.contains("BFS") && other.contains("BFS") })
+        let kit = try TutorKit(FakeGemini(.calls(adding(["How fast is BFS?"])), .says("Made."), .says("Yes?")), store: store, duplicates: finder)
+        kit.tutor.follow(nil)
+        await kit.ask("Make a card")
+        await waitUntil { !kit.tutor.conversation.duplicates.isEmpty && !kit.tutor.conversation.isLookingForDuplicates }
+        let pair = try #require(kit.tutor.conversation.duplicates.first), made = kit.tutor.conversation.chat.messages.last?.id
+        #expect(pair.old.title == "How fast is BFS on a graph?" && pair.decks?.new == store.deck(deck.id)?.title && pair.decks?.old == "Everything")
+        // Only a few cards of the other decks are looked at.
+        #expect(await sizes.all.count <= DuplicateFinder.near)
+        await kit.ask("Hello?")
+        #expect(kit.tutor.conversation.duplicates.first?.message == made && kit.tutor.conversation.chat.messages.last?.id != made)
+    }
+
     @Test func twoNewCardsCanBeTheSameToo() async throws {
         let finder = DuplicateFinder(isAvailable: { true }, pick: { card, list in list.firstIndex { $0 == card } }, isSame: { $0 == $1 })
         let kit = try TutorKit(FakeGemini(.calls(adding(["Same", "Same", "Other"])), .says("Made.")), store: store, duplicates: finder)

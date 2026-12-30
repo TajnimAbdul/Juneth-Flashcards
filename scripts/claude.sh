@@ -16,7 +16,7 @@ umask 077
 fail() { print -r -- "{\"type\":\"juneth\",\"error\":\"$1\"}"; exit 1 }
 
 model=${1:-} instructions=${2:-} port=${3:-}
-[[ $model == (haiku|sonnet|opus) && $port == <1-65535> ]] || fail "bad request"
+[[ $model == (sonnet|opus) && $port == <1-65535> ]] || fail "bad request"
 IFS= read -r ticket
 [[ $ticket =~ '^[A-Za-z0-9-]+$' ]] || fail "bad request"
 

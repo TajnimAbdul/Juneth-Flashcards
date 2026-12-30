@@ -70,8 +70,8 @@ final class Tutor {
     /// The one that a card's chat would answer with.
     /// - Parameter standard: What new chats have.
     func model(for card: Card.ID?, or standard: TutorModel) -> TutorModel {
-        if conversation.chat.cardID == card, conversation.isModelPicked, let model = TutorModel(rawValue: conversation.chat.model) { return model }
-        return todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? standard
+        if conversation.chat.cardID == card, conversation.isModelPicked, let model = TutorModel.named(conversation.chat.model) { return model }
+        return todaysChat(of: card).flatMap { TutorModel.named($0.model) } ?? standard
     }
 
     // MARK: Google Search
@@ -160,8 +160,9 @@ final class Conversation: Identifiable {
     @ObservationIgnored private var newCards: [Card.ID] = []
     /// How many topics it has added for the learner's last question, as `note_gap` does.
     @ObservationIgnored private var newTopics = 0
-    /// True while new cards are compared with the rest of their deck.
-    private(set) var isLookingForDuplicates = false
+    /// The answers whose new cards are being compared with the others.
+    private(set) var beingCompared: [TutorChat.Message.ID] = []
+    var isLookingForDuplicates: Bool { !beingCompared.isEmpty }
     /// What the tutor is doing in the app right now.
     private(set) var activity: String?
     /// What the learner has to decide on before the tutor goes on.
@@ -227,7 +228,7 @@ final class Conversation: Identifiable {
     /// Takes the model from the settings, until something is written or another is picked.
     func catchUp() {
         guard let tutor, chat.messages.isEmpty else { return }
-        if isModelPicked, TutorModel(rawValue: chat.model).map(tutor.models.contains) == true { return }
+        if isModelPicked, TutorModel.named(chat.model).map(tutor.models.contains) == true { return }
         isModelPicked = false
         let model = tutor.currentModel.rawValue
         if chat.model != model { chat.model = model }
@@ -267,7 +268,7 @@ final class Conversation: Identifiable {
 
         (hasWarnedOfVideo, newTopics) = (false, 0)
         // Kept for when the card is gone.
-        if let card { chat.title = card.title } else if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
+        if let card { chat.title = card.plainTitle } else if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
         // They've read the plan, whatever they say to it.
         if chat.messages.last?.plan.isEmpty == false { chat.isPlanSeen = true }
         chat.messages.append(message)
@@ -333,7 +334,7 @@ final class Conversation: Identifiable {
     /// Asks the model, and does what it asks for in the app, until it has nothing more to ask for.
     private func answer() async throws {
         guard let tutor else { return }
-        if let model = TutorModel(rawValue: chat.model), model.isClaude { return try await answer(with: model, tutor) }
+        if let model = TutorModel.named(chat.model), model.isClaude { return try await answer(with: model, tutor) }
         guard let key = try await tutor.key.readForUse() else {
             throw Gemini.Failure.other("Add your Gemini API key in the settings first.")
         }
@@ -478,7 +479,7 @@ final class Conversation: Identifiable {
         if let limit = tutor.spending.reachedLimit(on: date) {
             throw Gemini.Failure.other("You've reached your limit of $\(Int(limit)) for \(date.formatted(.dateTime.month(.wide))). You can change it in the settings.")
         }
-        let model = TutorModel(rawValue: chat.model) ?? .standard
+        let model = TutorModel.named(chat.model) ?? .standard
         let request = Gemini.Request(
             model: model.rawValue,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings)),
@@ -627,30 +628,45 @@ final class Conversation: Identifiable {
 
     // MARK: Duplicates
 
-    /// Compares each new card with the rest of its deck. The learner decides what to do about those that match.
+    /// Compares each new card with the rest of its deck, and with the most alike in any deck, as there can be thousands. The
+    /// learner decides what to do about those that match.
     private func lookForDuplicates(among ids: [Card.ID]) async {
         guard let tutor, let last = chat.messages.indices.last else { return }
+        let message = chat.messages[last].id
         guard tutor.duplicates.isAvailable() else {
             chat.messages[last].notes.append(.init(symbol: "square.on.square.dashed", text: "Not checked for duplicates, as Apple Intelligence is off"))
             return save()
         }
-        isLookingForDuplicates = true
-        defer { isLookingForDuplicates = false }
+        beingCompared.append(message)
+        defer { beingCompared.removeAll { $0 == message } }
+        let cards = tutor.store.decks.flatMap(\.cards).filter { !$0.isBlank }
+        let search = await Task.detached { KnowledgeSearch(topics: [], cards: cards) }.value
         for (index, id) in ids.enumerated() {
             guard let card = tutor.store.card(id), let deck = tutor.store.deck(containing: id) else { continue }
             // Of two new ones, only the second is a duplicate.
             let later = Set(ids[index...]), others = deck.cards.filter { !later.contains($0.id) && !$0.isBlank }
-            guard let other = await tutor.duplicates.match(for: card, in: others), tutor.store.card(id) != nil, tutor.store.card(other) != nil else { continue }
-            chat.duplicates = (chat.duplicates ?? []) + [.init(card: id, other: other)]
+            let near = await Task.detached { search.mostLike(card, among: { !later.contains($0) }, most: DuplicateFinder.near) }.value
+            guard let other = await tutor.duplicates.match(for: card, near: near.compactMap(tutor.store.card), in: others), tutor.store.card(id) != nil, tutor.store.card(other) != nil else { continue }
+            chat.duplicates = (chat.duplicates ?? []) + [.init(card: id, other: other, message: message)]
             save()
         }
     }
 
+    /// Two cards to choose from.
+    struct Pair: Identifiable {
+        let id: Card.ID
+        let new: Card, old: Card
+        /// The decks they're in, if it isn't the same one.
+        let decks: (new: String, old: String)?
+        let message: TutorChat.Message.ID?
+    }
+
     /// Those that are still there to choose from.
-    var duplicates: [(id: Card.ID, new: Card, old: Card)] {
+    var duplicates: [Pair] {
         (chat.duplicates ?? []).compactMap { pair in
-            guard let new = tutor?.store.card(pair.card), let old = tutor?.store.card(pair.other) else { return nil }
-            return (pair.id, new, old)
+            guard let store = tutor?.store, let new = store.card(pair.card), let old = store.card(pair.other),
+                  let newDeck = store.deck(containing: new.id), let oldDeck = store.deck(containing: old.id) else { return nil }
+            return Pair(id: pair.id, new: new, old: old, decks: newDeck.id == oldDeck.id ? nil : (newDeck.title, oldDeck.title), message: pair.message)
         }
     }
 

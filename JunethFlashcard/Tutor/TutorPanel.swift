@@ -22,6 +22,8 @@ struct TutorPanel: View {
     @State private var bottomHeight: CGFloat = 0
     @State private var isUsageShown: Bool
     @State private var commands = ChatCommands()
+    /// When the learner last chose between two cards.
+    @State private var settledAt = Date.distantPast
 
     private struct Selection: Equatable {
         let message: TutorChat.Message.ID
@@ -91,14 +93,16 @@ struct TutorPanel: View {
         .accessibilityLabel("Tutor")
     }
 
-    private var chatModel: TutorModel { TutorModel(rawValue: conversation.chat.model) ?? .standard }
+    private var chatModel: TutorModel { TutorModel.named(conversation.chat.model) ?? .standard }
 
     // MARK: Top
 
     private var header: some View {
         ZStack {
-            Text(title)
-                .textStyle(.label)
+            Group {
+                // It can have equations in it.
+                if !isListShown, let card = conversation.chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .label) } else { Text(title).textStyle(.label) }
+            }
                 .lineLimit(1)
                 .padding(.horizontal, 12)
                 .frame(height: 26)
@@ -153,8 +157,11 @@ struct TutorPanel: View {
                             PlanBox(plan: message.plan, look: look, agree: isOpen ? { ask("Make them") } : nil)
                         }
                         if !message.sources.isEmpty || message.suggestions != nil { SourceList(message: message, look: look) }
+                        duplicates(of: message.id)
                     }
                 }
+                // What's being written, and what the learner has to decide on, always comes last.
+                duplicates(of: nil)
                 if !conversation.notes.isEmpty { DoneList(notes: conversation.notes, look: look) }
                 // Its links haven't been checked yet.
                 if !conversation.reply.isEmpty { ChatText(markdown: conversation.reply, look: look, hasLinks: false) }
@@ -165,10 +172,6 @@ struct TutorPanel: View {
                 case .failed(let problem): failure(problem)
                 case .idle, .writing: EmptyView()
                 }
-                ForEach(conversation.duplicates, id: \.id) { pair in
-                    DuplicateBox(new: pair.new, old: pair.old, look: look) { conversation.settle(duplicate: pair.id, deleting: $0) }
-                }
-                if conversation.isLookingForDuplicates { ThinkingDots(look: look, activity: "Looking for duplicates") }
             }
             .padding(.horizontal, Self.margin)
             .padding(.top, Spacing.sm)
@@ -194,6 +197,19 @@ struct TutorPanel: View {
             }
         }
         .id(conversation.id)
+    }
+
+    /// The new cards from one answer that may be there already.
+    @ViewBuilder private func duplicates(of message: TutorChat.Message.ID?) -> some View {
+        ForEach(conversation.duplicates.filter { $0.message == message }) { pair in
+            DuplicateBox(pair: pair, look: look) { isDeleted in
+                // The next one moves up under the pointer, so the second click of a double-click would be for that.
+                guard Date.now.timeIntervalSince(settledAt) > max(0.5, NSEvent.doubleClickInterval) else { return }
+                settledAt = .now
+                conversation.settle(duplicate: pair.id, deleting: isDeleted)
+            }
+        }
+        if let message, conversation.beingCompared.contains(message) { ThinkingDots(look: look, activity: "Looking for duplicates") }
     }
 
     private func answer(_ text: String, id: TutorChat.Message.ID) -> some View {
@@ -643,7 +659,7 @@ private struct TutorWelcome: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            if tutor.key.ending == nil, TutorModel(rawValue: tutor.conversation.chat.model)?.isClaude != true {
+            if tutor.key.ending == nil, TutorModel.named(tutor.conversation.chat.model)?.isClaude != true {
                 Text("The tutor needs a Gemini API key").textStyle(.title)
                 Text("Google makes one for you in AI Studio, and there's a free tier. You have to be 18 or over. What you write, and the cards you ask about, are sent to Google.")
                     .textStyle(.bodySmall)
@@ -700,10 +716,13 @@ private struct ChatList: View {
     private func row(_ chat: TutorChat) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.field), title = tutor.title(of: chat)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(title.isEmpty ? "Chat" : title).textStyle(.labelLarge).lineLimit(1)
+            Group {
+                if let card = chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelLarge) } else { Text(title.isEmpty ? "Chat" : title).textStyle(.labelLarge) }
+            }
+            .lineLimit(1)
             HStack(spacing: 0) {
                 Text(chat.lastOn, format: .relative(presentation: .named)).lineLimit(1)
-                if TutorModel(rawValue: chat.model)?.isClaude == true {
+                if TutorModel.named(chat.model)?.isClaude == true {
                     Text(" · Claude plan")
                 } else if chat.cost > 0 {
                     Text(" · \(chat.cost.dollarText)")

@@ -8,6 +8,7 @@ struct HomeView: View {
     let study: (Deck, Card.ID?) -> Void
     let openSettings: () -> Void
 
+    @Environment(\.showTutorSettings) private var showTutorSettings
     @Environment(LibraryStore.self) private var store
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.tutor) private var tutor
@@ -111,7 +112,7 @@ struct HomeView: View {
             if isTutorShown {
                 TutorPanel(
                     tutor: tutor, look: ChatLook(colorScheme), isWriting: $isWritingToTutor, hasSeenAnswer: { false },
-                    openSettings: openSettings, close: { showTutor(false) }
+                    openSettings: showTutorSettings, close: { showTutor(false) }
                 )
                 .frame(width: TutorPanel.idealWidth)
                 .frame(maxHeight: 720)

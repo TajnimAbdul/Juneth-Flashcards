@@ -26,11 +26,13 @@ struct PrerequisiteTests {
         return .says(MemoryTools.json(["prerequisites": list(things), "teaches": list(teaches)]), pause: pause)
     }
 
-    /// Which of them is which item in the list, both counted from 1.
-    static func matches(_ pairs: (Int, Int)..., taught: [Int] = [], same: [(Int, Int)] = []) -> FakeGemini.Reply {
-        .says(MemoryTools.json([
-            "matches": .array(pairs.map { ["needed": .int($0.0), "item": .int($0.1)] }), "taught": .array(taught.map { .int($0) }),
-            "same": .array(same.map { ["first": .int($0.0), "second": .int($0.1)] })
+    /// Which of them is which item in the list, both counted from 1. The AI sees the list numbered from 101.
+    static func matches(_ pairs: (Int, Int)..., taught: [Int] = [], same: [(Int, Int)] = [], renamed: [(Int, String)] = [], title: String = "") -> FakeGemini.Reply {
+        let before = PrerequisiteFinder.firstItem - 1
+        return .says(MemoryTools.json([
+            "matches": .array(pairs.map { ["needed": .int($0.0), "item": .int($0.1 + before)] }), "taught": .array(taught.map { .int($0 + before) }),
+            "same": .array(same.map { ["first": .int($0.0 + before), "second": .int($0.1 + before)] }),
+            "renamed": .array(renamed.map { ["needed": .int($0.0), "name": .string($0.1)] }), "title": .string(title)
         ]))
     }
 
@@ -56,7 +58,7 @@ struct PrerequisiteTests {
         // The basics are never listed, whichever of the two makes the list.
         #expect(all[0].contains(AssumedKnowledge.checklist) && MemoryTools.json(.array(MemoryTools.all)).contains(AssumedKnowledge.summary))
         #expect(all[0].contains("How long does BFS take?") && all[0].contains("O(n + m)") && !all[0].contains("What is a queue?"))
-        #expect(all[1].contains("1. Topic: what big O means\n2. Flashcard: ") && all[1].contains("\(queue). Flashcard: What is a queue? → First in, first out") && !all[1].contains(cards[1].uuidString))
+        #expect(all[1].contains("101. Topic: what big O means\n102. Flashcard: ") && all[1].contains("\(queue + 100). Flashcard: What is a queue? → First in, first out") && !all[1].contains(cards[1].uuidString))
         let body = try #require(requests[0].body.objectValue)
         #expect(body["model"] == "gemini-helium" && body["tools"] == nil && body["store"] == false)
         #expect(body["generation_config"] == ["thinking_level": "medium"])
@@ -84,7 +86,7 @@ struct PrerequisiteTests {
         try await kit.tutor.prerequisites.find(cards[1])
         #expect(store.topic(queues.id)?.cardID == cards[1] && store.topic(other.id)?.cardID == nil && store.card(cards[1])?.prerequisites == [])
         let said = server.formRequests[1].said.joined()
-        #expect(said.contains("1. Topic: FIFO order") && !said.contains("Flashcard: ") && said.contains("The new card: What is a queue? → First in, first out") && said.contains("1. first in, first out (also: FIFO, queue order)"))
+        #expect(said.contains("101. Topic: FIFO order") && !said.contains("Flashcard: ") && said.contains("The new card: What is a queue? → First in, first out") && said.contains("- first in, first out (also: FIFO, queue order)"))
 
         // What it teaches isn't needed before it, even if Gemini says so. Another card doesn't take the topic over.
         for (card, needed) in [(cards[1], []), (cards[0], [Prerequisite.topic(queues.id)])] {
@@ -106,6 +108,28 @@ struct PrerequisiteTests {
         #expect(store.library.topics.map(\.name) == ["asymptotic upper bounds", "graphs"])
         #expect(store.card(cards[0])?.prerequisites == [.topic(topics[1].id)] && store.card(cards[1])?.prerequisites == [.topic(topics[1].id), .topic(topics[2].id)])
         #expect(store.topic(topics[1].id)?.otherNames == ["big O"] && store.topics(like: "big O").map(\.id) == [topics[1].id])
+    }
+
+    /// A small number is that of something else in the request, such as what the card teaches.
+    @Test func aNumberFromTheWrongListDoesNothing() async throws {
+        let topic = store.topic(named: "what a database index does"), server = FakeGemini(), kit = try TutorKit(server, store: store)
+        store.record(.right, for: topic.id)
+        server.addForm(Self.needs([("graphs", [])], teaches: [("running time of BFS", ["O(n + m)"])]))
+        server.addForm(.says(#"{"matches":[{"needed":1,"item":1}],"taught":[1],"same":[{"first":1,"second":2}],"renamed":[],"title":""}"#))
+        try await kit.tutor.prerequisites.find(cards[0])
+        #expect(store.topic(topic.id)?.cardID == nil && names(cards[0]) == ["graphs"])
+    }
+
+    @Test func aNameThatGivesTheAnswerAwayIsChanged() async throws {
+        let known = store.topic(named: "queues", or: ["waiting lines"]), server = FakeGemini(), kit = try TutorKit(server, store: store)
+        server.addForm(.says(#"{"title":"Linear BFS","prerequisites":[{"name":"BFS sees each edge twice","other_names":["edge scans"]},{"name":"FIFO","other_names":[]}],"teaches":[]}"#))
+        server.addForm(Self.matches((2, 1), renamed: [(1, "how often BFS looks at an edge"), (7, "x"), (2, " ")], title: "Cost of BFS"))
+        try await kit.tutor.prerequisites.find(cards[0])
+        #expect(names(cards[0]) == ["how often BFS looks at an edge", "queues"] && store.card(cards[0])?.name == "Cost of BFS")
+        #expect(store.topic(known.id)?.name == "queues" && store.library.topics.count == 2)
+        // The AI compares by the other names too.
+        let said = server.formRequests[1].said.joined()
+        #expect(said.contains("101. Topic: queues (also: waiting lines)") && said.contains(#"if "Linear BFS" tells them"#))
     }
 
     @Test func aCardIsLeftAloneWhileItsWritten() throws {

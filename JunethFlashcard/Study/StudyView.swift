@@ -11,7 +11,7 @@ struct StudyView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.tutor) private var tutor
-    @Environment(\.showSettings) private var showSettings
+    @Environment(\.showTutorSettings) private var showSettings
 
     @State private var isTutorShown = false
     /// True while the chat has the keyboard, when the card's keys are letters.

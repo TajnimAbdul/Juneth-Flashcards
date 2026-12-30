@@ -21,7 +21,7 @@ struct ClaudeTests {
     }
 
     private func kit(
-        _ claude: FakeClaude, _ gemini: FakeGemini = FakeGemini(), model: TutorModel = .haiku, hasKey: Bool = true, craft: ((UserDefaults) -> Craft)? = nil
+        _ claude: FakeClaude, _ gemini: FakeGemini = FakeGemini(), model: TutorModel = .sonnet, hasKey: Bool = true, craft: ((UserDefaults) -> Craft)? = nil
     ) throws -> TutorKit {
         let kit = try TutorKit(gemini, store: store, hasKey: hasKey, craft: craft, claude: claude.code)
         kit.settings.set(model.rawValue, forKey: TutorModel.storageKey)
@@ -46,9 +46,9 @@ struct ClaudeTests {
 
     @Test func itsOnlyOfferedWithTheScriptInPlace() throws {
         let claude = FakeClaude(), kit = try kit(claude, model: .sonnet)
-        #expect(kit.tutor.models.map(\.name) == ["Gemini Helium", "Gemini Hydrogen", "Gemini Neon", "Gemini Carbon", "Claude Haiku", "Claude Sonnet", "Claude Opus"])
+        #expect(kit.tutor.models.map(\.name) == ["Gemini Helium", "Gemini Hydrogen", "Gemini Neon", "Gemini Carbon", "Claude Sonnet", "Claude Opus"])
         #expect(kit.tutor.conversation.chat.model == "claude-sonnet")
-        #expect(ChatCommand.matching("clau", models: kit.tutor.models) == [.model(.haiku), .model(.sonnet), .model(.opus)])
+        #expect(ChatCommand.matching("clau", models: kit.tutor.models) == [.model(.sonnet), .model(.opus)])
         #expect(ChatCommand.matching("op", models: kit.tutor.models) == [.model(.opus)])
 
         // Without it, as on any other Mac, there's no trace of Claude, also if it was chosen before.
@@ -98,7 +98,7 @@ struct ClaudeTests {
         #expect(try await rows() == (true, false))
         // Without a key, Gemini's never the standard one, nor offered in a chat.
         kit.settings.set("gemini-4-neon", forKey: TutorModel.storageKey)
-        #expect(tutor.currentModel == .haiku && !tutor.hasGemini)
+        #expect(tutor.currentModel == .sonnet && !tutor.hasGemini)
     }
 
     @Test func itCanBeTurnedOff() async throws {
@@ -119,18 +119,51 @@ struct ClaudeTests {
         kit.reopen()
         #expect(!kit.tutor.isClaudeOn)
         kit.tutor.isClaudeOn = true
-        #expect(kit.tutor.currentModel == .haiku)
+        #expect(kit.tutor.currentModel == .sonnet)
     }
 
-    @Test func haikuTakesOverFromHeliumOnce() throws {
+    /// From the tutor, they open at its section, which is last.
+    @Test func theSettingsOpenAtTheTutors() async throws {
+        let kit = try TutorKit(FakeGemini())
+        for startsAtTutor in [false, true] {
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 640), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, startsAtTutor: startsAtTutor)
+                .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
+            func top() -> CGFloat? {
+                func search(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(search).first }
+                return window.contentView.flatMap(search)?.contentView.bounds.minY
+            }
+            window.orderFrontRegardless()
+            for _ in 0..<60 where (top() ?? 0) < 300 && startsAtTutor { try await Task.sleep(for: .milliseconds(25)) }
+            #expect(startsAtTutor ? (top() ?? 0) > 300 : (top() ?? 0) < 60)
+        }
+    }
+
+    /// Haiku used to be there. It must never become Gemini, which costs something.
+    @Test func whatStillHasHaikuGoesOnWithSonnet() async throws {
+        #expect(TutorModel.named("claude-haiku") == .sonnet && TutorModel.named("claude-opus") == .opus && TutorModel.named("gemini-gone") == nil)
+        let claude = FakeClaude([.says(["Go on."])]), gemini = FakeGemini(), kit = try kit(claude, gemini)
+        kit.settings.set("claude-haiku", forKey: TutorModel.storageKey)
+        #expect(kit.tutor.currentModel == .sonnet)
+        var chat = TutorChat(cardID: card.id, title: "Old", model: "claude-haiku", startedOn: kit.clock.now)
+        chat.messages = [.init(sender: .you, text: "Hello", date: kit.clock.now)]
+        kit.tutor.show(chat)
+        await kit.ask("And now?")
+        #expect(kit.answers == ["Go on."] && claude.requests.map(\.model) == ["sonnet"] && gemini.requests.isEmpty)
+        #expect(kit.tutor.model(for: card.id, or: .opus) == .sonnet)
+    }
+
+    @Test func sonnetTakesOverFromHeliumOnce() throws {
         let claude = FakeClaude(isInPlace: false), kit = try TutorKit(FakeGemini(), store: store, claude: claude.code)
         #expect(kit.tutor.currentModel == .helium)
         // Without a choice, or with the one that was the standard until there was a switch.
         claude.isInPlace = true
-        #expect(kit.tutor.currentModel == .haiku)
+        #expect(kit.tutor.currentModel == .sonnet)
         kit.settings.set("gemini-helium", forKey: TutorModel.storageKey)
         kit.reopen()
-        #expect(kit.tutor.currentModel == .haiku)
+        #expect(kit.tutor.currentModel == .sonnet)
         // From then on, choosing Helium is a choice. So is any other.
         kit.settings.set("gemini-helium", forKey: TutorModel.storageKey)
         kit.reopen()
@@ -150,7 +183,7 @@ struct ClaudeTests {
         #expect(kit.answers == ["Think of a **family** tree."])
 
         let request = try #require(claude.requests.first)
-        #expect(request.model == "haiku" && request.arguments.count == 3)
+        #expect(request.model == "sonnet" && request.arguments.count == 3)
         #expect(request.instructions.contains("Until they have, never give it away") && request.instructions.contains("Be funny.") && request.instructions.contains(CardFormat.guide))
         #expect(request.instructions.contains("WebSearch") && !request.instructions.contains("Google Search") && !request.instructions.contains("comes with the video itself"))
         let opening = request.texts[0]
@@ -173,14 +206,14 @@ struct ClaudeTests {
         let known = store.topic(named: "what a cycle is"), claude = FakeClaude([.says(["Hi."])]), gemini = FakeGemini(.says("Hi.")), kit = try kit(claude, gemini, model: model, hasKey: model == .helium)
         // One that doesn't fit the form is sent back, and it tries again.
         claude.addForm(.uses([("answer", #"{"title":"Trees"}"#)]), .uses([("answer", #"{"title":"Trees in graphs","prerequisites":[{"name":"cycles in a graph","other_names":["loops"]}],"teaches":[]}"#)]))
-        claude.addForm(#"{"matches":[{"needed":1,"item":1}],"taught":[],"same":[]}"#)
+        claude.addForm(#"{"matches":[{"needed":1,"item":101}],"taught":[],"same":[]}"#)
         await kit.ask("Explain")
         #expect(kit.answers == ["Hi."] && store.card(card.id)?.prerequisites == [.topic(known.id)] && store.card(card.id)?.name == "Trees in graphs")
         #expect(gemini.formRequests.isEmpty && kit.tutor.prerequisites.states.isEmpty)
 
         let forms = claude.formRequests
         try #require(forms.count == 2)
-        #expect(forms.map(\.model) == ["sonnet", "haiku"] && forms.allSatisfy { $0.instructions.contains("calling the tool answer once") })
+        #expect(forms.map(\.model) == ["sonnet", "sonnet"] && forms.allSatisfy { $0.instructions.contains("calling the tool answer once") })
         #expect(forms[0].text.contains(AssumedKnowledge.checklist) && forms[0].content.last?.objectValue?["type"] == "image" && !forms[0].text.contains("<learner>"))
         #expect(forms[1].text.contains("1. Topic: what a cycle is") && claude.results.first?.text.contains("doesn't fit") == true)
         // It costs nothing, and doesn't count for the month. Only Gemini's own answer does.
@@ -337,7 +370,7 @@ struct ClaudeTests {
         await kit.ask("One")
         kit.reopen()
         kit.tutor.follow(card.id)
-        #expect(kit.answers == ["Claude's first."] && kit.tutor.conversation.chat.model == "claude-haiku")
+        #expect(kit.answers == ["Claude's first."] && kit.tutor.conversation.chat.model == "claude-sonnet")
 
         kit.tutor.conversation.use(.helium)
         await kit.ask("Two")
@@ -367,10 +400,10 @@ struct ClaudeTests {
         #expect(kit.answers == ["It's a song."] && kit.tutor.conversation.offer == nil)
         #expect(json(.array(gemini.requests[0].steps)).contains(#""type":"video""#))
         // Only this chat has switched.
-        #expect(kit.tutor.conversation.chat.model == "gemini-helium" && kit.tutor.currentModel == .haiku)
+        #expect(kit.tutor.conversation.chat.model == "gemini-helium" && kit.tutor.currentModel == .sonnet)
 
         // Or it does without. It's only asked about once for each message.
-        kit.tutor.conversation.use(.haiku)
+        kit.tutor.conversation.use(.sonnet)
         await kit.ask("And \(link) too")
         #expect(kit.tutor.conversation.offer == .geminiForVideo)
         kit.tutor.conversation.tryAgain()
@@ -397,7 +430,7 @@ struct ClaudeTests {
             await kit.ask("Hi")
             #expect(problem(kit) == failure.errorDescription, "\(failure)")
             // It never switches by itself.
-            #expect(kit.tutor.conversation.offer == .gemini && kit.tutor.conversation.chat.model == "claude-haiku" && kit.server.requests.isEmpty)
+            #expect(kit.tutor.conversation.offer == .gemini && kit.tutor.conversation.chat.model == "claude-sonnet" && kit.server.requests.isEmpty)
         }
         #expect(ClaudeCode.Failure.usedUp(until: Date(timeIntervalSince1970: reset)).errorDescription?.contains("It resets on") == true)
     }
@@ -509,7 +542,7 @@ struct ClaudeScriptTests {
         }, home)
     }
 
-    private func answer(_ code: ClaudeCode, model: String = "haiku") async throws -> String {
+    private func answer(_ code: ClaudeCode, model: String = "sonnet") async throws -> String {
         var text = ""
         for try await case .text(let more) in code.answer(.init(model: model, instructions: "-Teach \"well\"\n$HOME", content: [["type": "text", "text": "Hi"]], tools: []), use: { _ in ToolReply(text: "") }) { text += more }
         return text
@@ -525,7 +558,7 @@ struct ClaudeScriptTests {
         #expect(try await answer(code) == "Hello")
         func read(_ name: String) throws -> String { try String(contentsOf: home.appending(path: name), encoding: .utf8) }
         let arguments = try read("arguments"), environment = try read("environment")
-        #expect(arguments.contains("--system-prompt=-Teach \"well\"\n$HOME\n") && arguments.contains("--model\nhaiku\n"))
+        #expect(arguments.contains("--system-prompt=-Teach \"well\"\n$HOME\n") && arguments.contains("--model\nsonnet\n"))
         #expect(arguments.contains("--tools\nWebSearch\n") && arguments.contains("--allowedTools\nWebSearch\nmcp__juneth__*\n--permission-mode\ndontAsk\n"))
         for flag in ["--strict-mcp-config", "--restricted", "--setting-sources\n\n", "--disable-slash-commands", "--no-session-persistence"] { #expect(arguments.contains(flag)) }
         for setting in ["CLAUDE_CODE_DISABLE_CLAUDE_MDS=1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1", "ENABLE_CLAUDEAI_MCP_SERVERS=false", "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0"] { #expect(environment.contains(setting)) }
@@ -562,7 +595,7 @@ struct ClaudeScriptTests {
                 group.addTask {
                     var text = ""
                     let question: Value = ["type": "text", "text": .string(String(repeating: "x", count: number * 10_000))]
-                    let answer = code.answer(.init(model: "haiku", instructions: "", content: [question], tools: []), use: { _ in ToolReply(text: "") })
+                    let answer = code.answer(.init(model: "sonnet", instructions: "", content: [question], tools: []), use: { _ in ToolReply(text: "") })
                     do { for try await case .text(let more) in answer { text += more } } catch { return nil }
                     return Int(text).map { $0 - number * 10_000 }
                 }
@@ -576,7 +609,7 @@ struct ClaudeScriptTests {
     @Test func itRefusesAnythingElse() async throws {
         let (code, home) = try code("touch $HOME/started")
         defer { try? FileManager.default.removeItem(at: home) }
-        await #expect(throws: ClaudeCode.Failure.cutOff) { try await answer(code, model: "haiku; ls") }
+        await #expect(throws: ClaudeCode.Failure.cutOff) { try await answer(code, model: "sonnet; ls") }
         #expect(!FileManager.default.fileExists(atPath: home.appending(path: "started").path))
         // One that ends without a word.
         await #expect(throws: ClaudeCode.Failure.cutOff) { try await answer(code) }
