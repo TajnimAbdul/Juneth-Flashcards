@@ -130,7 +130,11 @@ nonisolated enum TutorRules {
     static func news(_ card: Card?, since told: TutorChat.Told?, hasSeenAnswer: Bool) -> String? {
         guard let card, let told else { return nil }
         var lines: [String] = []
-        if card.revision != told.revision { lines.append("The card has been changed. It now says:\n\(text(of: card))") }
+        if card.revision != told.revision {
+            lines.append("The card has been changed. It now says:\n\(text(of: card))")
+        } else if card.name != told.name {
+            lines.append(title(of: card))
+        }
         if hasSeenAnswer && !told.hasSeenAnswer { lines.append(answer(isSeen: true)) }
         return lines.isEmpty ? nil : "<app>\n\(lines.joined(separator: "\n"))\n</app>"
     }
@@ -142,10 +146,13 @@ nonisolated enum TutorRules {
     static func text(of card: Card) -> String {
         """
         Its ID is \(card.id.uuidString), at revision \(card.revision).
+        \(title(of: card))
         Question: \(json(CardFormat.value(card.front)))
         Answer: \(json(CardFormat.value(card.back)))
         """
     }
+
+    private static func title(of card: Card) -> String { card.name.map { "Its title is \"\($0)\"." } ?? "It has no title." }
 
     private static func standing(of card: Card, on date: Date) -> String {
         guard !card.isNew else { return "The card is new to them: they've never rated it. Explain from first principles." }

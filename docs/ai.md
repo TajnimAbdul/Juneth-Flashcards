@@ -101,6 +101,15 @@ Example: a card about graphs has the answer O(n + m). Its prerequisites include 
 - A card counts as known when its mastery is 48% or more and its last rating wasn't Again.
 - If the learner fails a card that implied something, the AI becomes unsure of it and tests them. They may have failed the card for another reason.
 
+### Titles
+
+A card can have a title that isn't its question, such as "B-tree vs hash index", as the user asked. It's in the glass beside the home button, at the top of the card's chat, and wherever cards are listed. Without one, those lists and the chat show the question.
+
+- The learner clicks on the glass to write it.
+- The AI gives one to each card it makes, and to any number of others when it's asked (`set_titles`). A card without one also gets it along with its prerequisites, as Gemini reads the whole card for those anyway. It never takes the place of one that's there, unless the learner asks.
+- It shows before the answer does, so the AI is told not to give any of that away.
+- It isn't part of what's written on the card, so it isn't in the card's history.
+
 ### Testing when unsure
 
 - The AI asks before it explains, up to **5 questions** at a time.
@@ -157,8 +166,8 @@ Asking when a topic drops below 80% gives the few weeks' rest the user wants.
 
 It costs about 1 cent a card (an estimate, not measured with a real key), and as much with 2,000 cards as with 20:
 
-1. Gemini Helium gets only this card, and lists what's needed, each with 3 to 6 other names.
-2. The Mac looks for each of them among all topics and cards, and makes a list of at most 60 (`KnowledgeSearch`). Nothing is sent.
+1. Gemini Helium gets only this card, and lists what's needed, each with 3 to 6 other names. It gives the card a title too, if it has none.
+2. The Mac looks for each of them among all topics and cards. It goes by a card's title and its question alike, and less by the rest of both sides. Then it makes a list of at most 60 (`KnowledgeSearch`). Nothing is sent.
 3. Gemini picks the real matches from that list. The rest become new topics.
 
 If this fails when the learner asks something, the tutor is asked to do it itself with its tools.
@@ -200,6 +209,7 @@ One scrolling list, without a sidebar, as the user asked. Its sections are Gener
 | Data | Where it is |
 |---|---|
 | Mastery, FSRS memory, every rating with its date | On each `Card` |
+| A card's title | `Card.name` |
 | A card's prerequisites | `Card.prerequisites`. What a card implies is worked out from them |
 | The memory bank | `Library.topics` |
 | Whether the answer has been seen for 2 seconds | `StudySession.hasSeenAnswer`, only while the session lasts |

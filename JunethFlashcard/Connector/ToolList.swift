@@ -12,6 +12,12 @@ nonisolated extension LibraryTools {
     where only the user can restore it. Ratings and due dates can't be changed.
     """
 
+    /// What makes a good title, for whichever AI writes it.
+    static let titleGuide = """
+    2 to 6 words that name what the card is about, like "B-tree vs hash index", and never the question itself or part of it. \
+    It shows before the answer does, so it must not give any of that away. Plain text, at most \(longestTitle) letters.
+    """
+
     static let all = [
         Tool(
             name: "list_decks",
@@ -32,7 +38,7 @@ nonisolated extension LibraryTools {
         ),
         Tool(
             name: "search_cards",
-            description: "Finds the cards with some text on either side, in every deck or in one. Capitals and accents don't matter.",
+            description: "Finds the cards with some text in their title or on either side, in every deck or in one. Capitals and accents don't matter.",
             inputSchema: input(["text": ["type": "string", "description": "What to look for."], "deck_id": id("deck", "to look in. Leave it out for all of them")], required: ["text"]),
             title: "Search cards", annotations: [.readOnly, .closedWorld]
         ),
@@ -56,14 +62,14 @@ nonisolated extension LibraryTools {
         ),
         Tool(
             name: "add_cards",
-            description: "Adds up to 100 new cards to the end of a deck. If one is wrong, none are added. The user's daily limit on new cards still holds, so a lot of cards won't all come up at once.",
+            description: "Adds up to 100 new cards to the end of a deck. Give each a title. If one is wrong, none are added. The user's daily limit on new cards still holds, so a lot of cards won't all come up at once.",
             inputSchema: input([
                 "deck_id": id("deck"),
                 "cards": [
                     "type": "array", "minItems": 1, "maxItems": 100,
                     "items": [
                         "type": "object", "required": ["front"], "additionalProperties": false,
-                        "properties": ["front": side("The question. It can't be empty."), "back": side("The answer.")]
+                        "properties": ["title": ["type": "string", "description": .string("The card's title: \(titleGuide)")], "front": side("The question. It can't be empty."), "back": side("The answer.")]
                     ]
                 ]
             ], required: ["deck_id", "cards"]),
@@ -78,6 +84,20 @@ nonisolated extension LibraryTools {
                 "front": side("The whole new question."), "back": side("The whole new answer.")
             ], required: ["card_id", "revision"]),
             title: "Edit card", annotations: [.destructive, .closedWorld]
+        ),
+        Tool(
+            name: "set_titles",
+            description: "Gives up to 100 cards their titles, or changes them. Nothing on the cards changes. If one is wrong, none are set. Leave a title that a card already has, unless the user wants another.",
+            inputSchema: input([
+                "titles": [
+                    "type": "array", "minItems": 1, "maxItems": 100,
+                    "items": [
+                        "type": "object", "required": ["card_id", "title"], "additionalProperties": false,
+                        "properties": ["card_id": id("card"), "title": ["type": "string", "description": .string(titleGuide)]]
+                    ]
+                ]
+            ], required: ["titles"]),
+            title: "Set titles", annotations: [.nonDestructive, .closedWorld]
         ),
         Tool(
             name: "delete_card",

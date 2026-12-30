@@ -1,11 +1,15 @@
 import SwiftUI
 
-/// The name being typed for a deck or folder.
+/// The name being typed for a deck or folder, or the title for a card.
 struct Naming: Equatable {
     let id: UUID
+    /// What it was called before.
+    let original: String
     var name: String
     /// True for one that was just made, which Escape takes away again.
-    var isNew = false
+    let isNew: Bool
+
+    init(id: UUID, name: String, isNew: Bool = false) { (self.id, original, self.name, self.isNew) = (id, name, name, isNew) }
 }
 
 /// Takes the place of a tile's title while it's being named, as in the Finder: the name starts out selected,

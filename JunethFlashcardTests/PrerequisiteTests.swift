@@ -106,6 +106,39 @@ struct PrerequisiteTests {
         #expect(search.shortlist(for: [["photosynthesis"]]).isEmpty)
     }
 
+    /// By its title and its question alike, before one that only has the words somewhere on it.
+    @Test func aCardIsFoundByItsTitleAndItsQuestion() throws {
+        let filler = ["paging", "routing", "parsing", "caching", "locking", "lexing", "linking"].flatMap { word in (1...10).map { Topic(name: "\(word) in \($0) steps") } }
+        var named = Card(name: "B-tree vs hash index", question: "Which one would you pick to find every order from last week?", answer: "The sorted one", dueOn: .now)
+        let mention = Card(question: "What is a trade-off?", answer: "A choice, such as a B-tree or a hash index for all the orders of a week", dueOn: .now)
+        func found(_ names: [String]) -> [KnowledgeSearch.Item] { KnowledgeSearch(topics: filler, cards: [mention, named]).shortlist(for: [names]) }
+        #expect(found(["hash index"]).first?.prerequisite == .card(named.id) && found(["orders from last week"]).first?.prerequisite == .card(named.id))
+        #expect(found(["hash index"]).first?.text == "B-tree vs hash index: Which one would you pick to find every order from last week? → The sorted one")
+        named.name = nil
+        #expect(!found(["hash index"]).map(\.prerequisite).contains(.card(named.id)) && found(["orders from last week"]).first?.prerequisite == .card(named.id))
+    }
+
+    @Test func aCardWithoutATitleGetsOne() async throws {
+        let server = FakeGemini(.says("One."), .says("Two.")), kit = try TutorKit(server, store: store)
+        let answer = FakeGemini.Reply.says(#"{"title": "Cost of BFS", "prerequisites": []}"#)
+        server.addForm(answer)
+        kit.tutor.follow(cards[0])
+        await kit.ask("Why?")
+        #expect(store.card(cards[0])?.name == "Cost of BFS" && server.formRequests[0].said.joined().contains(LibraryTools.titleGuide))
+        #expect(kit.tutor.title(of: kit.tutor.conversation.chat) == "Cost of BFS" && server.requests[0].said[0].contains(#"Its title is "Cost of BFS"."#))
+        // The tutor hears of a new one, once.
+        store.setNames([cards[0]: "How fast BFS is"])
+        await kit.ask("And?")
+        #expect(server.requests[1].said.dropFirst(2).first?.contains(#"Its title is "How fast BFS is"."#) == true && server.requests[1].said.count == 4)
+        // The learner's own stays, and one that's too long isn't used.
+        server.addForm(answer)
+        try await kit.tutor.prerequisites.find(cards[0])
+        #expect(store.card(cards[0])?.name == "How fast BFS is")
+        server.addForm(.says(MemoryTools.json(["title": .string(String(repeating: "a", count: 61)), "prerequisites": []])))
+        try await kit.tutor.prerequisites.find(cards[1])
+        #expect(store.card(cards[1])?.name == nil && store.card(cards[1])?.prerequisites == [])
+    }
+
     @Test func itsOnlyDoneOnceAtATimeAndKeepsWhatTheLearnerAdds() async throws {
         let server = FakeGemini(), kit = try TutorKit(server, store: store), finder = kit.tutor.prerequisites
         server.addForm(Self.needs([("big O", [])], pause: .milliseconds(60)))

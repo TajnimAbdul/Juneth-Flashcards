@@ -69,6 +69,10 @@ struct TutorTools {
         case "create_folder": return .init(symbol: "folder", text: "Made the folder “\(title)”")
         case "add_cards": return .init(symbol: "plus", text: "Added \(counted(call.arguments["cards"]?.arrayValue?.count ?? 0, "card")) to \(target ?? "a deck")")
         case "edit_card": return .init(symbol: "pencil", text: "Edited \(target ?? "a card")")
+        case "set_titles":
+            let titles = call.arguments["titles"]?.arrayValue ?? []
+            let only = titles.count == 1 ? titles[0].objectValue?["title"]?.stringValue : nil
+            return .init(symbol: "character.cursor.ibeam", text: only.map { "Titled a card “\($0)”" } ?? "Gave \(counted(titles.count, "card")) titles")
         case "delete_card", "delete_deck", "delete_folder": return .init(symbol: "trash", text: "Deleted \(target ?? "something")")
         default: return nil
         }
@@ -79,6 +83,7 @@ struct TutorTools {
         switch tool {
         case "add_cards": "Writing cards"
         case "edit_card": "Editing"
+        case "set_titles": "Writing titles"
         case "study_progress": "Looking at your progress"
         case "create_deck", "create_folder": "Tidying up"
         case let tool where MemoryTools.has(tool): "Checking what you know"

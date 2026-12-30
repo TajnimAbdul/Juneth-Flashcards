@@ -4,7 +4,7 @@ import Observation
 
 /// Works out what the learner should know before a card makes sense, once for each card. It costs about the same however
 /// many cards there are: Gemini reads only this card, the app finds what may match on this Mac, and Gemini then
-/// chooses from that short list.
+/// chooses from that short list. As Gemini reads the whole card for it, it also thinks of a title for one that has none.
 @Observable
 final class PrerequisiteFinder {
     enum State: Equatable {
@@ -91,6 +91,7 @@ final class PrerequisiteFinder {
             if let match = matches[index], store.memoryBank.standing(of: match) != nil { return match }
             return Prerequisite.topic(store.topic(named: thing.name, or: thing.other_names).id)
         }
+        if now.name == nil, let title = answer.title, title.count <= LibraryTools.longestTitle { store.setNames([id: title]) }
         // The learner may have added some while it was busy.
         store.setPrerequisites(found + (now.prerequisites ?? []).filter { !before.contains($0) }, of: id)
     }
@@ -121,7 +122,10 @@ final class PrerequisiteFinder {
 
     // MARK: What Gemini is asked
 
-    private struct Needed: Decodable { var prerequisites: [Thing] }
+    private struct Needed: Decodable {
+        var title: String?
+        var prerequisites: [Thing]
+    }
 
     private struct Thing: Decodable, Sendable {
         var name: String
@@ -151,6 +155,8 @@ final class PrerequisiteFinder {
         - Give 3 to 6 other names for each: other wordings, its symbol, its abbreviation, and the full form of that.
         - If the card needs nothing beyond that level, give an empty list.
 
+        Also give the card a title, in its own language: \(LibraryTools.titleGuide)
+
         \(AssumedKnowledge.checklist)
 
         # The card
@@ -178,7 +184,7 @@ final class PrerequisiteFinder {
     }
 
     private static let neededForm: Value = [
-        "type": "object", "required": ["prerequisites"], "properties": ["prerequisites": [
+        "type": "object", "required": ["title", "prerequisites"], "properties": ["title": ["type": "string"], "prerequisites": [
             "type": "array", "maxItems": .int(mostThings), "items": [
                 "type": "object", "required": ["name", "other_names"], "properties": [
                     "name": ["type": "string", "description": "One small idea, in a few words."],

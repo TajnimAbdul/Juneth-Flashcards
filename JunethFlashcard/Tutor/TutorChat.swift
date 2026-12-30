@@ -49,7 +49,7 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     /// `nil` for one from the home screen.
     var cardID: Card.ID?
-    /// The card's title, or what the learner first wrote.
+    /// What the learner first wrote, or the card's title when they last wrote something. Show `Tutor.title(of:)` instead.
     var title: String
     var model: String
     var startedOn: Date
@@ -70,6 +70,8 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
     struct Told: Codable, Hashable, Sendable {
         var hasSeenAnswer: Bool
         var revision: Int
+        /// The card's title, if it had one.
+        var name: String?
         /// Whether it says what the learner should know first.
         var hasPrerequisites: Bool?
     }

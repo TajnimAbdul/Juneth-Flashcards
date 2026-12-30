@@ -396,12 +396,14 @@ final class LibraryStore {
     }
 
     /// Adds cards that Claude or the tutor has written to the end of a deck.
-    func addCards(_ texts: [CardText], toDeck id: Deck.ID, by author: CardHistory.Author = .claude) -> [Card.ID] {
+    /// - Parameter names: Their titles, in the same order. Empty if none has one.
+    func addCards(_ texts: [CardText], names: [String?] = [], toDeck id: Deck.ID, by author: CardHistory.Author = .claude) -> [Card.ID] {
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return [] }
         let blanks = texts.map { _ in Card(dueOn: today, createdOn: now()) }
-        let cards = zip(blanks, texts).map { blank, text in
-            var card = blank
-            card.text = text
+        let cards = zip(blanks, texts).enumerated().map { index, new in
+            var card = new.0
+            card.text = new.1
+            if names.indices.contains(index) { card.name = Self.tidy(names[index]) }
             card.revision = 1
             return card
         }
@@ -409,6 +411,21 @@ final class LibraryStore {
         save()
         for (blank, card) in zip(blanks, cards) { record(card.text, on: blank, by: author) }
         return cards.map(\.id)
+    }
+
+    /// Gives cards their titles. A blank one takes the title away, and the card goes by its question again.
+    func setNames(_ names: [Card.ID: String]) {
+        let old = library
+        updateCards { card in
+            if let name = names[card.id] { card.name = Self.tidy(name) }
+        }
+        if library != old { save() }
+    }
+
+    /// On one line. `nil` if nothing is left.
+    private static func tidy(_ name: String?) -> String? {
+        let words = (name ?? "").split(whereSeparator: \.isWhitespace)
+        return words.isEmpty ? nil : words.joined(separator: " ")
     }
 
     /// Moves a card within its deck, to where it was put in the study queue. The queue can be missing cards that

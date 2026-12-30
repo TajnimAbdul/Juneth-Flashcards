@@ -12,6 +12,8 @@ nonisolated struct ToolError: LocalizedError, Hashable {
 /// writing it back.
 nonisolated enum CardFormat {
     static let guide = """
+    A card has a title, which is shown above it and in lists, and two sides. The title isn't on either side: it's not the \
+    block of the kind title that a side starts with. A card without one goes by the first line of its front.
     A side of a card is a list of blocks, from top to bottom. Each has a "kind": title, subtitle, heading, strong, \
     body, bullet, code, equation, separator, image or video. The first block is always a title, and there's only one. Its "text" can be empty \
     when the side starts with something else, such as code or an equation.

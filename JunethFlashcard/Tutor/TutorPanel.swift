@@ -121,7 +121,7 @@ struct TutorPanel: View {
 
     private var title: String {
         if isListShown { return "Earlier chats" }
-        let title = conversation.chat.title
+        let title = tutor.title(of: conversation.chat)
         return title.isEmpty || conversation.chat.cardID == nil && conversation.chat.messages.isEmpty ? "Tutor" : title
     }
 
@@ -698,9 +698,9 @@ private struct ChatList: View {
     }
 
     private func row(_ chat: TutorChat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.field)
+        let shape = RoundedRectangle(cornerRadius: Radius.field), title = tutor.title(of: chat)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(chat.title.isEmpty ? "Chat" : chat.title).textStyle(.labelLarge).lineLimit(1)
+            Text(title.isEmpty ? "Chat" : title).textStyle(.labelLarge).lineLimit(1)
             HStack(spacing: 0) {
                 Text(chat.lastOn, format: .relative(presentation: .named)).lineLimit(1)
                 if TutorModel(rawValue: chat.model)?.isClaude == true {

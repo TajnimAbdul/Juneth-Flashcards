@@ -1,7 +1,8 @@
 import Foundation
 
 /// Finds the topics and cards that may be the same as something the learner needs to know. It goes by words, so each thing
-/// is looked for by several names: "time complexity" and "O(n)" for "big O". `docs/ai.md` says how that compares with
+/// is looked for by several names: "time complexity" and "O(n)" for "big O". A card is found by its title and its question,
+/// and less easily by the rest of it. `docs/ai.md` says how that compares with
 /// turning sentences into numbers.
 nonisolated struct KnowledgeSearch: Sendable {
     struct Item: Sendable {
@@ -20,7 +21,7 @@ nonisolated struct KnowledgeSearch: Sendable {
     static let perThing = 5, most = 60
     /// A match weaker than this is only a word in common.
     private static let least = 0.3
-    /// For a word that's on a card, but not in its title.
+    /// For a word that's on a card, but not in its title or question.
     private static let restCounts = 0.6
     private static let longest = 160
 
@@ -29,7 +30,7 @@ nonisolated struct KnowledgeSearch: Sendable {
             Item(prerequisite: .topic(topic.id), text: topic.name, names: ([topic.name] + (topic.otherNames ?? [])).map(Self.words), rest: [])
         } + cards.map { card in
             let rest = (card.front + card.back).map(\.text.string).joined(separator: " ")
-            return Item(prerequisite: .card(card.id), text: Self.text(of: card), names: [Self.words(card.title)], rest: Self.words(rest))
+            return Item(prerequisite: .card(card.id), text: Self.text(of: card), names: ([card.name, card.question].compactMap { $0 }).map(Self.words), rest: Self.words(rest))
         }
         var counts: [String: Int] = [:]
         for item in items { for word in item.names.reduce(item.rest, { $0.union($1) }) { counts[word, default: 0] += 1 } }
@@ -39,7 +40,8 @@ nonisolated struct KnowledgeSearch: Sendable {
 
     private static func text(of card: Card) -> String {
         let answer = card.back.map(\.text.string).filter { !$0.isEmpty }.joined(separator: " ")
-        return String("\(card.title) → \(answer)".prefix(longest))
+        let name = card.name.map { "\($0): " } ?? ""
+        return name + "\(card.question) → \(answer)".prefix(longest)
     }
 
     /// The words that matter, without their endings, so that "hashing" finds "hash".

@@ -93,6 +93,9 @@ final class Tutor {
         return TutorChat(cardID: card, title: card.flatMap(store.card)?.title ?? "New chat", model: currentModel.rawValue, startedOn: now())
     }
 
+    /// The card's title as it is now, or what the chat was called if there's no such card.
+    func title(of chat: TutorChat) -> String { chat.cardID.flatMap(store.card)?.title ?? chat.title }
+
     private func isToday(_ chat: TutorChat) -> Bool {
         let calendar = Calendar.current
         return calendar.studyDay(for: chat.lastOn) == calendar.studyDay(for: now())
@@ -226,14 +229,15 @@ final class Conversation: Identifiable {
             content.append(Gemini.text(news))
         }
         // Once seen, always seen.
-        chat.told = card.map { .init(hasSeenAnswer: hasSeenAnswer || (chat.told?.hasSeenAnswer ?? false), revision: $0.revision, hasPrerequisites: chat.told?.hasPrerequisites) }
+        chat.told = card.map { .init(hasSeenAnswer: hasSeenAnswer || (chat.told?.hasSeenAnswer ?? false), revision: $0.revision, name: $0.name, hasPrerequisites: chat.told?.hasPrerequisites) }
         content += message.pictures.map(Self.image)
         content += LinkCheck.videos(in: message.text).prefix(Self.mostVideos).map(Self.video)
         let quote = message.quote.map { "About this part of your answer:\n> \($0.replacingOccurrences(of: "\n", with: "\n> "))\n\n" } ?? ""
         content.append(Gemini.text(quote + (message.text.isEmpty ? "(Only a picture.)" : message.text)))
 
         hasWarnedOfVideo = false
-        if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
+        // Kept for when the card is gone.
+        if let card { chat.title = card.title } else if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
         // They've read the plan, whatever they say to it.
         if chat.messages.last?.plan.isEmpty == false { chat.isPlanSeen = true }
         chat.messages.append(message)
@@ -425,6 +429,7 @@ final class Conversation: Identifiable {
         if last == 0 {
             content[0] = Gemini.text(TutorRules.opening(card, tutor.store.deck(containing: id), prerequisites: known, hasSeenAnswer: told.hasSeenAnswer, on: tutor.now()))
             chat.told?.revision = card.revision
+            chat.told?.name = card.name
         } else if let known {
             content.insert(Gemini.text(TutorRules.update(prerequisites: known)), at: 0)
         }

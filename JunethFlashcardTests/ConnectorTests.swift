@@ -161,6 +161,33 @@ struct ConnectorTests {
         for card in added { #expect(store.versions(of: card.id).map(\.author) == [.claude]) }
     }
 
+    @Test func cardsGetTitles() throws {
+        let cards: Value = [["title": " B-tree vs\nhash index ", "front": side("Which index finds a range?"), "back": side("A B-tree")], ["title": .null, "front": side("Two")]]
+        _ = try call("add_cards", ["deck_id": id(deck.id), "cards": cards])
+        let added = Array(deck.cards.suffix(2))
+        #expect(added.map(\.title) == ["B-tree vs hash index", "Two"] && added[1].name == nil && added[0].question == "Which index finds a range?")
+        #expect(try call("read_card", ["card_id": id(added[0].id)])["title"] == "B-tree vs hash index")
+        #expect(try call("read_card", ["card_id": id(added[1].id)])["title"] == nil)
+        // It isn't written on the card.
+        let found = try #require(call("search_cards", ["text": "hash INDEX", "deck_id": id(deck.id)])["cards"]?.arrayValue?.first?.objectValue)
+        #expect(found["card_id"] == id(added[0].id) && found["line"] == nil)
+
+        // Several at once, whatever was written in the meantime, and nothing on the cards changes.
+        store.cardBeingWritten = added[0].id
+        #expect(try call("set_titles", ["titles": [["card_id": id(added[0].id), "title": "Which index"], ["card_id": id(added[1].id), "title": "The second"]]])["titled"] == 2)
+        #expect(deck.cards.suffix(2).map(\.name) == ["Which index", "The second"])
+        #expect(deck.cards.suffix(2).map(\.text) == added.map(\.text) && deck.cards.suffix(2).map(\.revision) == [1, 1])
+
+        func refused(_ titles: Value) -> String { refusal("set_titles", ["titles": titles]) }
+        let good: Value = ["card_id": id(added[0].id), "title": "Good"]
+        #expect(refused([good, ["card_id": id(UUID()), "title": "X"]]).contains("Title 2"))
+        #expect(refused([["card_id": id(added[0].id), "title": " "]]).contains("some text"))
+        #expect(refused([["card_id": id(added[0].id), "title": .string(String(repeating: "a", count: 61))]]).contains("60"))
+        #expect(refused([]).contains("at least one"))
+        #expect(refused(.array(Array(repeating: good, count: 101))).contains("101"))
+        #expect(refusal("add_cards", ["deck_id": id(deck.id), "cards": [["title": 5, "front": side("Q")]]]).contains("Card 1"))
+    }
+
     @Test func theDailyLimitHoldsForClaudesCards() throws {
         let cards = Value.array((1...100).map { ["front": side("Q\($0)")] })
         #expect(try call("add_cards", ["deck_id": id(deck.id), "cards": cards])["added"] == 100)
@@ -300,7 +327,7 @@ struct ConnectorTests {
         try await client.connect(transport: near)
 
         let tools = try await client.listTools().tools
-        #expect(tools.map(\.name) == LibraryTools.all.map(\.name) && tools.count == 12)
+        #expect(tools.map(\.name) == LibraryTools.all.map(\.name) && tools.count == 13)
         for tool in tools {
             // Each is one that the app knows, and says whether it changes anything.
             let reply = LibraryTools(store: store).run(ToolCall(tool: tool.name))

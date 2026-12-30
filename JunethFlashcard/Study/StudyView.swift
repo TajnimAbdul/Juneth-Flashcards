@@ -16,6 +16,11 @@ struct StudyView: View {
     @State private var isTutorShown = false
     /// True while the chat has the keyboard, when the card's keys are letters.
     @State private var isWritingToTutor = false
+    /// The card's title while it's being typed.
+    @State private var naming: Naming?
+
+    /// True while keys go somewhere other than the card.
+    private var isTyping: Bool { isWritingToTutor || naming != nil }
 
     @State private var isInspectorShown = false
     /// True while the inspector fades out.
@@ -158,6 +163,7 @@ struct StudyView: View {
         .onChange(of: session.activeID) { _, id in
             // A card that was just added is already being edited.
             if editor?.cardID != id { finishEditing() }
+            if naming?.id != id { finishNaming() }
             enlarged = nil
             endPreview()
             if id == nil { isHistoryShown = false }
@@ -193,11 +199,11 @@ struct StudyView: View {
                 .disabled(session.isComplete || preview != nil)
             // Reached before the text gets to see the key, so the menu's turn comes first, or an open equation's.
             Button("Finish editing") { if editor?.closePopup() != true { finishEditing() } }
-                .keyboardShortcut(editor == nil || info != nil ? nil : .cancelAction)
+                .keyboardShortcut(editor == nil || info != nil || naming != nil ? nil : .cancelAction)
             if info != nil {
                 Button("Close prerequisites") { showInfo(nil) }.keyboardShortcut(.cancelAction)
             }
-            if preview != nil, enlarged == nil, info == nil {
+            if preview != nil, enlarged == nil, info == nil, naming == nil {
                 Button("Cancel") { cancelPreview() }.keyboardShortcut(.cancelAction)
             }
             Button("Focus mode") { setFocused(!isFocused) }
@@ -494,7 +500,7 @@ struct StudyView: View {
                         .offset(x: stage.minX, y: stage.minY)
                         .transition(.opacity)
                 }
-                stageControls(palette)
+                stageControls(card, deck.style.typeface ?? .cardDefault, palette)
                     .environment(\.colorScheme, palette.sheetScheme)
                     .updatesAtOnce(with: card.id)
                     .padding(Self.stageInset)
@@ -562,7 +568,7 @@ struct StudyView: View {
 
 
     /// The buttons in the stage's top corners.
-    private func stageControls(_ palette: StudyPalette) -> some View {
+    private func stageControls(_ card: Card, _ typeface: Typeface, _ palette: StudyPalette) -> some View {
         HStack {
             Button(action: leave) {
                 Image(systemName: "chevron.left")
@@ -571,6 +577,12 @@ struct StudyView: View {
             }
             .help("Back to all decks")
             .accessibilityLabel("Back to all decks")
+
+            if !session.isEmpty, !session.isComplete {
+                CardNameCapsule(card: card, typeface: typeface, palette: palette, naming: $naming, finish: finishNaming)
+                    // A long title gets all the room there is before it's cut off.
+                    .layoutPriority(1)
+            }
 
             Spacer(minLength: Spacing.md)
 
@@ -641,7 +653,7 @@ struct StudyView: View {
         }
         .buttonStyle(.plain)
         // While editing, Escape ends that first. An enlarged image goes first too.
-        .keyboardShortcut(editor == nil && enlarged == nil && !isWritingToTutor ? .cancelAction : nil)
+        .keyboardShortcut(editor == nil && enlarged == nil && !isTyping ? .cancelAction : nil)
     }
 
     /// Who made the painting. It slides under the frost as it comes and goes, like the notes, and isn't taken away for the
@@ -692,7 +704,7 @@ struct StudyView: View {
                     }
                     .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
                     // While editing, they're letters like any other.
-                    .keyboardShortcut(session.isFlipped && editor == nil && enlarged == nil && !isWritingToTutor ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
+                    .keyboardShortcut(session.isFlipped && editor == nil && enlarged == nil && !isTyping ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
                 }
             }
             .swapped(in: session.isFlipped)
@@ -740,7 +752,7 @@ struct StudyView: View {
     private var flipShortcut: some View {
         Button("Flip card") { if enlarged != nil { isEnlargedClosing = true } else { setFlipped(!session.isFlipped) } }
             .keyboardShortcut(.space, modifiers: [])
-            .disabled(editor != nil || isWritingToTutor)
+            .disabled(editor != nil || isTyping)
             .opacity(0)
             .accessibilityHidden(true)
     }
@@ -801,6 +813,7 @@ struct StudyView: View {
 
     private func toggleEditing() {
         enlarged = nil
+        finishNaming()
         if editor != nil { return finishEditing() }
         guard preview == nil else { return }
         if let card = session.activeID.flatMap(store.card) { edit(card) }
@@ -819,6 +832,13 @@ struct StudyView: View {
         self.editor = nil
         store.cardBeingWritten = nil
         store.write(editor.finished(), on: editor.side, of: editor.cardID)
+    }
+
+    private func finishNaming() {
+        guard let naming else { return }
+        self.naming = nil
+        // The AI can have given it one in the meantime, which stays unless something was typed.
+        if naming.name != naming.original { store.setNames([naming.id: naming.name]) }
     }
 
     /// Adds a blank card to the deck and opens it to be written. Returns `nil` if the card showing is still
@@ -906,6 +926,7 @@ struct StudyView: View {
     }
 
     private func putAway() {
+        finishNaming()
         finishEditing()
         deleteIfBlank(stagedID)
     }
@@ -921,6 +942,7 @@ struct StudyView: View {
     }
 
     private func setFocused(_ isFocused: Bool) {
+        finishNaming()
         enlarged = nil
         info = nil
         if isFocused {

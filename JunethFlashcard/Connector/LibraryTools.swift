@@ -15,6 +15,8 @@ struct LibraryTools {
     static let mostResults = 50
     /// The latest ones.
     static let mostRatings = 30
+    /// Letters in a card's title, which has to fit in the top of the window.
+    nonisolated static let longestTitle = 60
 
     // MARK: Running
 
@@ -38,6 +40,7 @@ struct LibraryTools {
         case "create_folder": return try createFolder(input)
         case "add_cards": return try addCards(input)
         case "edit_card": return try editCard(input)
+        case "set_titles": return try setTitles(input)
         case "delete_card": return try deleteCard(input)
         case "delete_deck": return try deleteDeck(input)
         case "delete_folder": return try deleteFolder(input)
@@ -77,11 +80,13 @@ struct LibraryTools {
     }
 
     private func value(_ card: Card) -> [String: Value] {
-        [
+        var fields: [String: Value] = [
             "id": .id(card.id), "revision": .int(card.revision),
             "front": CardFormat.value(card.front), "back": CardFormat.value(card.back),
             "study": .object(standing(card))
         ]
+        if let name = card.name { fields["title"] = .string(name) }
+        return fields
     }
 
     /// How well the user knows a card.
@@ -139,20 +144,24 @@ struct LibraryTools {
         let text = try input.text("text")
         let decks = input.has("deck_id") ? [try deck(input)] : store.decks
         var results: [Value] = [], total = 0
+        func add(_ card: Card, _ deck: Deck, _ place: [String: Value] = [:]) {
+            total += 1
+            guard results.count < Self.mostResults else { return }
+            let fields: [String: Value] = ["card_id": .id(card.id), "deck_id": .id(deck.id), "deck": .string(deck.title), "title": .string(card.title)]
+            results.append(.object(fields.merging(place) { $1 }))
+        }
         for deck in decks {
             for card in cards(in: deck) {
+                var isFound = false
                 for side in Card.Side.allCases {
                     let lines = card[side].map(\.text.string)
                     guard let line = lines.first(where: { $0.localizedStandardContains(text) }) else { continue }
-                    total += 1
-                    if results.count < Self.mostResults {
-                        results.append([
-                            "card_id": .id(card.id), "deck_id": .id(deck.id), "deck": .string(deck.title),
-                            "title": .string(card.title), "side": .string(side.rawValue), "line": .string(line.excerpt(around: text, longest: 200, before: 80, after: 80))
-                        ])
-                    }
+                    add(card, deck, ["side": .string(side.rawValue), "line": .string(line.excerpt(around: text, longest: 200, before: 80, after: 80))])
+                    isFound = true
                     break
                 }
+                // Its title isn't written on it.
+                if !isFound, card.name?.localizedStandardContains(text) == true { add(card, deck) }
             }
         }
         return ["total": .int(total), "cards": .array(results)]
@@ -221,22 +230,23 @@ struct LibraryTools {
             throw ToolError("That's \(cards.count) cards, and up to \(Self.mostCardsAtOnce) can be added at once. None were added.")
         }
         // All of them are read before any is added.
-        let texts = try cards.enumerated().map { index, card in
+        let new = try cards.enumerated().map { index, card in
             do {
                 guard let fields = card.objectValue else { throw ToolError("It must be an object with a front and a back.") }
-                if let extra = fields.keys.sorted().first(where: { !["front", "back"].contains($0) }) {
-                    throw ToolError("It has \"\(extra)\", which isn't known. A card has a front and a back.")
+                if let extra = fields.keys.sorted().first(where: { !["title", "front", "back"].contains($0) }) {
+                    throw ToolError("It has \"\(extra)\", which isn't known. A card has a title, a front and a back.")
                 }
                 guard let front = fields["front"] else { throw ToolError("It has no front.") }
-                return CardText(
+                let text = CardText(
                     front: try self.front(front),
                     back: try fields["back"].map { try blocks($0, "back") } ?? [Block(.title)]
                 )
+                return (text: text, title: fields["title"]?.isNull == false ? try title(ToolInput(fields)) : nil)
             } catch {
                 throw ToolError("Card \(index + 1) is wrong, so none were added. \(error.localizedDescription)")
             }
         }
-        let ids = store.addCards(texts, toDeck: deck.id, by: author)
+        let ids = store.addCards(new.map(\.text), names: new.map(\.title), toDeck: deck.id, by: author)
         return ["added": .int(ids.count), "card_ids": .array(ids.map(Value.id))]
     }
 
@@ -268,6 +278,32 @@ struct LibraryTools {
         store.write(text, of: card.id, by: author)
         let new = store.card(card.id)?.revision ?? card.revision
         return ["id": .id(card.id), "revision": .int(new), "changed": .bool(new != card.revision)]
+    }
+
+    /// Titles aren't part of what's written on a card, so they need no revision, and can change while the user writes on it.
+    private func setTitles(_ input: ToolInput) throws -> Value {
+        guard let list = input["titles"]?.arrayValue, !list.isEmpty else { throw ToolError("titles must be a list with at least one title.") }
+        guard list.count <= Self.mostCardsAtOnce else {
+            throw ToolError("That's \(list.count) titles, and up to \(Self.mostCardsAtOnce) can be set at once. None were set.")
+        }
+        // All of them are read before any is set.
+        let names = try list.enumerated().map { index, item in
+            do {
+                guard let fields = item.objectValue else { throw ToolError("It must be an object with a card_id and a title.") }
+                let input = ToolInput(fields)
+                return (try card(input).0.id, try title(input))
+            } catch {
+                throw ToolError("Title \(index + 1) is wrong, so none were set. \(error.localizedDescription)")
+            }
+        }
+        store.setNames(Dictionary(names) { $1 })
+        return ["titled": .int(Set(names.map(\.0)).count)]
+    }
+
+    private func title(_ input: ToolInput) throws -> String {
+        let title = try input.text("title")
+        guard title.count <= Self.longestTitle else { throw ToolError("The title has \(title.count) letters, and \(Self.longestTitle) is the most.") }
+        return title
     }
 
     private func deleteCard(_ input: ToolInput) throws -> Value {

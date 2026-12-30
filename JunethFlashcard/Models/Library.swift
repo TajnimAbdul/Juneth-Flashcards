@@ -15,7 +15,8 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     enum Side: String, Codable, CaseIterable, Sendable { case front, back }
 
     var id = UUID()
-    /// A short name. Cards written by hand have none and go by the first line of their front.
+    /// Its title, which says what it's about without being the question. The learner or the AI gives it one, and until then
+    /// it goes by its question.
     var name: String?
     /// Both sides always start with a title, and have no other. On a blank one, that's all there is.
     private(set) var front = [Block(.title)]
@@ -38,8 +39,10 @@ nonisolated struct Card: Codable, Identifiable, Hashable, Sendable {
     /// What to know before it makes sense. `nil` until the tutor or the learner has worked that out.
     var prerequisites: [Prerequisite]?
 
-    var title: String {
-        if let name { return name }
+    var title: String { name ?? question }
+
+    /// The first line of its front.
+    var question: String {
         if let line = firstLine { return line.text.string.trimmingCharacters(in: .whitespacesAndNewlines) }
         return switch front.first(where: \.kind.isMedia)?.kind {
         case .image: "Image"
