@@ -7,15 +7,34 @@ extension EnvironmentValues {
     @Entry var showSettings: () -> Void = {}
 }
 
-/// A model's element, set as in the periodic table.
-struct ElementSymbol: View {
+/// What a model is named after: an element, set as in the periodic table, or a kind of poem or music.
+struct ModelLogo: View {
     let model: TutorModel
     let size: CGFloat
 
     var body: some View {
-        // Helvetica comes with every Mac, and it's what most periodic tables are set in.
-        Text(model.element).font(.custom("Helvetica Neue", fixedSize: size).weight(.bold)).fixedSize()
+        switch model {
+        case .haiku: haiku
+        // An Italian "little song".
+        case .sonnet: note("music.note")
+        // A great work, for many voices.
+        case .opus: note("music.quarternote.3")
+        case .helium, .hydrogen, .neon, .carbon:
+            // Helvetica comes with every Mac, and it's what most periodic tables are set in.
+            Text(model.element ?? "").font(.custom("Helvetica Neue", fixedSize: size).weight(.bold)).fixedSize()
+        }
     }
+
+    /// A poem of three short lines, with 5, 7 and 5 syllables.
+    private var haiku: some View {
+        VStack(spacing: size * 0.17) {
+            ForEach(Array([5.0, 7, 5].enumerated()), id: \.offset) { _, syllables in
+                Capsule().frame(width: size * syllables / 7, height: size * 0.13)
+            }
+        }
+    }
+
+    private func note(_ symbol: String) -> some View { Image(systemName: symbol).font(.system(size: size, weight: .semibold)).fixedSize() }
 }
 
 /// Opens the chat, from the bottom right corner. It shows the model that the chat has.
@@ -46,7 +65,7 @@ struct TutorButton: View {
     var body: some View {
         Button(action: open) {
             ShortcutLabel(shortcut: "⌘J", color: muted) {
-                ElementSymbol(model: tutor.todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? (tutor.models.contains(model) ? model : .standard), size: 17)
+                ModelLogo(model: tutor.todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? (tutor.models.contains(model) ? model : .standard), size: 17)
                     .foregroundStyle(text)
                     .frame(width: Self.size, height: Self.size)
             }

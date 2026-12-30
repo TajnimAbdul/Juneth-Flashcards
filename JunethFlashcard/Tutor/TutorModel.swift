@@ -32,16 +32,14 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The symbol of the element it's named after. Claude's aren't named after one, so theirs only look like it.
-    var element: String {
+    /// The symbol of the element it's named after. `nil` for Claude's, which are named after poems and music.
+    var element: String? {
         switch self {
         case .helium: "He"
         case .hydrogen: "H"
         case .neon: "Ne"
         case .carbon: "C"
-        case .haiku: "Ha"
-        case .sonnet: "So"
-        case .opus: "Op"
+        case .haiku, .sonnet, .opus: nil
         }
     }
 

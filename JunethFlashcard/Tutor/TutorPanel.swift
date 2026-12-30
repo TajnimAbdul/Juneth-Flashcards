@@ -266,7 +266,7 @@ struct TutorPanel: View {
         ZStack {
             if commands.isOpen {
                 SlashMenuSheet(commands: commands.commands, selected: commands.selected, palette: look.palette, highlight: commands.highlight, choose: run, visibleRows: 9) {
-                    if case .model(let model) = $0 { ElementSymbol(model: model, size: 13) } else if let symbol = $0.symbol { Image(systemName: symbol) }
+                    if case .model(let model) = $0 { ModelLogo(model: model, size: 13) } else if let symbol = $0.symbol { Image(systemName: symbol) }
                 } name: { command in
                     HStack(spacing: 0) {
                         Text(command.name).font(.system(size: 14)).foregroundStyle(look.text)

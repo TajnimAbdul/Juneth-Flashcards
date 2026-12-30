@@ -16,7 +16,7 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         }
     }
 
-    /// `nil` for a model, which has its element's.
+    /// `nil` for a model, which has a `ModelLogo`.
     var symbol: String? {
         switch self {
         case .usage: "gauge.with.dots.needle.33percent"

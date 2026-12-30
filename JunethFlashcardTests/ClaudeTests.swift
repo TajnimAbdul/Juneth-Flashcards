@@ -343,6 +343,31 @@ struct ClaudeTests {
         #expect(kit.answers == ["Hi."] && kit.tutor.conversation.chat.cost == 0 && kit.tutor.spending.spent(in: kit.clock.now) == 5)
     }
 
+    @Test func eachModelHasALogoOfItsOwn() async throws {
+        let look = ChatLook(.dark)
+        var seen: Set<Data> = []
+        for model in TutorModel.allCases {
+            let logo = ModelLogo(model: model, size: 17).foregroundStyle(look.text).frame(width: 40, height: 40).background(look.back.color())
+            let image = try #require(ImageRenderer(content: logo).cgImage)
+            seen.insert(try #require(image.dataProvider?.data as Data?))
+            // Claude's aren't named after elements.
+            #expect((model.element == nil) == model.isClaude)
+        }
+        #expect(seen.count == TutorModel.allCases.count)
+        let list = VStack(alignment: .leading, spacing: 0) {
+            ForEach(TutorModel.allCases) { model in
+                HStack(spacing: Spacing.sm) {
+                    ModelLogo(model: model, size: 13).foregroundStyle(look.muted).frame(width: 24)
+                    Text(model.name).font(.system(size: 14))
+                    Spacer()
+                    ModelLogo(model: model, size: 17).frame(width: TutorButton.size, height: TutorButton.size)
+                }
+                .frame(height: 40)
+            }
+        }
+        #expect(try await Snapshot.draw(list.padding(20).foregroundStyle(look.text).background(look.back.color()), CGSize(width: 260, height: 340), .dark, name: "logos").colors > 3)
+    }
+
     @Test(arguments: [ColorScheme.light, .dark]) func howItLooks(scheme: ColorScheme) async throws {
         let look = ChatLook(scheme)
         func draw(_ kit: TutorKit, _ name: String, isListShown: Bool = false) async throws -> NSBitmapImageRep {

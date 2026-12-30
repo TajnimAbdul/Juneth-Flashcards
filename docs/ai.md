@@ -330,6 +330,6 @@ The user was away, so these were chosen without asking. Change any of them.
 1. **Prerequisites still come from Gemini Helium**, which costs about a cent a card and does count for the month. Without a Gemini key, Claude works them out itself with its tools.
 2. **Videos.** For a message with a YouTube link, Claude isn't asked until the learner has chosen between Gemini and going on without the video.
 3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium, while the `/` menu also changes the model for new chats.
-4. **Ha, So and Op** are the symbols in the menu and on the button. Claude's models aren't named after elements, so these only look like them.
+4. **The logos** in the menu and on the button show what Claude's models are named after, as the user asked afterwards: three short lines for a haiku, a single note for a sonnet, which is Italian for a little song, and three notes for an opus, a great work. Gemini's keep their element's symbol.
 5. **Links** only stay if they were in what a search gave, or come from the card or the learner. There's no list of sources under the answer, as Claude puts them in it.
 6. **Effort** is left at what Claude Code has for each model.
