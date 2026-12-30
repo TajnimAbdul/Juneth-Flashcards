@@ -38,7 +38,7 @@ nonisolated struct KnowledgeSearch: Sendable {
         weights = counts.mapValues { log(1 + total / Double($0)) }
     }
 
-    private static func text(of card: Card) -> String {
+    static func text(of card: Card) -> String {
         let answer = card.back.map(\.text.string).filter { !$0.isEmpty }.joined(separator: " ")
         let name = card.name.map { "\($0): " } ?? ""
         return name + "\(card.question) → \(answer)".prefix(longest)

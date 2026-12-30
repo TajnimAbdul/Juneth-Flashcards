@@ -4,7 +4,8 @@ import Observation
 
 /// Works out what the learner should know before a card makes sense, once for each card. It costs about the same however
 /// many cards there are: Gemini reads only this card, the app finds what may match on this Mac, and Gemini then
-/// chooses from that short list. As Gemini reads the whole card for it, it also thinks of a title for one that has none.
+/// chooses from that short list. In the same two requests, it says which topic the card itself teaches, whoever wrote the
+/// card, and which topics are there twice. As Gemini reads the whole card for it, it also thinks of a title for one that has none.
 @Observable
 final class PrerequisiteFinder {
     enum State: Equatable {
@@ -27,16 +28,17 @@ final class PrerequisiteFinder {
     /// The everyday model does it, whichever one the learner talks to.
     private static let model = TutorModel.standard
     private static let mostThings = 15
+    private static let mostTaught = 2
     private static let longestName = 120
 
     init(store: LibraryStore, key: TutorKey, spending: TutorSpending, gemini: Gemini, now: @escaping () -> Date) {
         (self.store, self.key, self.spending, self.gemini, self.now) = (store, key, spending, gemini, now)
     }
 
-    /// Whether a card's prerequisites still have to be worked out, and can be.
+    /// Whether a card's prerequisites still have to be worked out, and can be. Not while the learner is still writing it.
     func isNeeded(_ id: Card.ID) -> Bool {
         guard hasKey, let card = store.card(id) else { return false }
-        return card.prerequisites == nil && !card.isBlank
+        return card.prerequisites == nil && !card.isBlank && store.cardBeingWritten != id
     }
 
     /// Starts in the background. It goes on when whatever asked for it is closed.
@@ -70,25 +72,41 @@ final class PrerequisiteFinder {
         guard let key = try await key.readForUse() else { throw Gemini.Failure.other("Add your Gemini API key in the settings first.") }
         guard let card = store.card(id), let deck = store.deck(containing: id) else { return }
         let answer: Needed = try await ask(Self.listing(card, deck), form: Self.neededForm, thinking: "medium", key, spend)
-        let things = Self.tidy(answer.prerequisites)
+        let things = Self.tidy(answer.prerequisites), taught = Self.tidy(answer.teaches ?? []).prefix(Self.mostTaught)
 
         let topics = store.library.topics, cards = store.decks.flatMap(\.cards).filter { $0.id != id && !$0.isBlank }
         let list = await Task.detached {
             let search = KnowledgeSearch(topics: topics, cards: cards)
-            return search.shortlist(for: things.map { [$0.name] + $0.other_names })
+            let list = search.shortlist(for: (things + taught).map { [$0.name] + $0.other_names })
+            // Only a topic can be what the card teaches.
+            return things.isEmpty ? list.filter { $0.prerequisite.kind == .topic } : list
         }.value
         var matches: [Int: Prerequisite] = [:]
-        if !things.isEmpty, !list.isEmpty {
-            let answer: Matches = try await ask(Self.matching(things, list), form: Self.matchesForm, thinking: "low", key, spend)
+        if !things.isEmpty || !taught.isEmpty, !list.isEmpty {
+            let answer: Matches = try await ask(Self.matching(things, Array(taught), card, list), form: Self.matchesForm, thinking: "low", key, spend)
+            func topic(_ item: Int) -> Topic.ID? {
+                guard list.indices.contains(item - 1), list[item - 1].prerequisite.kind == .topic else { return nil }
+                return list[item - 1].prerequisite.id
+            }
             for match in answer.matches where things.indices.contains(match.needed - 1) && list.indices.contains(match.item - 1) {
                 matches[match.needed - 1] = matches[match.needed - 1] ?? list[match.item - 1].prerequisite
+            }
+            for pair in answer.same ?? [] {
+                if let first = topic(pair.first), let second = topic(pair.second) { store.merge(first, second) }
+            }
+            for item in answer.taught ?? [] {
+                // One that another card teaches stays with that.
+                if let topic = topic(item).flatMap(store.topic), store.memoryBank.card(for: topic) == nil { store.give(topic.id, card: id) }
             }
         }
 
         guard let now = store.card(id) else { return }
         let found = things.enumerated().map { index, thing in
-            // What it matched can have been deleted in the meantime.
-            if let match = matches[index], store.memoryBank.standing(of: match) != nil { return match }
+            // What it matched can have been deleted in the meantime, or a topic merged into another.
+            if let match = matches[index] {
+                if match.kind == .card, store.card(match.id) != nil { return match }
+                if match.kind == .topic, let topic = store.topic(match.id) { return .topic(topic.id) }
+            }
             return Prerequisite.topic(store.topic(named: thing.name, or: thing.other_names).id)
         }
         if now.name == nil, let title = answer.title, title.count <= LibraryTools.longestTitle { store.setNames([id: title]) }
@@ -125,6 +143,8 @@ final class PrerequisiteFinder {
     private struct Needed: Decodable {
         var title: String?
         var prerequisites: [Thing]
+        /// Only to look for a topic by. No topic is made of it.
+        var teaches: [Thing]?
     }
 
     private struct Thing: Decodable, Sendable {
@@ -134,7 +154,12 @@ final class PrerequisiteFinder {
 
     private struct Matches: Decodable {
         struct Match: Decodable { var needed: Int, item: Int }
+        struct Pair: Decodable { var first: Int, second: Int }
         var matches: [Match]
+        /// Topics that the card teaches.
+        var taught: [Int]?
+        /// Topics that are there twice.
+        var same: [Pair]?
     }
 
     private static let rules = """
@@ -157,6 +182,9 @@ final class PrerequisiteFinder {
 
         Also give the card a title, in its own language: \(LibraryTools.titleGuide)
 
+        And say in teaches which one small idea the card itself teaches, or two at most: what someone knows if they can answer it. Give \
+        that other names too. The learner doesn't see this, so it can give the answer away.
+
         \(AssumedKnowledge.checklist)
 
         # The card
@@ -167,16 +195,29 @@ final class PrerequisiteFinder {
         """)] + (card.front + card.back).compactMap(\.picture).map(Conversation.image)
     }
 
-    private static func matching(_ things: [Thing], _ list: [KnowledgeSearch.Item]) -> [Value] {
+    private static func matching(_ things: [Thing], _ taught: [Thing], _ card: Card, _ list: [KnowledgeSearch.Item]) -> [Value] {
         func lines(_ texts: [String]) -> String {
             texts.enumerated().map { "\($0.offset + 1). \($0.element.replacingOccurrences(of: "\n", with: " "))" }.joined(separator: "\n")
         }
+        func names(_ things: [Thing]) -> String {
+            things.isEmpty ? "(Nothing.)" : lines(things.map { "\($0.name) (also: \($0.other_names.joined(separator: ", ")))" })
+        }
         return [Gemini.text("""
-        For each thing that's needed, say which item in the library is the same idea, or is a flashcard that teaches exactly that. \
+        In matches, for each thing that's needed, say which item in the library is the same idea, or is a flashcard that teaches exactly that. \
         Being about the same subject isn't enough. Leave out those that have no match. If both a topic and a flashcard match, choose the flashcard.
 
+        In taught, list each topic that is exactly what the new card teaches: whoever can answer the card knows all of the topic. One \
+        that's broader, or that the card only needs or mentions, isn't. Most cards have none.
+
+        In same, list each two topics that are one idea in other words. If someone could know one and not the other, they aren't the same. \
+        Most lists have none.
+
         Needed:
-        \(lines(things.map { "\($0.name) (also: \($0.other_names.joined(separator: ", ")))" }))
+        \(names(things))
+
+        The new card: \(KnowledgeSearch.text(of: card))
+        It teaches:
+        \(names(taught))
 
         In the library:
         \(lines(list.map { ($0.prerequisite.kind == .card ? "Flashcard: " : "Topic: ") + $0.text }))
@@ -184,25 +225,35 @@ final class PrerequisiteFinder {
     }
 
     private static let neededForm: Value = [
-        "type": "object", "required": ["title", "prerequisites"], "properties": ["title": ["type": "string"], "prerequisites": [
-            "type": "array", "maxItems": .int(mostThings), "items": [
-                "type": "object", "required": ["name", "other_names"], "properties": [
-                    "name": ["type": "string", "description": "One small idea, in a few words."],
-                    "other_names": ["type": "array", "maxItems": 6, "items": ["type": "string"], "description": "What else it's called."]
-                ]
-            ]
-        ]]
+        "type": "object", "required": ["title", "prerequisites", "teaches"],
+        "properties": ["title": ["type": "string"], "prerequisites": thingsForm(most: mostThings), "teaches": thingsForm(most: mostTaught)]
     ]
 
+    private static func thingsForm(most: Int) -> Value {
+        ["type": "array", "maxItems": .int(most), "items": [
+            "type": "object", "required": ["name", "other_names"], "properties": [
+                "name": ["type": "string", "description": "One small idea, in a few words."],
+                "other_names": ["type": "array", "maxItems": 6, "items": ["type": "string"], "description": "What else it's called."]
+            ]
+        ]]
+    }
+
     private static let matchesForm: Value = [
-        "type": "object", "required": ["matches"], "properties": ["matches": [
-            "type": "array", "items": [
+        "type": "object", "required": ["matches", "taught", "same"], "properties": [
+            "matches": ["type": "array", "items": [
                 "type": "object", "required": ["needed", "item"], "properties": [
                     "needed": ["type": "integer", "description": "The number of the thing that's needed."],
                     "item": ["type": "integer", "description": "The number of the item in the library."]
                 ]
-            ]
-        ]]
+            ]],
+            "taught": ["type": "array", "items": ["type": "integer", "description": "The number of a topic in the library."]],
+            "same": ["type": "array", "items": [
+                "type": "object", "required": ["first", "second"], "properties": [
+                    "first": ["type": "integer", "description": "The number of a topic in the library."],
+                    "second": ["type": "integer", "description": "The number of the other topic."]
+                ]
+            ]]
+        ]
     ]
 
     /// Gemini isn't held to lengths, and can repeat itself.

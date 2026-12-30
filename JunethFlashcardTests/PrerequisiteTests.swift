@@ -21,13 +21,17 @@ struct PrerequisiteTests {
     }
 
     /// Gemini's list of what's needed, each with its other names.
-    static func needs(_ things: [(String, [String])], pause: Duration = .zero) -> FakeGemini.Reply {
-        .says(MemoryTools.json(["prerequisites": .array(things.map { ["name": .string($0.0), "other_names": .array($0.1.map { .string($0) })] })]), pause: pause)
+    static func needs(_ things: [(String, [String])], teaches: [(String, [String])] = [], pause: Duration = .zero) -> FakeGemini.Reply {
+        func list(_ things: [(String, [String])]) -> Value { .array(things.map { ["name": .string($0.0), "other_names": .array($0.1.map { .string($0) })] }) }
+        return .says(MemoryTools.json(["prerequisites": list(things), "teaches": list(teaches)]), pause: pause)
     }
 
     /// Which of them is which item in the list, both counted from 1.
-    static func matches(_ pairs: (Int, Int)...) -> FakeGemini.Reply {
-        .says(MemoryTools.json(["matches": .array(pairs.map { ["needed": .int($0.0), "item": .int($0.1)] })]))
+    static func matches(_ pairs: (Int, Int)..., taught: [Int] = [], same: [(Int, Int)] = []) -> FakeGemini.Reply {
+        .says(MemoryTools.json([
+            "matches": .array(pairs.map { ["needed": .int($0.0), "item": .int($0.1)] }), "taught": .array(taught.map { .int($0) }),
+            "same": .array(same.map { ["first": .int($0.0), "second": .int($0.1)] })
+        ]))
     }
 
     private func names(_ id: Card.ID) -> [String] {
@@ -67,6 +71,49 @@ struct PrerequisiteTests {
         #expect(store.memoryBank.place(of: .topic(store.library.topics.last!.id)) == .inBank)
         store.give(bigO.id, card: cards[1])
         #expect(store.memoryBank.place(of: .topic(bigO.id)) == .card)
+    }
+
+    /// Whoever wrote the card, as nobody has linked it here.
+    @Test func aCardIsLinkedToTheTopicItTeaches() async throws {
+        let queues = store.topic(named: "FIFO order"), other = store.topic(named: "adjacency lists"), server = FakeGemini(), kit = try TutorKit(server, store: store)
+        store.record(.right, for: queues.id)
+        store.setPrerequisites([.topic(queues.id), .topic(other.id)], of: cards[0])
+        // It needs nothing, so only topics are looked at. A number that isn't in the list does nothing.
+        server.addForm(Self.needs([], teaches: [("first in, first out", ["FIFO", "queue order"])]))
+        server.addForm(Self.matches(taught: [1, 9]))
+        try await kit.tutor.prerequisites.find(cards[1])
+        #expect(store.topic(queues.id)?.cardID == cards[1] && store.topic(other.id)?.cardID == nil && store.card(cards[1])?.prerequisites == [])
+        let said = server.formRequests[1].said.joined()
+        #expect(said.contains("1. Topic: FIFO order") && !said.contains("Flashcard: ") && said.contains("The new card: What is a queue? → First in, first out") && said.contains("1. first in, first out (also: FIFO, queue order)"))
+
+        // What it teaches isn't needed before it, even if Gemini says so. Another card doesn't take the topic over.
+        for (card, needed) in [(cards[1], []), (cards[0], [Prerequisite.topic(queues.id)])] {
+            server.addForm(Self.needs([("FIFO", [])], teaches: [("FIFO", [])]))
+            server.addForm(Self.matches((1, 1), taught: [1]))
+            try await kit.tutor.prerequisites.find(card)
+            #expect(store.card(card)?.prerequisites == needed && store.topic(queues.id)?.cardID == cards[1])
+        }
+    }
+
+    @Test func topicsThatAreTheSameBecomeOne() async throws {
+        let topics = ["big O", "asymptotic upper bounds", "graphs"].map { store.topic(named: $0) }, server = FakeGemini(), kit = try TutorKit(server, store: store)
+        store.record(.right, for: topics[1].id)
+        store.setPrerequisites([.topic(topics[0].id), .topic(topics[2].id)], of: cards[1])
+        server.addForm(Self.needs([("time complexity", ["big O"])]))
+        // It chose the one that goes. A flashcard is never merged, nor a topic with itself.
+        server.addForm(Self.matches((1, 1), same: [(1, 2), (2, 1), (3, 3), (3, 4), (1, 70)]))
+        try await kit.tutor.prerequisites.find(cards[0])
+        #expect(store.library.topics.map(\.name) == ["asymptotic upper bounds", "graphs"])
+        #expect(store.card(cards[0])?.prerequisites == [.topic(topics[1].id)] && store.card(cards[1])?.prerequisites == [.topic(topics[1].id), .topic(topics[2].id)])
+        #expect(store.topic(topics[1].id)?.otherNames == ["big O"] && store.topics(like: "big O").map(\.id) == [topics[1].id])
+    }
+
+    @Test func aCardIsLeftAloneWhileItsWritten() throws {
+        let kit = try TutorKit(FakeGemini(), store: store)
+        store.cardBeingWritten = cards[0]
+        #expect(!kit.tutor.prerequisites.isNeeded(cards[0]) && kit.tutor.prerequisites.isNeeded(cards[1]))
+        store.cardBeingWritten = nil
+        #expect(kit.tutor.prerequisites.isNeeded(cards[0]))
     }
 
     @Test func aBigLibraryCostsNoMoreToLookThrough() async throws {

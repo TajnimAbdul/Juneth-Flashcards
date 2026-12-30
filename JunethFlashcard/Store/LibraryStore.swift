@@ -10,7 +10,7 @@ final class LibraryStore {
     /// What each card's schedule was before its latest ratings, oldest first. Lasts until the app quits.
     @ObservationIgnored private var pastSchedules: [Card.ID: [Card.Schedule]] = [:]
     /// The card that's open to be written on. It's up to the study screen to say.
-    @ObservationIgnored var cardBeingWritten: Card.ID?
+    var cardBeingWritten: Card.ID?
     @ObservationIgnored private let histories: HistoryStore
     /// The images on cards.
     let pictures: PictureStore
@@ -469,7 +469,10 @@ final class LibraryStore {
 
     var memoryBank: MemoryBank { MemoryBank(topics: library.topics, cards: decks.flatMap(\.cards), now: now()) }
 
-    func topic(_ id: Topic.ID) -> Topic? { library.topics.first { $0.id == id } }
+    /// Which topics have been merged into which others since the app was opened, as a chat can still go by the old ID.
+    @ObservationIgnored private var merged: [Topic.ID: Topic.ID] = [:]
+
+    func topic(_ id: Topic.ID) -> Topic? { library.topics.first { $0.id == id } ?? merged[id].flatMap(topic) }
 
     /// The most alike first. Every one for no text.
     func topics(like text: String) -> [Topic] {
@@ -477,26 +480,32 @@ final class LibraryStore {
         return library.topics.map { ($0, $0.likeness(to: text)) }.filter { $0.1 >= 0.5 }.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
+    func knownTopic(named name: String) -> Topic? { library.topics.first { $0.isSame(as: name) } }
+
     /// The topic with this name. One is made if there's none, but never a second one for the same thing.
     func topic(named name: String) -> Topic { topic(named: name, or: nil) }
 
     /// - Parameter otherNames: What a new one is called too.
     func topic(named name: String, or otherNames: [String]?) -> Topic {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let known = library.topics.first(where: { $0.isSame(as: name) }) { return known }
+        if let known = knownTopic(named: name) { return known }
         let topic = Topic(name: name, otherNames: otherNames)
         library.topics.append(topic)
         return topic
     }
 
     func setPrerequisites(_ prerequisites: [Prerequisite], of id: Card.ID) {
-        var seen: Set<Prerequisite> = []
+        // A card can't need itself, nor what it teaches.
+        var seen = itself(id)
         updateCards { card in
-            // A card can't need itself.
-            if card.id == id { card.prerequisites = prerequisites.filter { $0 != .card(id) && seen.insert($0).inserted } }
+            if card.id == id { card.prerequisites = prerequisites.filter { seen.insert($0).inserted } }
         }
         tidyTopics()
         save()
+    }
+
+    private func itself(_ id: Card.ID) -> Set<Prerequisite> {
+        Set([.card(id)] + library.topics.filter { $0.cardID == id }.map { .topic($0.id) })
     }
 
     /// Records an answer about a topic, and returns it with what was expected.
@@ -508,6 +517,13 @@ final class LibraryStore {
         return library.topics[index]
     }
 
+    /// Notes that a question showed they may not know it.
+    func noteGap(in id: Topic.ID) {
+        guard let index = library.topics.firstIndex(where: { $0.id == id }) else { return }
+        library.topics[index].askedOn = now()
+        save()
+    }
+
     /// What the learner says goes, until they're next tested on it.
     func setKnown(_ isKnown: Bool, topic id: Topic.ID) {
         guard let index = library.topics.firstIndex(where: { $0.id == id }) else { return }
@@ -515,17 +531,43 @@ final class LibraryStore {
         save()
     }
 
-    /// From now on, how well the card is known is how well the topic is.
+    /// From the card's first rating on, how well it's known is how well the topic is.
     func give(_ topic: Topic.ID, card: Card.ID) {
         guard let index = library.topics.firstIndex(where: { $0.id == topic }), self.card(card) != nil else { return }
         library.topics[index].cardID = card
+        let itself = itself(card)
+        updateCards { if $0.id == card { $0.prerequisites?.removeAll(where: itself.contains) } }
+        save()
+    }
+
+    /// Makes one topic of two that are the same, with the results of both. Two that are taught by a card each stay apart.
+    func merge(_ one: Topic.ID, _ other: Topic.ID) {
+        guard let one = topic(one), let other = topic(other), one.id != other.id else { return }
+        let bank = memoryBank, cards = [one, other].map { bank.card(for: $0) }
+        if let first = cards[0], let second = cards[1], first.id != second.id { return }
+        // One with a card stays, then the one that more is known about.
+        let isOtherKept = cards[0] == nil && (cards[1] != nil || other.results.count > one.results.count)
+        var kept = isOtherKept ? other : one
+        let gone = isOtherKept ? one : other
+        kept.absorb(gone)
+        guard let index = library.topics.firstIndex(where: { $0.id == kept.id }) else { return }
+        library.topics[index] = kept
+        library.topics.removeAll { $0.id == gone.id }
+        (merged[gone.id], merged[kept.id]) = (kept.id, nil)
+        func update(_ card: inout Card) {
+            guard card.prerequisites?.contains(.topic(gone.id)) == true else { return }
+            var seen: Set<Prerequisite> = []
+            card.prerequisites = card.prerequisites?.map { $0 == .topic(gone.id) ? .topic(kept.id) : $0 }.filter { seen.insert($0).inserted }
+        }
+        updateCards(update)
+        for item in library.bin.indices { library.bin[item].updateCards(update) }
         save()
     }
 
     /// Lets go of topics that nothing needs and nothing is known about.
     private func tidyTopics() {
         let needed = Set((decks.flatMap(\.cards) + library.bin.flatMap(\.cards)).flatMap { $0.prerequisites ?? [] })
-        library.topics.removeAll { $0.results.isEmpty && $0.statement == nil && $0.cardID == nil && !needed.contains(.topic($0.id)) }
+        library.topics.removeAll { $0.results.isEmpty && $0.statement == nil && $0.askedOn == nil && $0.cardID == nil && !needed.contains(.topic($0.id)) }
     }
 
     // MARK: Recently deleted

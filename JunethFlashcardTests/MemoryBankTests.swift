@@ -124,16 +124,98 @@ final class MemoryBankTests {
         #expect(standing(topic.id).isKnown)
     }
 
-    @Test func aCardMadeForATopicTakesOver() {
-        let topic = store.topic(named: "queues")
+    @Test func aCardMadeForATopicTakesOverAtItsFirstRating() {
+        let topic = store.topic(named: "queues"), untested = store.topic(named: "stacks")
         store.record(.right, for: topic.id)
         store.give(topic.id, card: cards[1])
-        #expect(standing(topic.id) == Standing(isKnown: false, reason: .newCard))
+        store.give(untested.id, card: cards[0])
+        // Nothing is known about the new card yet, but there is about the topic.
+        #expect(standing(topic.id).isKnown && standing(untested.id) == Standing(isKnown: false, reason: .newCard))
+        #expect([topic, untested].map { store.memoryBank.place(of: .topic($0.id)) } == [.card, .card])
+        // It's the same for something that needs the card itself.
+        #expect(store.memoryBank.standing(of: .card(cards[1])) == standing(topic.id) && store.memoryBank.place(of: .card(cards[1])) == .card)
+        #expect(store.memoryBank.standing(of: .card(cards[0]))?.reason == .newCard)
+        store.recordReview(of: cards[1], rating: .again, comesBack: true)
+        #expect(!standing(topic.id).isKnown)
+        if case .card = standing(topic.id).reason {} else { Issue.record("The card hasn't taken over") }
+        pass(days: 4)
+        store.recordReview(of: cards[1], rating: .good, comesBack: false)
         learn(cards[1])
         #expect(standing(topic.id).isKnown && store.topic(topic.id)?.results.count == 1)
         // Without the card, the old results count again.
         store.deleteCard(cards[1])
         if case .tested = standing(topic.id).reason {} else { Issue.record("The results are gone") }
+    }
+
+    @Test func aQuestionThatShowsAGapCountsForLessThanAWrongAnswer() {
+        let topic = store.topic(named: "queues")
+        store.setPrerequisites([.topic(topic.id)], of: cards[0])
+        store.record(.right, for: topic.id)
+        pass(days: 7)
+        let before = store.topic(topic.id)
+        store.noteGap(in: topic.id)
+        #expect(standing(topic.id) == Standing(isKnown: false, reason: .asked(clock.now)) && store.memoryBank.place(of: .topic(topic.id)) == .inBank)
+        // What's remembered of it is the same, so one right answer settles it.
+        #expect(store.topic(topic.id)?.memory == before?.memory && store.topic(topic.id)?.results == before?.results)
+        pass(days: 0.01)
+        store.record(.right, for: topic.id)
+        #expect(standing(topic.id).isKnown)
+        // So does the learner's word, or a card that needs it.
+        store.noteGap(in: topic.id)
+        pass(days: 0.01)
+        store.setKnown(true, topic: topic.id)
+        #expect(standing(topic.id).isKnown)
+        store.noteGap(in: topic.id)
+        #expect(!standing(topic.id).isKnown)
+        pass(days: 1)
+        learn(cards[0])
+        #expect(standing(topic.id).isKnown)
+        // It's kept, even if nothing needs it.
+        let other = store.topic(named: "stacks")
+        store.noteGap(in: other.id)
+        store.setPrerequisites([], of: cards[0])
+        #expect(store.topic(other.id) != nil)
+    }
+
+    @Test func twoTopicsBecomeOneWithTheResultsOfBoth() throws {
+        let one = store.topic(named: "big O", or: ["order"]), two = store.topic(named: "asymptotic upper bounds", or: ["order", "Landau symbol"])
+        store.record(.wrong, for: one.id)
+        pass(days: 1)
+        store.record(.right, for: two.id)
+        store.setKnown(false, topic: one.id)
+        pass(days: 7)
+        store.record(.right, for: two.id)
+        store.setPrerequisites([.topic(one.id), .topic(two.id), .card(cards[1])], of: cards[0])
+        store.setPrerequisites([.topic(one.id)], of: cards[1])
+        store.deleteCard(cards[1])
+        store.merge(one.id, two.id)
+
+        let kept = try #require(store.topic(two.id))
+        #expect(store.library.topics.count == 1 && kept.otherNames == ["order", "Landau symbol", "big O"] && kept.statement?.isKnown == false)
+        // As if they had been one from the start.
+        var whole = Topic(name: "x")
+        for result in [store.library.topics[0].results[0], kept.results[1], kept.results[2]] { whole.record(result.grade, on: result.date) }
+        #expect(kept.results.map(\.grade) == [.wrong, .right, .right] && kept.memory == whole.memory && kept.results == whole.results)
+        #expect(store.card(cards[0])?.prerequisites == [.topic(two.id), .card(cards[1])])
+        // Also in the bin, and for a chat that knows the old one.
+        store.restore(try #require(store.binnedItems.first).id)
+        #expect(store.card(cards[1])?.prerequisites == [.topic(two.id)] && store.topic(one.id)?.id == two.id)
+        #expect(MemoryTools(store: store).run(ToolCall(tool: "record_topic_result", arguments: ["topic_id": .string(one.id.uuidString), "result": "right"])).isError == false)
+        #expect(store.topic(two.id)?.results.count == 4)
+        store.merge(one.id, two.id)
+        #expect(store.library.topics.count == 1)
+    }
+
+    @Test func topicsWithACardEachStayApart() {
+        let (one, two, three) = (store.topic(named: "a queue"), store.topic(named: "FIFO"), store.topic(named: "first come"))
+        store.give(one.id, card: cards[0])
+        store.give(two.id, card: cards[1])
+        store.merge(one.id, two.id)
+        #expect(store.library.topics.count == 3)
+        // The one with a card stays, whatever is known about the other.
+        store.record(.right, for: three.id)
+        store.merge(three.id, two.id)
+        #expect(store.library.topics.map(\.id) == [one.id, two.id] && store.topic(two.id)?.cardID == cards[1] && store.topic(two.id)?.results.count == 1)
     }
 
     @Test func aTopicThatNothingNeedsIsLetGo() {
@@ -237,6 +319,50 @@ final class MemoryBankTests {
         }
         #expect(store.library.topics.count == count && store.card(cards[0])?.prerequisites == nil)
         #expect(tools.run(ToolCall(tool: "record_topic_result", arguments: ["topic_id": id, "result": "great"])).isError)
+    }
+
+    @Test func theTutorNotesAGapOnceItHasSeenWhatsLikeIt() async throws {
+        let known = store.topic(named: "hash functions"), clock = clock, server = FakeGemini(), kit = try TutorKit(server, store: store)
+        kit.clock.now = clock.now
+        store.setPrerequisites([.topic(known.id)], of: cards[0])
+        func note(_ fields: [String: Value]) -> (String, String) { ("note_gap", json(.object(fields.merging(["needed_for_card": .string(cards[0].uuidString)]) { $1 }))) }
+        #expect(TutorRules.instructions("").contains("call note_gap"))
+        server.add(.calls(note(["topic": "how a hash index stores keys", "other_names": ["hash function buckets"]])))
+        server.add(.calls(note(["topic": "how a hash index stores keys", "is_new": true])))
+        // One that's there already isn't new, whatever it says.
+        server.add(.calls(note(["topic": "a hash function", "is_new": true])))
+        server.add(.calls(note(["topic": "leaf pages", "is_new": true])))
+        server.add(.calls(note(["topic": "disk seeks", "is_new": true])))
+        server.add(.says("It scatters them."))
+        kit.tutor.follow(cards[0])
+        await kit.ask("Why can't a hash index do this?")
+        let results = server.requests.last?.results.map(\.text) ?? []
+        try #require(results.count == 5)
+        #expect(results[0].contains(#""noted":false"#) && results[0].contains("hash functions") && results[1].contains(#""is_new":true"#))
+        #expect(results[2].contains(known.id.uuidString) && results[2].contains(#""is_new":false"#) && results[4].contains("the most"))
+        #expect(store.library.topics.map(\.name) == ["hash functions", "how a hash index stores keys", "leaf pages"])
+        #expect(store.library.topics.allSatisfy { !standing($0.id).isKnown && $0.askedOn != nil })
+        #expect(store.card(cards[0])?.prerequisites == store.library.topics.map { .topic($0.id) })
+
+        // The next question can add two more.
+        server.add(.calls(note(["topic": "disk seeks", "is_new": true])))
+        server.add(.says("Like this."))
+        await kit.ask("And on disk?")
+        #expect(store.library.topics.count == 4)
+    }
+
+    @Test func aGapThatACardCoversIsLeftToTheCard() throws {
+        let tools = MemoryTools(store: store), topic = store.topic(named: "queues")
+        func note(_ arguments: [String: Value]) -> TutorTools.Result { tools.run(ToolCall(tool: "note_gap", arguments: arguments)) }
+        // A flashcard that may teach it is shown first.
+        #expect(note(["topic": "DFS"]).text.contains("How long does DFS take?") && store.library.topics.count == 1)
+        store.give(topic.id, card: cards[1])
+        store.recordReview(of: cards[1], rating: .good, comesBack: false)
+        #expect(note(["topic_id": .string(topic.id.uuidString)]).text.contains("Nothing was noted") && store.topic(topic.id)?.askedOn == nil)
+        // Without prerequisites, it says so, or they'd never be worked out.
+        #expect(note(["topic": "stacks", "needed_for_card": .string(cards[0].uuidString)]).text.contains("haven't been worked out yet") && store.card(cards[0])?.prerequisites == nil)
+        #expect(note([:]).isError && note(["topic_id": "x"]).isError && note(["topic": "y", "needed_for_card": .string(UUID().uuidString)]).isError)
+        #expect(store.library.topics.count == 2)
     }
 
     // MARK: Properties

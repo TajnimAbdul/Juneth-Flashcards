@@ -125,7 +125,16 @@ It holds what the learner knows that has no flashcard. Without it, nothing would
 - **Each topic keeps its results with their dates.** It never says a topic is mastered for good.
 - **Mastery drops every day** until the topic is tested again.
 - When it's low enough, the AI asks a question to gauge the topic, and updates it from the answer. It does so only when the topic matters for the card being asked about, so it never interrupts a review.
-- **If a card is made for a topic**, the card's mastery takes over, and the topic's old results stay as history.
+- **If a card teaches a topic**, the card's mastery takes over from its first rating on, and the topic's old results stay as history. Until then, the topic's own results count, or a new card would hide what the learner knows.
+
+### Questions that show a gap
+
+"Why can't a hash index do this?" is no answer to anything, but it can show that the learner doesn't know how a hash index stores its keys. The AI notes that with `note_gap`, as the user asked, and the topic is tested next time.
+
+- It counts for less than a wrong answer, as they may only be curious. What FSRS remembers of the topic stays the same, and one right answer settles it.
+- A topic that isn't there is added, but only for a clear gap, never for what the card itself teaches, and at most two for one question. The app holds the AI to the two.
+- Before one is added, the app shows the AI the topics and cards that are like it.
+- If the card needs it, the topic becomes one of its prerequisites. Otherwise nothing would bring it up again.
 
 ### In one chat
 
@@ -161,14 +170,17 @@ Asking when a topic drops below 80% gives the few weeks' rest the user wants.
 - A topic is a short name, its FSRS memory and its dated results.
 - A card's prerequisites point to topics and to other cards. So the AI is sent only the topics this card needs, never the whole bank.
 - Before adding a topic, the AI searches the bank, so that "big O" and "big-O notation" don't become two.
+- Two topics that mean the same in other words are made into one, with the results of both. Gemini looks for them in the list it gets for a card's prerequisites, so they're found when a card brings them up, and not before. Two that are each taught by a card of their own stay apart.
 
 ### Working out the prerequisites
 
 It costs about 1 cent a card (an estimate, not measured with a real key), and as much with 2,000 cards as with 20:
 
-1. Gemini Helium gets only this card, and lists what's needed, each with 3 to 6 other names. It gives the card a title too, if it has none.
+1. Gemini Helium gets only this card, and lists what's needed, each with 3 to 6 other names. It gives the card a title too, if it has none, and says what the card itself teaches.
 2. The Mac looks for each of them among all topics and cards. It goes by a card's title and its question alike, and less by the rest of both sides. Then it makes a list of at most 60 (`KnowledgeSearch`). Nothing is sent.
-3. Gemini picks the real matches from that list. The rest become new topics.
+3. Gemini picks the real matches from that list. The rest become new topics. It also says which topic the card teaches, so that they're linked whoever wrote the card, and which topics are there twice.
+
+A card that needs nothing still has a second request if there are topics that it may teach. A card that's being written isn't looked at until the learner is done.
 
 If this fails when the learner asks something, the tutor is asked to do it itself with its tools.
 

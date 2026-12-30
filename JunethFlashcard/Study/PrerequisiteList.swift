@@ -36,6 +36,8 @@ struct PrerequisiteList: View {
                 if let card, card.prerequisites == nil {
                     if card.isBlank {
                         note("Write the card first. Then the tutor can work out what to know before it.")
+                    } else if store.cardBeingWritten == id {
+                        note("Once you've finished writing, the tutor works out what to know before this card.")
                     } else if finder?.hasKey != true {
                         note("The tutor works these out, and needs your Gemini API key for that.")
                         button("Add your key", action: showSettings)

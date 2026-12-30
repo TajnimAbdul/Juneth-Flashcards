@@ -14,6 +14,9 @@ extension TypingTests {
         defer { window.close() }
         let (screen, cards) = try await titled(["Old", nil])
         defer { screen.window.close() }
+        // The screen takes a while to be ready for keys, with other tests running.
+        #expect(await screen.becomes { screen.find("Title, Old") != nil })
+        try await screen.settle(500)
         try await screen.press(" ", code: 49)
         #expect(await screen.becomes { screen.session.isFlipped })
         try await screen.click("Title, Old")

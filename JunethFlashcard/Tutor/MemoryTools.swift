@@ -29,6 +29,19 @@ struct MemoryTools {
             """,
             ["topic_id": id("topic"), "result": ["type": "string", "enum": .array(Topic.Grade.allCases.map { .string($0.rawValue) })]], ["topic_id", "result"]
         ),
+        tool(
+            "note_gap", """
+            Notes that a question of the learner's shows a gap: they clearly don't know something, so it should be asked about later. Never for a question that may only be curiosity, \
+            nor for what the card they're asking about teaches itself, nor for school basics that set_prerequisites leaves out. Give the topic_id if there's a topic for it, or else the name of a new one, \
+            as small as in set_prerequisites. The app first shows you what's like it, so that nothing is there twice.
+            """,
+            [
+                "topic_id": id("topic, if there's one already"), "topic": ["type": "string", "description": "The name of a new topic, in a few words."],
+                "other_names": ["type": "array", "maxItems": 6, "items": ["type": "string"], "description": "What else a new topic is called."],
+                "is_new": ["type": "boolean", "description": "True once you've been shown what's like it, and none of that is the same."],
+                "needed_for_card": id("card they're asking about, if they need the topic to understand it. The topic is then one of its prerequisites")
+            ], []
+        ),
         tool("set_topic_known", "Records that the learner says they know a topic, or that they don't. It isn't for your own judgement.", ["topic_id": id("topic"), "known": ["type": "boolean"]], ["topic_id", "known"]),
         tool("link_topic_to_card", "Call it after making a card that teaches a topic. From then on, how well the card is known counts for the topic.", ["topic_id": id("topic"), "card_id": id("card")], ["topic_id", "card_id"])
     ]
@@ -85,6 +98,7 @@ struct MemoryTools {
             ]
             if let expected = result.expected { fields["was_expected_percent"] = .int(Int((expected * 100).rounded())) }
             return .object(fields)
+        case "note_gap": return try noteGap(call)
         case "set_topic_known":
             let topic = try topic(call)
             guard let isKnown = call.arguments["known"]?.boolValue else { throw ToolError("known must be true or false.") }
@@ -97,6 +111,59 @@ struct MemoryTools {
         default:
             throw ToolError("There's no tool called \(call.tool).")
         }
+    }
+
+    /// The most new topics for one question of the learner's.
+    static let mostNewTopics = 2
+
+    /// Whether it would make a new topic.
+    func isAdding(_ call: ToolCall) -> Bool {
+        call.tool == "note_gap" && (call.arguments["topic_id"]?.stringValue ?? "").isEmpty && store.knownTopic(named: call.arguments["topic"]?.stringValue ?? "") == nil
+    }
+
+    private func noteGap(_ call: ToolCall) throws -> Value {
+        let card = call.arguments["needed_for_card"]?.stringValue?.isEmpty == false ? try card(call, "needed_for_card") : nil
+        let isAdding = isAdding(call), topic: Topic
+        if isAdding {
+            let name = call.arguments["topic"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !name.isEmpty, name.count <= 120 else { throw ToolError("Give a topic_id, or a topic with a short name.") }
+            let names = (call.arguments["other_names"]?.arrayValue ?? []).compactMap(\.stringValue).filter { !$0.isEmpty && $0.count <= 120 }
+            if call.arguments["is_new"]?.boolValue != true, let alike = alike([name] + names) { return alike }
+            topic = store.topic(named: name, or: names.isEmpty ? nil : Array(names.prefix(6)))
+        } else if let known = store.knownTopic(named: call.arguments["topic"]?.stringValue ?? ""), (call.arguments["topic_id"]?.stringValue ?? "").isEmpty {
+            topic = known
+        } else {
+            topic = try self.topic(call)
+        }
+        if let teacher = store.memoryBank.card(for: topic), !teacher.isNew {
+            return ["note": .string("Nothing was noted, as the flashcard “\(teacher.title)” teaches this and its ratings say how well it's known.")]
+        }
+        store.noteGap(in: topic.id)
+        var fields: [String: Value] = ["topic_id": .string(topic.id.uuidString), "topic": .string(topic.name), "noted": true, "is_new": .bool(isAdding)]
+        if let card {
+            if let needed = card.prerequisites {
+                store.setPrerequisites(needed + [.topic(topic.id)], of: card.id)
+            } else {
+                fields["note"] = "The card's prerequisites haven't been worked out yet, so this isn't one of them. Use set_prerequisites."
+            }
+        }
+        return .object(fields)
+    }
+
+    /// What may already cover a new topic, for the tutor to look at first. `nil` if nothing does.
+    private func alike(_ names: [String]) -> Value? {
+        var seen: Set<Topic.ID> = []
+        let topics = names.flatMap { store.topics(like: $0) }.filter { seen.insert($0.id).inserted }.prefix(10)
+        let cards = store.decks.flatMap(\.cards).filter { card in
+            !card.isBlank && names.contains { name in [card.name, card.question].compactMap { $0 }.contains { Topic.likeness(name, $0) == 1 } }
+        }.prefix(5)
+        guard !topics.isEmpty || !cards.isEmpty else { return nil }
+        let bank = store.memoryBank
+        return [
+            "noted": false, "topics": .array(topics.map { Self.value($0, bank.standing(of: $0)) }),
+            "cards": .array(cards.map { ["card_id": .string($0.id.uuidString), "card": .string($0.title)] }),
+            "note": "If one of these topics is the same, call note_gap again with its topic_id. If one of these cards teaches exactly this, leave it, as its ratings say how well it's known. Otherwise call it again with is_new."
+        ]
     }
 
     /// Returns what makes it, as a new topic should only be made once the whole list has been understood.
@@ -119,8 +186,8 @@ struct MemoryTools {
         return { .topic(store.topic(named: name).id) }
     }
 
-    private func card(_ call: ToolCall) throws -> Card {
-        guard let card = call.arguments["card_id"]?.stringValue.flatMap(UUID.init).flatMap({ store.card($0) }) else { throw missing("card") }
+    private func card(_ call: ToolCall, _ name: String = "card_id") throws -> Card {
+        guard let card = call.arguments[name]?.stringValue.flatMap(UUID.init).flatMap({ store.card($0) }) else { throw missing("card") }
         return card
     }
 

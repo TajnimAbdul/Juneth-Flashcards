@@ -50,7 +50,10 @@ nonisolated struct Topic: Codable, Identifiable, Hashable, Sendable {
     /// `nil` until the first of them.
     var memory: Memory?
     var statement: Statement?
-    /// A card that was made for it. From then on, how well that's known is what counts, and the results stay as history.
+    /// When a question of theirs showed that they may not know it. It counts for less than a wrong answer: the topic is asked
+    /// about next time, but what's remembered of it stays the same.
+    var askedOn: Date?
+    /// A card that teaches it. From its first rating on, how well that's known is what counts, and the results stay as history.
     var cardID: Card.ID?
 
     /// The chance of it being known, which drops every day. `nil` in the first day after an answer: FSRS starts from
@@ -66,6 +69,19 @@ nonisolated struct Topic: Codable, Identifiable, Hashable, Sendable {
         let result = Result(date: date, grade: grade, expected: recall(on: date))
         memory = FSRS.memory(after: grade.rating, days: days, from: memory)
         results.append(result)
+    }
+
+    /// Takes in another topic that turned out to be the same, with everything known about it.
+    mutating func absorb(_ other: Topic) {
+        let all = (results + other.results).sorted { $0.date < $1.date }
+        (results, memory) = ([], nil)
+        for result in all { record(result.grade, on: result.date) }
+        var names = otherNames ?? []
+        for name in [other.name] + (other.otherNames ?? []) where name != self.name && !names.contains(name) { names.append(name) }
+        otherNames = names.isEmpty ? nil : names
+        statement = [statement, other.statement].compactMap { $0 }.max { $0.date < $1.date }
+        askedOn = [askedOn, other.askedOn].compactMap { $0 }.max()
+        cardID = cardID ?? other.cardID
     }
 
     // MARK: Names
@@ -85,10 +101,13 @@ nonisolated struct Topic: Codable, Identifiable, Hashable, Sendable {
 
     func isSame(as name: String) -> Bool { Self.words(in: self.name) == Self.words(in: name) }
 
-    /// From 0 to 1.
-    func likeness(to name: String) -> Double {
-        let mine = Self.words(in: self.name), other = Self.words(in: name)
-        return mine.isEmpty || other.isEmpty ? 0 : Double(mine.intersection(other).count) / Double(min(mine.count, other.count))
+    /// From 0 to 1, by whichever of its names is most alike.
+    func likeness(to name: String) -> Double { ([self.name] + (otherNames ?? [])).map { Self.likeness($0, name) }.max() ?? 0 }
+
+    /// How many of the words in the shorter one are in the other too, from 0 to 1.
+    static func likeness(_ one: String, _ other: String) -> Double {
+        let one = words(in: one), other = words(in: other)
+        return one.isEmpty || other.isEmpty ? 0 : Double(one.intersection(other).count) / Double(min(one.count, other.count))
     }
 }
 
@@ -127,6 +146,8 @@ nonisolated struct Standing: Hashable, Sendable {
         case card(mastery: Double)
         case newCard
         case said(Date)
+        /// A question of theirs showed that they may not know it.
+        case asked(Date)
         /// The chance isn't there on the first day.
         case tested(Topic.Result, chance: Double?)
         /// These cards need it, and they're known.
@@ -152,17 +173,24 @@ nonisolated struct MemoryBank {
     func standing(of prerequisite: Prerequisite) -> Standing? {
         switch prerequisite.kind {
         case .topic: topics.first { $0.id == prerequisite.id }.map(standing)
-        case .card: cards.first { $0.id == prerequisite.id }.map(standing)
+        case .card: cards.first { $0.id == prerequisite.id }.map { card in
+                // What's known about the topic it teaches says more than that it's new.
+                card.isNew ? topics.first { $0.cardID == card.id }.map(standing) ?? standing(of: card) : standing(of: card)
+            }
         }
     }
 
-    /// A topic that a card was made for counts as that card.
+    /// The card that teaches a topic, unless it's been deleted.
+    func card(for topic: Topic) -> Card? { topic.cardID.flatMap { id in cards.first { $0.id == id } } }
+
+    /// A topic that a card teaches counts as that card.
     func place(of prerequisite: Prerequisite) -> Prerequisite.Place? {
         guard let reason = standing(of: prerequisite)?.reason else { return nil }
+        if prerequisite.kind == .card || topics.contains(where: { $0.id == prerequisite.id && card(for: $0) != nil }) { return .card }
         return switch reason {
         case .card, .newCard: .card
         case .never: .notInBank
-        case .said, .tested, .implied, .doubt: .inBank
+        case .said, .asked, .tested, .implied, .doubt: .inBank
         }
     }
 
@@ -171,17 +199,28 @@ nonisolated struct MemoryBank {
     }
 
     func standing(of topic: Topic) -> Standing {
-        if let card = topic.cardID.flatMap({ id in cards.first { $0.id == id } }) { return standing(of: card) }
+        let card = card(for: topic)
+        if let card, !card.isNew { return standing(of: card) }
+        // Until the card's first rating, only this says anything about it.
+        let own = ownStanding(of: topic)
+        return own.reason == .never ? card.map(standing) ?? own : own
+    }
+
+    /// By what's known about the topic itself.
+    private func ownStanding(of topic: Topic) -> Standing {
         let users = cards.filter { $0.prerequisites?.contains(.topic(topic.id)) ?? false }
         let tested = topic.results.last, said = topic.statement
-        let latest = [tested?.date, said?.date].compactMap { $0 }.max() ?? .distantPast
+        let latest = [tested?.date, said?.date, topic.askedOn].compactMap { $0 }.max() ?? .distantPast
 
         // What happened last counts most.
         if let failed = users.filter({ $0.reviews.last.map { $0.rating == .again && $0.date > latest } ?? false }).max(by: { $0.reviews.last!.date < $1.reviews.last!.date }) {
             return Standing(isKnown: false, reason: .doubt(failed.title))
         }
-        if let said, said.date >= tested?.date ?? .distantPast { return Standing(isKnown: said.isKnown, reason: .said(said.date)) }
         let implying = users.filter { $0.isKnown && ($0.reviews.last?.date ?? $0.reviewedOn ?? .distantPast) > latest }.map(\.title)
+        if let asked = topic.askedOn, asked == latest {
+            return implying.isEmpty ? Standing(isKnown: false, reason: .asked(asked)) : Standing(isKnown: true, reason: .implied(by: implying))
+        }
+        if let said, said.date >= tested?.date ?? .distantPast { return Standing(isKnown: said.isKnown, reason: .said(said.date)) }
         if let tested {
             let chance = topic.recall(on: now)
             // After a wrong answer, it takes a better one.
@@ -200,6 +239,7 @@ nonisolated extension Standing {
         case .card(let mastery): return isKnown ? "Known, at \(mastery.percentText)" : "Not known yet, at \(mastery.percentText)"
         case .newCard: return "A new card"
         case .said(let date): return isKnown ? "You said you know it, on \(day(date))" : "You said you don't know it, on \(day(date))"
+        case .asked(let date): return "Unsure since a question you asked on \(day(date))"
         case .tested(let result, let chance):
             let outcome = switch result.grade {
             case .right: "Right"

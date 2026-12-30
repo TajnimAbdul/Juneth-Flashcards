@@ -29,6 +29,21 @@ nonisolated struct BinnedItem: Codable, Identifiable, Hashable, Sendable {
         if case .card(let card, _) = content { [card] } else { decks.flatMap(\.cards) }
     }
 
+    mutating func updateCards(_ change: (inout Card) -> Void) {
+        func update(_ deck: Deck) -> Deck {
+            var deck = deck
+            for index in deck.cards.indices { change(&deck.cards[index]) }
+            return deck
+        }
+        switch content {
+        case .deck(let deck): content = .deck(update(deck))
+        case .folder(let folder, let decks): content = .folder(folder, decks: decks.map(update))
+        case .card(var card, let deck):
+            change(&card)
+            content = .card(card, deck: deck)
+        }
+    }
+
     /// The decks whose looks it's shown in.
     var decks: [Deck] {
         switch content {

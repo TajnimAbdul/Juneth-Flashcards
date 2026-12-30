@@ -134,6 +134,8 @@ final class Conversation: Identifiable {
     @ObservationIgnored private var suggestions: String?
     /// The cards it has made in this answer.
     @ObservationIgnored private var newCards: [Card.ID] = []
+    /// How many topics it has added for the learner's last question, as `note_gap` does.
+    @ObservationIgnored private var newTopics = 0
     /// True while new cards are compared with the rest of their deck.
     private(set) var isLookingForDuplicates = false
     /// What the tutor is doing in the app right now.
@@ -235,7 +237,7 @@ final class Conversation: Identifiable {
         let quote = message.quote.map { "About this part of your answer:\n> \($0.replacingOccurrences(of: "\n", with: "\n> "))\n\n" } ?? ""
         content.append(Gemini.text(quote + (message.text.isEmpty ? "(Only a picture.)" : message.text)))
 
-        hasWarnedOfVideo = false
+        (hasWarnedOfVideo, newTopics) = (false, 0)
         // Kept for when the card is gone.
         if let card { chat.title = card.title } else if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
         // They've read the plan, whatever they say to it.
@@ -514,14 +516,18 @@ final class Conversation: Identifiable {
         var results: [Value] = []
         for (call, step) in zip(wanted, calls) {
             if Task.isCancelled { break }
+            let topics = tutor.store.library.topics.count, isAdding = MemoryTools(store: tutor.store).isAdding(call)
             activity = TutorTools.activity(call.tool)
             let result = if TutorTools.isDeletion(call) && !mayDelete {
                 TutorTools.Result(text: "The learner said no, so nothing was deleted.", isError: true)
             } else if let answer = planning(call) {
                 answer
+            } else if isAdding, newTopics >= MemoryTools.mostNewTopics {
+                TutorTools.Result(text: "You've added \(MemoryTools.mostNewTopics) topics for this question, which is the most. Leave this one.", isError: true)
             } else {
                 await tools.run(call)
             }
+            if isAdding, tutor.store.library.topics.count > topics { newTopics += 1 }
             if call.tool == "set_prerequisites", !result.isError { chat.told?.hasPrerequisites = true }
             if call.tool == "add_cards", !result.isError { newCards += Self.cards(in: result.text) }
             if let note = result.note { notes.append(note) }

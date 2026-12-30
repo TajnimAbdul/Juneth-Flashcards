@@ -65,6 +65,8 @@ nonisolated enum TutorRules {
         - Call record_topic_result for every topic that an answer says something about. Only then can the app remember it.
         - When they got something wrong and you've explained it, ask about it again near the end of the chat, and record that too.
         - If they say that they know something or don't, call set_topic_known.
+        - When a question of theirs clearly shows that they don't know something, call note_gap, so that it's asked about later. Not \
+        when they may only be curious, and not for what this card itself teaches, as its ratings say that.
         - If you make a card that teaches a topic, call link_topic_to_card.
         - Never tell them that they've mastered a topic for good. They can forget it.
 
