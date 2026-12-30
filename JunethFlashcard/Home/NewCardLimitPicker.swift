@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A submenu for the daily limit on new cards, in the settings menu and the menu bar.
+/// A submenu for the daily limit on new cards, in the File menu. The settings have it too.
 struct NewCardLimitPicker: View {
     @Bindable var store: LibraryStore
 

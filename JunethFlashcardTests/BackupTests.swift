@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import SwiftUI
 import Testing
@@ -228,6 +229,25 @@ final class BackupTests {
         #expect(settings.string(forKey: SavedColors.storageKey) == "#445566")
     }
 
+    @Test func theTutorsInstructionsComeBackToo() throws {
+        settings.set("Be brief.", forKey: TutorPrompt.storageKey)
+        open().finishReview()
+        pass(days: 1)
+        let store = open(), backup = try #require(backups.first), file = backup.folder.appending(path: "settings.json")
+        settings.removeObject(forKey: TutorPrompt.storageKey)
+        try store.restore(backup)
+        #expect(settings.string(forKey: TutorPrompt.storageKey) == "Be brief.")
+        // The one made just before had the standard ones.
+        try store.restore(try #require(backups.first))
+        #expect(settings.string(forKey: TutorPrompt.storageKey) == nil)
+
+        // One from before there were any leaves them alone.
+        settings.set("Be thorough.", forKey: TutorPrompt.storageKey)
+        try Data(##"{"savedColors": "#112233"}"##.utf8).write(to: file)
+        try store.restore(backup)
+        #expect(settings.string(forKey: TutorPrompt.storageKey) == "Be thorough.")
+    }
+
     @Test func restoringLeavesLightOrDarkModeAlone() throws {
         settings.set("dark", forKey: Appearance.storageKey)
         open().finishReview()
@@ -241,6 +261,20 @@ final class BackupTests {
         try Data(##"{"appearance": "dark", "savedColors": "#112233"}"##.utf8).write(to: file)
         try store.restore(backup)
         #expect(settings.string(forKey: Appearance.storageKey) == "light" && settings.string(forKey: SavedColors.storageKey) == "#112233")
+    }
+
+    /// The list is only as wide as what's in it, so without any backups it squeezed this onto three lines.
+    @Test func theMessageForNoBackupsIsOnOneLine() async throws {
+        FontLibrary.registerBundledFonts()
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 480, height: 600), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: BackupPicker().environment(LibraryStore(fileURL: nil, settings: settings)))
+        window.orderBack(nil)
+        defer { window.close() }
+        try await Task.sleep(for: .milliseconds(500))
+        let message = try #require(window.control("No backups yet")).frame
+        #expect(message.height < 1.5 * TextStyle.titleLarge.lineHeight)
+        #expect(abs(message.midX - window.frame.midX) < 1)
     }
 
     @Test func aLibraryKeptInMemoryHasNone() async {

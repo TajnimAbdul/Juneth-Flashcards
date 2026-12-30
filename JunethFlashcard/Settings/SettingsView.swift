@@ -1,0 +1,306 @@
+import SwiftUI
+
+/// Everything the learner can set for the whole app, in one list.
+struct SettingsView: View {
+    let key: TutorKey
+    /// A study session holds on to its cards, so the review and the library can't be changed under it.
+    let isStudying: Bool
+
+    @Environment(\.dismiss) private var dismiss
+
+    private static let size = CGSize(width: 680, height: 640)
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: Spacing.xl) {
+                section("General") { GeneralSettings() }
+                section("Study") { StudySettings(isStudying: isStudying, close: { dismiss() }) }
+                section("Backups") { BackupSettings(isStudying: isStudying) }
+                // Last, as its box is so tall.
+                section("AI tutor") { TutorSettings(key: key) }
+            }
+            .padding(Spacing.lg)
+        }
+        .topBar { header }
+        .frame(width: Self.size.width, height: Self.size.height)
+        .background(Color.surfaceCard)
+        .presentationBackground(Color.surfaceCard)
+    }
+
+    private var header: some View {
+        HStack {
+            Text("Settings").textStyle(.titleLarge).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.ink)
+            }
+            .buttonStyle(QuietCircleButtonStyle(diameter: 32, fill: .ink.opacity(0.10)))
+            .keyboardShortcut(.cancelAction)
+            .help("Close")
+            .accessibilityLabel("Close")
+        }
+        .padding(.leading, Spacing.lg)
+        .padding(.trailing, Spacing.md)
+    }
+
+    private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .textStyle(.titleLarge)
+                .foregroundStyle(Color.ink)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.bottom, Spacing.xs)
+            rows()
+        }
+    }
+}
+
+/// A setting's name and what it does, with its control at the end of the line. Every one but the first in a section has a line above.
+private struct SettingRow<Control: View>: View {
+    let title: String
+    var detail: String?
+    var isFirst = false
+    /// Shows the same dot as the button that opens the settings.
+    var hasProblem = false
+    @ViewBuilder let control: Control
+
+    var body: some View {
+        HStack(spacing: Spacing.lg) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: Spacing.sm) {
+                    Text(title).textStyle(.labelLarge).foregroundStyle(Color.ink)
+                    if hasProblem { Circle().fill(Color.hard).frame(width: 8, height: 8).accessibilityHidden(true) }
+                }
+                if let detail {
+                    Text(detail)
+                        .textStyle(.bodySmall)
+                        .foregroundStyle(Color.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            control
+        }
+        .padding(.vertical, Spacing.md)
+        .overlay(alignment: .top) { if !isFirst { Rectangle().fill(Color.hairline).frame(height: 1) } }
+    }
+}
+
+private struct GeneralSettings: View {
+    @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
+
+    var body: some View {
+        SettingRow(title: "Appearance", detail: "System follows your Mac.", isFirst: true) {
+            HStack(spacing: 2) {
+                ForEach(Appearance.allCases, id: \.self) { option in
+                    let isChosen = option == appearance
+                    Button { appearance = option } label: {
+                        Text(option.name)
+                            .textStyle(.label)
+                            .foregroundStyle(Color.ink)
+                            .padding(.horizontal, 12)
+                            .frame(height: 28)
+                            .lightsUp(in: .capsule)
+                            .background(Color.ink.opacity(isChosen ? 0.14 : 0), in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
+            .padding(2)
+            .background(Color.ink.opacity(0.06), in: .capsule)
+        }
+    }
+}
+
+private struct StudySettings: View {
+    let isStudying: Bool
+    let close: () -> Void
+
+    @Environment(LibraryStore.self) private var store
+
+    var body: some View {
+        @Bindable var store = store
+        SettingRow(title: "New cards a day", detail: "How many cards you've never rated today's review can bring up, across all decks.", isFirst: true) {
+            Menu {
+                Picker("New cards a day", selection: $store.newCardLimit) {
+                    ForEach(NewCardLimit.choices, id: \.self) { Text($0.name) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 6) {
+                    Text(store.newCardLimit.name)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+                }
+                .quietCapsule()
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("New cards a day")
+            .accessibilityValue(store.newCardLimit.name)
+        }
+        SettingRow(title: "Today's review", detail: reviewDetail) {
+            // What it does shows on the home screen.
+            if store.isReviewFinished {
+                Button { store.restoreReview(); close() } label: { Text("Restore").quietCapsule() }
+                    .buttonStyle(.plain)
+                    .disabled(isStudying || !store.canRestoreReview)
+            } else {
+                Button { store.finishReview(); close() } label: { Text("Finish").quietCapsule() }
+                    .buttonStyle(.plain)
+                    .disabled(isStudying)
+            }
+        }
+    }
+
+    private var reviewDetail: String {
+        if isStudying { return "Go back to the home screen to change this." }
+        return store.isReviewFinished ? "Bring back the cards you had left." : "Stop for today. Cards you haven't got to stay due."
+    }
+}
+
+private struct BackupSettings: View {
+    let isStudying: Bool
+
+    @Environment(LibraryStore.self) private var store
+    @State private var isChoosing = false
+
+    private var folder: BackupFolder { store.backupFolder }
+
+    var body: some View {
+        Group {
+            SettingRow(
+                title: "Restore from backup",
+                detail: isStudying ? "Go back to the home screen to do this." : "Go back to an earlier day, or bring your library over from another Mac.",
+                isFirst: true
+            ) { open("Restore…") }
+            SettingRow(title: copyTitle, detail: copyDetail, hasProblem: folder.hasProblem) { open(folder.isChosen ? "Change…" : "Choose folder…") }
+        }
+        .sheet(isPresented: $isChoosing) { BackupPicker() }
+    }
+
+    /// Both are on the same sheet.
+    private func open(_ title: String) -> some View {
+        Button { isChoosing = true } label: { Text(title).quietCapsule() }
+            .buttonStyle(.plain)
+            .disabled(isStudying)
+    }
+
+    private var copyTitle: String {
+        if folder.hasProblem { return "Backups aren't being copied" }
+        return folder.name.map { "Copied to “\($0)”" } ?? "Keep a copy in iCloud Drive"
+    }
+
+    private var copyDetail: String {
+        if folder.hasProblem { return "The last copy didn't work. Check that the folder is still there, or choose it again." }
+        return folder.isChosen ? "Once a day, and when you quit the app." : "So your cards are safe if this Mac is lost, and can move to a new one."
+    }
+}
+
+private struct TutorSettings: View {
+    let key: TutorKey
+
+    /// `nil` for the standard one.
+    @AppStorage(TutorPrompt.storageKey) private var prompt: String?
+    @State private var newKey = ""
+    @State private var isReplacing = false
+    @State private var problem: String?
+    @FocusState private var isWriting: Bool
+
+    private static let keyPage = URL(string: "https://aistudio.google.com/apikey")!
+
+    var body: some View {
+        SettingRow(title: "Gemini API key", detail: "Kept in this Mac's Keychain, and never in your backups.", isFirst: true) {
+            if let ending = key.ending, !isReplacing { saved(ending) } else { field }
+        }
+        .alert("The key couldn't be changed", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
+            Button("OK") {}
+        } message: {
+            Text(problem ?? "")
+        }
+
+        VStack(alignment: .leading, spacing: 0) {
+            SettingRow(title: "Instructions", detail: "How the tutor should teach you. Changes are saved as you type.") {
+                Button { prompt = nil } label: { Text("Reset").quietCapsule() }
+                    .buttonStyle(.plain)
+                    .disabled(prompt == nil)
+                    .help("Go back to the instructions that came with the app")
+            }
+            editor
+        }
+    }
+
+    private func saved(_ ending: String) -> some View {
+        HStack(spacing: Spacing.sm) {
+            Text("••••\(ending)")
+                .textStyle(.mono)
+                .foregroundStyle(Color.inkMuted)
+                .accessibilityLabel("Saved, ends in \(ending)")
+            Button { isReplacing = true } label: { Text("Replace").quietCapsule() }.buttonStyle(.plain)
+            Button { change { try key.remove() } } label: { Text("Remove").quietCapsule() }.buttonStyle(.plain)
+        }
+        .fixedSize()
+    }
+
+    private var field: some View {
+        HStack(spacing: Spacing.sm) {
+            SecureField("API key", text: $newKey, prompt: Text("Paste your key"))
+                .textFieldStyle(.plain)
+                .labelsHidden()
+                .font(Font(TextStyle.mono.nsFont))
+                .foregroundStyle(Color.ink)
+                .padding(.horizontal, 12)
+                .frame(width: 180, height: 28)
+                .background(Color.ink.opacity(0.06), in: .capsule)
+                .onSubmit(save)
+                .accessibilityLabel("API key")
+            if TutorPrompt.isBlank(newKey) {
+                if key.ending == nil {
+                    Link(destination: Self.keyPage) { Text("Get a key").quietCapsule() }
+                        .buttonStyle(.plain)
+                        .help("Opens Google AI Studio in your browser")
+                } else {
+                    Button { isReplacing = false } label: { Text("Cancel").quietCapsule() }.buttonStyle(.plain)
+                }
+            } else {
+                Button(action: save) { Text("Save").quietCapsule() }.buttonStyle(.plain)
+            }
+        }
+        .fixedSize()
+    }
+
+    private var editor: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.field)
+        return TextEditor(text: Binding { prompt ?? TutorPrompt.standard } set: { prompt = $0 == TutorPrompt.standard ? nil : $0 })
+            .font(Font(TextStyle.bodySmall.nsFont))
+            .lineSpacing(TextStyle.bodySmall.extraLeading)
+            .foregroundStyle(Color.ink)
+            .scrollContentBackground(.hidden)
+            .focused($isWriting)
+            .padding(.horizontal, Spacing.sm)
+            .padding(.vertical, 12)
+            // Fits all of the standard ones. The box scrolls inside the list only if the learner writes more.
+            .frame(height: 700)
+            .background(Color.ink.opacity(0.04), in: shape)
+            .overlay(shape.strokeBorder(isWriting ? Color.outline : .hairline))
+            .accessibilityLabel("Instructions for the tutor")
+            // One that's been cleared would be the standard one anyway.
+            .onDisappear { if let prompt, TutorPrompt.isBlank(prompt) { self.prompt = nil } }
+    }
+
+    private func save() {
+        guard !TutorPrompt.isBlank(newKey) else { return }
+        change {
+            try key.save(newKey)
+            newKey = ""
+            isReplacing = false
+        }
+    }
+
+    private func change(_ change: () throws -> Void) {
+        do { try change() } catch { problem = error.localizedDescription }
+    }
+}

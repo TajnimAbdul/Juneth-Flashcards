@@ -20,15 +20,25 @@ extension FocusedValues {
     @Entry var studyActions: StudyActions?
 }
 
-/// Menu bar versions of the home screen's + and settings menus, and of the study screen's focus button.
+/// Menu bar versions of the home screen's + menu and some of the settings, and of the study screen's focus button.
 struct AppCommands: Commands {
     let store: LibraryStore
+    let openSettings: () -> Void
 
     @FocusedValue(\.homeActions) private var home
     @FocusedValue(\.studyActions) private var study
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
 
     var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                // They're shown over the window, which may have been closed.
+                openWindow(id: "main")
+                openSettings()
+            }
+            .keyboardShortcut(",")
+        }
         CommandGroup(replacing: .newItem) {
             Button("New Deck") { home?.createDeck?() }
                 .keyboardShortcut("n")
@@ -52,9 +62,7 @@ struct AppCommands: Commands {
                 .keyboardShortcut(".")
                 .disabled(study == nil)
             Picker("Appearance", selection: $appearance) {
-                Text("System").tag(Appearance.system)
-                Text("Light").tag(Appearance.light)
-                Text("Dark").tag(Appearance.dark)
+                ForEach(Appearance.allCases, id: \.self) { Text($0.name) }
             }
         }
     }

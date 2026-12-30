@@ -37,6 +37,8 @@ struct HomeMenuTests {
     private final class Opened {
         var deck: Deck.ID?
         var card: Card.ID?
+        /// How often the settings were asked for.
+        var settings = 0
     }
 
     private static let create = ["New folder", "New deck"]
@@ -47,7 +49,7 @@ struct HomeMenuTests {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         let opened = opened
-        let home = HomeView(studyToday: { _ in }, study: { (opened.deck, opened.card) = ($0.id, $1) })
+        let home = HomeView(studyToday: { _ in }, study: { (opened.deck, opened.card) = ($0.id, $1) }, openSettings: { opened.settings += 1 })
         // As the view is put in, it notes whether the pointer is inside, and it ignores every move until it is.
         window.pointer = CGPoint(x: 1, y: 1)
         window.ignoreRealMouse()
@@ -129,29 +131,118 @@ struct HomeMenuTests {
         }
     }
 
-    @Test func theSettingsMenuChangesTheLimitOnNewCards() async throws {
+    // MARK: Settings
+
+    @Test func theGearAsksForTheSettings() async throws {
         defer { window.close() }
+        try await click(CGPoint(x: 44, y: window.frame.height - 44))
+        #expect(opened.settings == 1)
+    }
+
+    /// Puts the settings in the window, in place of the home screen, with a key and saved settings of their own.
+    private func showSettings(_ key: TutorKey, isStudying: Bool = false, defaults: UserDefaults) async throws {
+        let view = SettingsView(key: key, isStudying: isStudying).environment(store).defaultAppStorage(defaults)
+        window.contentView = NSHostingView(rootView: view)
+        try await settle()
+    }
+
+    /// The middle of what has this label, or a point near its top, as it may go on out of sight.
+    private func place(_ label: String, below: CGFloat? = nil) throws -> CGPoint {
+        let control = try #require(window.control(label), "There's no \(label)")
+        let frame = window.convertFromScreen(control.frame)
+        return CGPoint(x: frame.midX, y: window.frame.height - (below.map { frame.maxY - $0 } ?? frame.midY))
+    }
+
+    /// Brings what has this label up to just under the header.
+    private func scroll(to label: String) async throws {
+        func find(_ view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first }
+        let scroll = try #require(window.contentView.flatMap(find)), top = try place(label, below: 0).y
+        let origin = scroll.contentView.bounds.origin
+        scroll.contentView.scroll(to: CGPoint(x: origin.x, y: origin.y + top - 2 * TitleBar.height))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await settle()
+    }
+
+    @Test func theLimitOnNewCardsIsInTheSettings() async throws {
+        defer { window.close() }
+        let suite = UUID().uuidString
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        try await showSettings(TutorKey(service: suite), defaults: UserDefaults(suiteName: suite)!)
         // Opening a menu waits for it to close, so it's read as it opens, then closed.
         var choices: [String] = [], ticked: [String] = []
         let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
             MainActor.assumeIsolated {
                 guard let menu = note.object as? NSMenu else { return }
                 menu.delegate?.menuNeedsUpdate?(menu)
-                if let submenu = menu.items.first(where: { $0.title == "New cards a day" })?.submenu {
-                    submenu.delegate?.menuNeedsUpdate?(submenu)
-                    choices = submenu.items.map(\.title)
-                    ticked = submenu.items.filter { $0.state == .on }.map(\.title)
-                    if let index = choices.firstIndex(of: "5") { submenu.performActionForItem(at: index) }
-                }
+                let items = menu.items.filter { !$0.isSeparatorItem }
+                choices = items.map(\.title)
+                ticked = items.filter { $0.state == .on }.map(\.title)
+                if let index = menu.items.firstIndex(where: { $0.title == "5" }) { menu.performActionForItem(at: index) }
                 // It isn't ready to be closed until it has started taking events.
                 menu.perform(#selector(NSMenu.cancelTrackingWithoutAnimation), with: nil, afterDelay: 0.1, inModes: [.eventTracking])
             }
         }
         defer { NotificationCenter.default.removeObserver(observer) }
-        try await click(CGPoint(x: 44, y: window.frame.height - 44))
+        try await click(place("20"))
         #expect(choices == ["None", "5", "10", "15", "20", "30", "40", "50", "No limit"])
         #expect(ticked == ["20"])
         #expect(store.newCardLimit == .cards(5))
+    }
+
+    @Test func aKeyIsPastedAndRemovedInTheSettings() async throws {
+        defer { window.close() }
+        let suite = UUID().uuidString, key = TutorKey(service: suite)
+        defer {
+            UserDefaults().removePersistentDomain(forName: suite)
+            try? key.remove()
+        }
+        try await showSettings(key, defaults: UserDefaults(suiteName: suite)!)
+        try await scroll(to: "AI tutor")
+        // The first click only gives the window the keyboard, if it's on text.
+        try await click(place("AI tutor"))
+        try await click(place("API key"))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        editor.insertText("made-up-key-1234", replacementRange: editor.selectedRange())
+        try await settle()
+        try await click(place("Save"))
+        #expect(key.ending == "1234")
+        #expect(try key.read() == "made-up-key-1234")
+        // It's only in the Keychain.
+        #expect(!"\(UserDefaults(suiteName: suite)!.persistentDomain(forName: suite) ?? [:])".contains("made-up"))
+        _ = try place("Replace")
+        try await click(place("Remove"))
+        #expect(key.ending == nil)
+        _ = try place("Get a key")
+    }
+
+    @Test func instructionsAreSavedAsTheyreTypedAndCanBeReset() async throws {
+        defer { window.close() }
+        let suite = UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        try await showSettings(TutorKey(service: suite), defaults: defaults)
+        try await scroll(to: "AI tutor")
+        try await click(place("Reset"))
+        try await click(place("Instructions for the tutor", below: 20))
+        let editor = try #require(window.firstResponder as? NSTextView)
+        #expect(editor.string == TutorPrompt.standard)
+        editor.insertText("Be brief.", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
+        try await settle()
+        #expect(TutorPrompt.current(in: defaults) == "Be brief.")
+        try await click(place("Reset"))
+        #expect(defaults.string(forKey: TutorPrompt.storageKey) == nil)
+        #expect(editor.string == TutorPrompt.standard)
+    }
+
+    @Test func theReviewCantBeFinishedWhileStudying() async throws {
+        defer { window.close() }
+        let suite = UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        try await showSettings(TutorKey(service: suite), isStudying: true, defaults: defaults)
+        try await click(place("Finish"))
+        #expect(!store.isReviewFinished)
+        try await showSettings(TutorKey(service: suite), defaults: defaults)
+        try await click(place("Finish"))
+        #expect(store.isReviewFinished)
     }
 
     @Test func choosingMakesOneAndNamesIt() async throws {

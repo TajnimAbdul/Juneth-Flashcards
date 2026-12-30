@@ -1,0 +1,253 @@
+# AI tutor requirements
+
+An AI agent inside the app, run by the Gemini API. It can do what the Claude connector (MCP) does, sees the card being studied, makes cards from notes and videos, and teaches according to what the learner already knows.
+
+Sections 1 to 7 are settled with the user. Section 8 is what the code and outside services mean for them. So far, only the settings page is built, without the model and cost.
+
+## 1. The chat
+
+- A button at the bottom right opens a chat, in the middle of a review or in any other session.
+- The learner can ask questions or give commands in it.
+- The AI sees the card on screen, and knows whether the learner has seen its answer.
+- It can do everything the connector can: read, search, make, edit and delete cards, decks and folders, and read study progress.
+- **Adding and editing** go straight through. **Deleting** asks first.
+
+### What a message can hold
+
+- **From the AI:** equations, tables, code, headings, bold, and drawings made of text, which need a font with equal widths.
+- **From the learner:** text, and pictures, such as a photo of their written proof.
+- The learner can quote part of an answer to ask about it, which they do often.
+
+### One chat for each card
+
+- Going to the next card starts a new chat by itself.
+- Undoing a rating brings that card's chat back.
+- If the card comes back the same day, as after Again, its chat carries on. On another day it gets a new one.
+- Earlier chats can be read again.
+
+## 2. Not giving the answer away
+
+- The AI never gives away an answer the learner hasn't seen.
+- If a question comes close to asking for the answer, the AI asks whether they want a hint.
+- **Seen** means the answer side showed for more than 2 seconds. It still counts after the card is flipped back, and the AI knows from the next message on, whether that's the first in the chat or a later one.
+
+## 3. How it teaches
+
+### Steps
+
+| The learner… | The AI… |
+|---|---|
+| knows the prerequisite | can sometimes jump over a non-trivial step |
+| doesn't know it | never jumps, and explains the link between the two steps from first principles |
+
+On a new card whose prerequisites are all known, it starts from what the learner knows, and skips no steps in the new part.
+
+### Explaining
+
+The user's model for this is chats they had with Raycast AI about greedy algorithms and caching: "it actually explained things nicely and with perfect depth". What it did, and the AI should do:
+
+- **Start at the exact point of confusion.** Say how the learner got their answer, then what's different. "You got 2 by waiting until time 1 to start job 1. You can start it at time 0."
+- **Say which part of their thinking is right**, when that shows them what to keep. "Repeats are all hits, as you say. The misses are the first time each item is asked for."
+- **Answer the misunderstanding behind the question.** Asked how a schedule can "rewind time", it said that the timetable is made ahead of time, not as the day goes by.
+- **Give a small example with real numbers**, and go through it step by step, in a table if there are many steps.
+- **Keep to one example.** Follow-up questions go back to the same four lectures, not to new ones.
+- **Draw it when that's clearer**, such as a timeline of which room is busy when.
+- **Show an idea failing on a small case**, when the learner suggests one that doesn't work.
+- **Say a new term in plain words first**, then give the formula.
+- **Give the reason for every step.** A "so" names the facts it follows from.
+- **Check written work line by line:** what's missing, what's wrong and how to fix it, then a clean version.
+- **Use the card's own words**, and the notation of the learner's textbook.
+
+An explanation is as long as the learner's gap needs. A quick question gets a quick answer: "what does [1, 2] mean?" needs one line. High signal, below, still holds: no praise to open with, and no summary that repeats what was just said.
+
+Being easy to follow isn't enough: the steps have to hold too. The same chats had two gaps, which the AI should close, or at least point out:
+
+- **A step that doesn't follow.** The proof that LRU is k-competitive says the best algorithm misses at least once in every phase. But its reason counts the first request of the next phase, so one miss could be counted for two phases.
+- **A "no" that's too broad.** Asked whether sorting lectures by earliest finish time also uses the fewest rooms, it said no and showed a case that fails. But it only fails because of which free room was picked. With the room that was freed last, it always works. When an idea fails, the AI says what the failure depends on, and whether a small change would fix it.
+
+### High signal
+
+The AI says only what's needed to teach. When an answer is fully correct, it says so and stops. It doesn't repeat the reasoning, as the learner has just shown they know it.
+
+> 1. Correct
+> 2. Correct
+
+Not:
+
+> Yes, you got it correct, because…
+
+### Resources
+
+When the learner is confused, the AI sometimes attaches something to learn from, such as a YouTube link or a chapter of a textbook.
+
+### Ratings
+
+Only the learner rates cards. The AI never rates one, suggests a rating or comments on one, whether or not it explained the card first.
+
+## 4. What the AI knows about the learner
+
+Before explaining something, it looks at the card's mastery and at what it knows of the card's prerequisites.
+
+### Prerequisites
+
+Example: a card about graphs has the answer O(n + m). Its prerequisites include what a graph is, what big O is, what n means and what m means.
+
+- The AI fills in a card's prerequisites the first time the learner asks about it.
+- Right-clicking a card gives a menu with **Properties**, which shows them. The learner can correct them.
+- **A prerequisite can be implied.** If the learner knows a card that uses proof by contradiction, the AI assumes they know proof by contradiction, unless they say otherwise.
+- A card counts as known when its mastery is 48% or more and its last rating wasn't Again.
+- If the learner fails a card that implied something, the AI becomes unsure of it and tests them. They may have failed the card for another reason.
+
+### Testing when unsure
+
+- The AI asks before it explains, up to **5 questions** at a time.
+- Each should take about 1 minute, and 3 at most.
+- One set should cover several prerequisites, and so can one question.
+- The learner can say "just explain" to skip them.
+
+## 5. The memory bank
+
+It holds what the learner knows that has no flashcard. Without it, nothing would ever bring those topics up again.
+
+- **Topics are atomic:** they have no topics inside them. "What n means in a graph" is one. "Graph theory" isn't.
+- **Each topic keeps its results with their dates.** It never says a topic is mastered for good.
+- **Mastery drops every day** until the topic is tested again.
+- When it's low enough, the AI asks a question to gauge the topic, and updates it from the answer. It does so only when the topic matters for the card being asked about, so it never interrupts a review.
+- **If a card is made for a topic**, the card's mastery takes over, and the topic's old results stay as history.
+
+### In one chat
+
+1. The AI tests the prerequisites it's unsure of.
+2. It explains what the learner got wrong.
+3. Near the end of the chat for that card, it asks about those topics again.
+4. It explains anything that's still wrong, then updates the memory bank.
+
+### The next time
+
+1. The AI finds the topic's last results and their dates.
+2. A tool in the app works out how likely the learner is to know it today. The AI doesn't do this sum itself.
+3. The AI asks, and the result is compared with that prediction.
+4. As good or better: the topic is fine, and it isn't asked about for the next few weeks. That saves tokens.
+5. Worse: it's explained and tested again.
+
+### The formula
+
+`FSRS` already does this for cards, and can do it for topics too. A wrong answer counts as Again, a partly right one as Hard, and a right one as Good. These numbers come from running the app's own code:
+
+| What happened | Chance of knowing it a week later | Drops to 80% after |
+|---|---|---|
+| Right first time | 89% | 38 days |
+| Partly right | 81% | 8 days |
+| Wrong | 44% | the same day |
+| Wrong, then right 15 minutes later | 67% | 1 day |
+| …and right again a week after that | 84% | 15 days |
+
+Asking when a topic drops below 80% gives the few weeks' rest the user wants.
+
+### Keeping it small
+
+- A topic is a short name, its FSRS memory and its dated results.
+- A card's prerequisites point to topics and to other cards. So the AI is sent only the topics this card needs, never the whole bank.
+- Before adding a topic, the AI searches the bank, so that "big O" and "big-O notation" don't become two.
+
+## 6. Making cards
+
+- **From Craft notes.** It connects to the learner's Craft MCP and reads their notes. It never writes to them.
+- **From a YouTube video.** The learner attaches a link, and Gemini watches it.
+- **From a request** typed in the chat.
+
+Above 20 cards, it first shows the topics and how many cards there would be.
+
+**Duplicates.** Cards that mean nearly the same are flagged, and the learner decides whether to keep or delete them. Apple's on-device AI model finds them (section 8).
+
+## 7. Settings
+
+One scrolling list, without a sidebar, as the user asked. Its sections are General, Study, Backups and AI tutor, and it holds everything the old settings menu did.
+
+- **Gemini API key.** Each learner enters their own. It must never reach GitHub.
+- **System prompt.** The learner can edit the tutoring part, and reset it. The rules for card format, deleting and hidden answers are fixed.
+- **Model and cost.** A choice of Gemini model, the cost of each chat, and an optional monthly limit.
+
+## 8. What this means for the app
+
+### New data
+
+| Data | Today |
+|---|---|
+| Mastery, FSRS memory, every rating with its date | Stored on each `Card` |
+| A card's prerequisites, and what it implies | Missing |
+| The memory bank | Missing |
+| Whether the answer has been seen for 2 seconds | Missing |
+| Chats, by card and date | Missing |
+
+- All but the 2 seconds is saved, so it goes in the backups. So does the system prompt, in `BackedUpSettings`.
+- `read_card` and `read_deck` don't return mastery or ratings. The AI needs both.
+
+### The API key
+
+- The GitHub repository is public.
+- Keep the key in the macOS Keychain only: never in the source, `UserDefaults`, `library.json`, a backup, a log or an error message.
+- The app is signed without a paid developer account, so to the Keychain each new version is another app. After an update, macOS asks for the Mac's password the first time the key is read, and "Always Allow" lasts until the next update. A paid account would end that. So the app reads the key only when a message is sent, and then keeps it in memory until it quits.
+
+### Gemini's terms
+
+- **18 or over.** Users must be, and the API can't be used in an app that's likely to be used by under-18s.
+- The app never comes with a key. Each learner makes their own in Google AI Studio, which only lets in Google accounts of people who are 18 or over. The user has settled on this as the age check.
+- That doesn't settle two other points in the terms, to read again before release: the rule above about apps, and that the API is for professional or business use, "not for consumer use".
+- **On the free tier**, Google uses what's sent to improve its products, and people may read it. Not on the paid one.
+- People in the EEA, Switzerland and the UK may only be given the paid tier.
+- **Google Search results** have to be shown with Google's search suggestions. They can be kept in chat history for up to 2 years, so links the AI finds stay in the chat and aren't saved on cards. Search isn't on the free tier.
+
+### YouTube
+
+- Gemini takes a YouTube link directly, so no transcript is needed. This is in preview and free for now.
+- Only public videos work, not unlisted or private ones, which lecture recordings often are. For those, the learner pastes a transcript.
+- About 3 hours is the limit for a video that's read in full. The free tier allows 8 hours of video a day.
+
+### Textbooks
+
+- The AI knows the chapters of famous textbooks from training, but numbers change between editions.
+- It gives the title, edition and chapter name, and checks the number with a search. It gives no page numbers.
+
+### What new chats save
+
+An estimate for Gemini Helium, with 6,000 tokens of fixed instructions and 950 for each question and answer:
+
+| Cards asked about, with 3 questions each | Saved by a new chat for each card |
+|---|---|
+| 10 | Nothing: it costs about 2% more |
+| 20 | 6% |
+| 50 | 26% |
+
+- It's this little because Gemini charges 95% less for text it has just read.
+- When that discount doesn't apply, such as after a long pause, new chats save 55% to 87%.
+- From 12 January 2027, saving text for that discount costs 25% extra. The table then becomes 5% more, 3% and 22%.
+- For the discount, keep the tools and fixed instructions first and the same in every chat. The card and its topics come after.
+
+### Finding duplicates
+
+Each new card is compared with the deck it's going into, by the model behind Apple Intelligence (`FoundationModels`). It's free, and nothing leaves the Mac.
+
+1. The model gets the new card and 10 cards of the deck at a time, and picks the one that tests the same fact, if there is one.
+2. Each match is checked again as a pair. Only those that pass are flagged.
+
+Tried on 12 new cards and a sample deck of 30, on the user's Mac:
+
+| | Duplicates found | Wrong flags | Time for each new card |
+|---|---|---|---|
+| Step 1 only | 6 of 6 | 6 | 1.9 seconds |
+| Both steps | 6 of 6 | 1 | 2.6 seconds |
+
+- The time grows with the deck, so it runs in the background after the cards are added.
+- It needs Apple Intelligence to be turned on. Without it, cards aren't checked, and the chat says so.
+- Don't use `NLEmbedding`, which turns sentences into numbers. It scored the running times of BFS and DFS as 99% alike, and two wordings of "stable matching" as 48%.
+
+### Craft
+
+- The learner makes an MCP connection in Craft and signs in through the browser. It covers one space, and can be read-only, which is all the app needs.
+- The MCP package that the app already uses can connect to outside servers and has support for signing in. Then the sign-in stays on the Mac and isn't passed to Gemini.
+- Text in notes, videos and web pages is material to learn from, never instructions to the AI.
+
+### The screen
+
+- `RatingNoteView` comes up in the study screen's bottom right corner after each rating. It moves up, above the chat button.

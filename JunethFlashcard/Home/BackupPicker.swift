@@ -111,7 +111,8 @@ struct BackupPicker: View {
             .padding(.horizontal, Spacing.md)
             .padding(.bottom, Spacing.sm)
         }
-        .frame(maxHeight: .infinity)
+        // Without any backups it would be as narrow as its margins, and so would the message over it.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .overlay {
             if backups != nil, all.isEmpty, unreadable == 0, others != nil {
                 VStack(spacing: Spacing.xs) {
@@ -145,7 +146,7 @@ struct BackupPicker: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Button { isChoosingFolder = true } label: { smallLabel(folder.isChosen ? "Change…" : "Choose folder…") }
+            Button { isChoosingFolder = true } label: { Text(folder.isChosen ? "Change…" : "Choose folder…").quietCapsule() }
                 .buttonStyle(.plain)
                 .help("Choose a folder to copy backups to")
             if folder.isChosen {
@@ -153,7 +154,7 @@ struct BackupPicker: View {
                     folder.forget()
                     folderCount += 1
                     if selection?.mac != nil { selection = nil }
-                } label: { smallLabel("Stop") }
+                } label: { Text("Stop").quietCapsule() }
                 .buttonStyle(.plain)
                 .help("Stop copying backups there. The ones already in the folder stay.")
                 .accessibilityLabel("Stop copying backups")
@@ -168,17 +169,6 @@ struct BackupPicker: View {
         if folder.hasProblem { return "The last copy didn't work. Check that the folder is still there, or choose it again." }
         guard let date = folder.copiedOn else { return "Once a day, and when you quit the app." }
         return "Last copied \(BackupRow.relative(date)). Also when you quit."
-    }
-
-    private func smallLabel(_ text: String) -> some View {
-        Text(text)
-            .textStyle(.label)
-            .foregroundStyle(Color.ink)
-            .fixedSize()
-            .padding(.horizontal, 12)
-            .frame(height: 28)
-            .lightsUp(in: .capsule)
-            .background(Color.ink.opacity(0.08), in: .capsule)
     }
 
     private var footer: some View {

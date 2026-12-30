@@ -78,10 +78,26 @@ extension View {
         modifier(GlassLabel(shape: .capsule, tint: tint, hoverLight: hoverLight))
     }
 
+    /// For the label of a small button beside a line of text. It dims when the button can't be used.
+    func quietCapsule() -> some View { modifier(QuietCapsule()) }
+
     /// Lights a button up under the pointer, as Safari's do. Goes before the button's own background, and
     /// makes `shape` the area that can be clicked. The light can be drawn smaller than that with `inset`.
     func lightsUp(in shape: some Shape, _ light: Color = .hoverLight, inset: CGFloat = 0) -> some View {
         modifier(HoverLight(shape: shape, light: light, inset: inset))
+    }
+}
+
+private struct QuietCapsule: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .textStyle(.label)
+            .foregroundStyle(Color.ink)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .lightsUp(in: .capsule)
+            .background(Color.ink.opacity(0.08), in: .capsule)
     }
 }
 

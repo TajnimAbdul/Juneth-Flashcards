@@ -6,6 +6,7 @@ struct HomeView: View {
     let studyToday: (Card.ID?) -> Void
     /// Starts at a card, if there is one.
     let study: (Deck, Card.ID?) -> Void
+    let openSettings: () -> Void
 
     @Environment(LibraryStore.self) private var store
     @State private var openFolderID: Folder.ID?
@@ -60,7 +61,10 @@ struct HomeView: View {
                     )
                 }
 
-            SettingsMenu(restoreFromBackup: restoreFromBackup)
+            SettingsButton {
+                finishNaming()
+                openSettings()
+            }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(Spacing.lg)
         }
@@ -384,42 +388,19 @@ private struct ReviewGreeting: View {
     }
 }
 
-private struct SettingsMenu: View {
-    let restoreFromBackup: () -> Void
+private struct SettingsButton: View {
+    let open: () -> Void
 
     @Environment(LibraryStore.self) private var store
-    @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
 
     var body: some View {
-        Menu {
-            if colorScheme == .dark {
-                Button("Switch to light mode", systemImage: "sun.max") { appearance = .light }
-            } else {
-                Button("Switch to dark mode", systemImage: "moon") { appearance = .dark }
-            }
-            if store.isReviewFinished {
-                Button("Restore review", systemImage: "arrow.counterclockwise", action: store.restoreReview)
-                    .disabled(!store.canRestoreReview)
-            } else {
-                Button("Finish review", systemImage: "checkmark.circle", action: store.finishReview)
-            }
-            NewCardLimitPicker(store: store)
-            Divider()
-            if store.backupFolder.hasProblem {
-                Button("Backups aren't being copied…", systemImage: "exclamationmark.triangle", action: restoreFromBackup)
-            }
-            Button("Restore from backup…", systemImage: "clock.arrow.circlepath", action: restoreFromBackup)
-        } label: {
+        Button(action: open) {
             Image(systemName: "gearshape")
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(Color.ink)
                 .glassCircle(40)
         }
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
         .overlay(alignment: .topTrailing) {
             if store.backupFolder.hasProblem {
                 Circle().fill(Color.hard).frame(width: 10, height: 10).allowsHitTesting(false).accessibilityHidden(true)

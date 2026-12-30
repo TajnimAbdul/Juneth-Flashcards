@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Switches between the home screen and a study session.
 struct RootView: View {
+    @Binding var isShowingSettings: Bool
+
     @Environment(LibraryStore.self) private var store
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
     @State private var session: StudySession?
@@ -13,11 +15,12 @@ struct RootView: View {
                     .id(session.id)
                     .transition(.opacity)
             } else {
-                HomeView(studyToday: studyToday, study: study)
+                HomeView(studyToday: studyToday, study: study) { isShowingSettings = true }
                     .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.26), value: session?.id)
+        .sheet(isPresented: $isShowingSettings) { SettingsView(key: .shared, isStudying: session != nil) }
         .preferredColorScheme(appearance.colorScheme)
         .environment(\.youTube, .shared)
         .task { await store.followDays() }

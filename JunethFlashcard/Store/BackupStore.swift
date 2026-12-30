@@ -80,9 +80,12 @@ private nonisolated extension Backup {
 /// leaves it as it is.
 nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
     var savedColors: String?
+    /// Empty for the standard one. `nil` in backups from before there was one, which leave it as it is.
+    var tutorPrompt: String?
 
     init(from defaults: UserDefaults) {
         savedColors = defaults.string(forKey: SavedColors.storageKey)
+        tutorPrompt = defaults.string(forKey: TutorPrompt.storageKey) ?? ""
     }
 
     func apply(to defaults: UserDefaults) {
@@ -90,6 +93,12 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
             defaults.set(savedColors, forKey: SavedColors.storageKey)
         } else {
             defaults.removeObject(forKey: SavedColors.storageKey)
+        }
+        guard let tutorPrompt else { return }
+        if tutorPrompt.isEmpty {
+            defaults.removeObject(forKey: TutorPrompt.storageKey)
+        } else {
+            defaults.set(tutorPrompt, forKey: TutorPrompt.storageKey)
         }
     }
 }

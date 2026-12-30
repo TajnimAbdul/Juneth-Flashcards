@@ -10,6 +10,7 @@ enum Launcher {
 
 struct JunethFlashcardApp: App {
     @State private var store: LibraryStore
+    @State private var isShowingSettings = false
 
     init() {
         FontLibrary.registerBundledFonts()
@@ -24,14 +25,14 @@ struct JunethFlashcardApp: App {
 
     var body: some Scene {
         Window(AppInfo.name, id: "main") {
-            RootView()
+            RootView(isShowingSettings: $isShowingSettings)
                 .environment(store)
                 .frame(minWidth: 1080, minHeight: 720)
                 .standardTitleBar()
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 960)
-        .commands { AppCommands(store: store) }
+        .commands { AppCommands(store: store) { isShowingSettings = true } }
     }
 }
 
@@ -49,10 +50,18 @@ enum AppInfo {
 }
 
 /// The learner's light or dark choice. Follows the system until they pick one.
-enum Appearance: String {
+enum Appearance: String, CaseIterable {
     case system, light, dark
 
     static let storageKey = "appearance"
+
+    var name: String {
+        switch self {
+        case .system: "System"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
 
     var colorScheme: ColorScheme? {
         switch self {
