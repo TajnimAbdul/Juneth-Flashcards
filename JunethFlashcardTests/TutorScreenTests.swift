@@ -269,6 +269,32 @@ extension TypingTests {
         #expect(try #require(screen.find("How long does BFS take?")).frame.maxX < chat.minX)
     }
 
+    /// The dock moves over to where the painting's credit is, so that goes away while the chat is open.
+    @Test func thePaintingsCreditMakesWayForTheChat() async throws {
+        defer { window.close() }
+        // Already on the disk, so it isn't downloaded.
+        let name = UUID().uuidString, folder = URL.cachesDirectory.appending(path: "Paintings"), painting = folder.appending(path: "\(name).jpg")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try TestImage.data(60, 40).write(to: painting)
+        defer { try? FileManager.default.removeItem(at: painting) }
+        let library = Library(decks: [Deck(title: "Graphs", cards: [Card(name: "BFS", question: "Q", answer: "A", mastery: Mastery(level: 4), dueOn: .distantPast)])], folders: [])
+        let file = URL.temporaryDirectory.appending(path: "\(UUID().uuidString)/library.json")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        try JSONEncoder().encode(library).write(to: file)
+        let store = LibraryStore(fileURL: file), deck = try #require(store.decks.first).id
+        store.setPainting(Artwork(id: 7, imageID: name, title: "Haystacks", artistTitle: "Claude Monet"), forDeck: deck)
+
+        let kit = try TutorKit(FakeGemini(), store: store), screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        #expect(await screen.becomes { screen.find("Haystacks") != nil })
+        try await screen.press("j", code: 38, .command)
+        #expect(await screen.becomes { screen.find("Haystacks") == nil && screen.find(" — Claude Monet") == nil })
+        try await screen.settle(400)
+        try await screen.click("Close")
+        #expect(await screen.becomes { screen.find("Haystacks") != nil })
+    }
+
     @Test func withoutATutorThereIsNoButton() async throws {
         defer { window.close() }
         let screen = try await StudyScreen()

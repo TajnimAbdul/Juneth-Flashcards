@@ -484,7 +484,8 @@ struct StudyView: View {
                     .transition(.offset(y: -Self.stageControlsRise))
             }
 
-            if !isFocused {
+            // With the chat open, the dock moves over to where it is.
+            if !isFocused, !isTutorShown {
                 ZStack {
                     // Nothing to credit until some of the painting shows.
                     if let artwork = deck.painting, card.mastery.progress > 0 {
