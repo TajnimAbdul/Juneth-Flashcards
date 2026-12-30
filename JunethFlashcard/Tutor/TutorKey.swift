@@ -16,9 +16,11 @@ final class TutorKey {
     private(set) var ending: String?
 
     @ObservationIgnored private let service: String
+    /// Once it's been read, until the app quits.
+    @ObservationIgnored private var inUse: String?
     private static let endingLength = 4
 
-    struct Failure: LocalizedError {
+    nonisolated struct Failure: LocalizedError {
         let status: OSStatus
         var errorDescription: String? { SecCopyErrorMessageString(status, nil) as String? }
     }
@@ -29,7 +31,9 @@ final class TutorKey {
         ending = storedEnding()
     }
 
-    private var item: [CFString: Any] {
+    private var item: [CFString: Any] { Self.item(service) }
+
+    private nonisolated static func item(_ service: String) -> [CFString: Any] {
         [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "API key"]
     }
 
@@ -37,6 +41,7 @@ final class TutorKey {
     func save(_ text: String) throws {
         let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { return }
+        inUse = nil
         // Short enough to be a mistake, so none of it is shown.
         let ending = key.count > 2 * Self.endingLength ? String(key.suffix(Self.endingLength)) : "…"
         defer { self.ending = storedEnding() }
@@ -44,17 +49,29 @@ final class TutorKey {
     }
 
     func remove() throws {
+        inUse = nil
         let status = SecItemDelete(item as CFDictionary)
         // An older version's can't be deleted, but it can be emptied.
         if status != errSecSuccess, status != errSecItemNotFound { try update("", "") }
         ending = nil
     }
 
-    /// Can bring up macOS's request for a password.
-    func read() throws -> String? {
+    /// The key, for a message that's about to be sent. macOS is only asked for it once, and not on the main thread, as it
+    /// may be waiting for the learner's password.
+    func readForUse() async throws -> String? {
         guard ending != nil else { return nil }
+        if let inUse { return inUse }
+        let service = service
+        inUse = try await Task.detached { try Self.read(service) }.value
+        return inUse
+    }
+
+    /// Can bring up macOS's request for a password.
+    func read() throws -> String? { ending == nil ? nil : try Self.read(service) }
+
+    private nonisolated static func read(_ service: String) throws -> String? {
         var found: CFTypeRef?
-        let status = SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
+        let status = SecItemCopyMatching(item(service).merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
         guard status != errSecItemNotFound else { return nil }
         guard status == errSecSuccess, let data = found as? Data else { throw Failure(status: status) }
         return String(decoding: data, as: UTF8.self)

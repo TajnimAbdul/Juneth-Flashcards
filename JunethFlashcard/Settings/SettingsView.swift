@@ -86,6 +86,36 @@ private struct SettingRow<Control: View>: View {
     }
 }
 
+/// A capsule with what's chosen on it, which opens a menu of the choices.
+private struct ChoiceMenu<Choice: Hashable>: View {
+    let name: String
+    let choices: [Choice]
+    @Binding var choice: Choice
+    let title: (Choice) -> String
+
+    var body: some View {
+        Menu {
+            Picker(name, selection: $choice) {
+                ForEach(choices, id: \.self) { Text(title($0)) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(title(choice))
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
+            }
+            .quietCapsule()
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel(name)
+        .accessibilityValue(title(choice))
+    }
+}
+
 private struct GeneralSettings: View {
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
 
@@ -122,25 +152,7 @@ private struct StudySettings: View {
     var body: some View {
         @Bindable var store = store
         SettingRow(title: "New cards a day", detail: "How many cards you've never rated today's review can bring up, across all decks.", isFirst: true) {
-            Menu {
-                Picker("New cards a day", selection: $store.newCardLimit) {
-                    ForEach(NewCardLimit.choices, id: \.self) { Text($0.name) }
-                }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                HStack(spacing: 6) {
-                    Text(store.newCardLimit.name)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
-                }
-                .quietCapsule()
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("New cards a day")
-            .accessibilityValue(store.newCardLimit.name)
+            ChoiceMenu(name: "New cards a day", choices: NewCardLimit.choices, choice: $store.newCardLimit) { $0.name }
         }
         SettingRow(title: "Today's review", detail: reviewDetail) {
             // What it does shows on the home screen.
@@ -205,6 +217,10 @@ private struct TutorSettings: View {
 
     /// `nil` for the standard one.
     @AppStorage(TutorPrompt.storageKey) private var prompt: String?
+    @AppStorage(TutorModel.storageKey) private var model = TutorModel.standard
+    /// Zero for none.
+    @AppStorage(TutorSpending.limitKey) private var limit = 0.0
+    @Environment(\.tutor) private var tutor
     @State private var newKey = ""
     @State private var isReplacing = false
     @State private var problem: String?
@@ -213,13 +229,20 @@ private struct TutorSettings: View {
     private static let keyPage = URL(string: "https://aistudio.google.com/apikey")!
 
     var body: some View {
-        SettingRow(title: "Gemini API key", detail: "Kept in this Mac's Keychain, and never in your backups.", isFirst: true) {
+        SettingRow(title: "Gemini API key", detail: "From Google AI Studio, for people who are 18 or over. It's only kept in this Mac's Keychain. What you ask, and your cards, go to Google.", isFirst: true) {
             if let ending = key.ending, !isReplacing { saved(ending) } else { field }
         }
         .alert("The key couldn't be changed", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
             Button("OK") {}
         } message: {
             Text(problem ?? "")
+        }
+
+        SettingRow(title: "Model", detail: "\(model.detail) New chats use it.") {
+            ChoiceMenu(name: "Model", choices: TutorModel.allCases, choice: $model) { $0.name }
+        }
+        SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. The free tier is free.") {
+            ChoiceMenu(name: "Monthly limit", choices: TutorSpending.limits, choice: $limit, title: TutorSpending.text)
         }
 
         VStack(alignment: .leading, spacing: 0) {

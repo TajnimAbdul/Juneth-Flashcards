@@ -1,0 +1,104 @@
+import Foundation
+
+/// The Gemini models the learner can choose from, with what they cost on the paid tier. The prices are from
+/// ai.google.dev/gemini-api/docs/pricing, in December 2026.
+nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
+    case helium = "gemini-helium"
+    case hydrogen = "gemini-4-hydrogen"
+    case neon = "gemini-4-neon"
+    case carbon = "gemini-4-carbon"
+
+    static let storageKey = "tutorModel"
+    static let standard = TutorModel.helium
+
+    var id: Self { self }
+
+    var name: String {
+        switch self {
+        case .helium: "Gemini Helium"
+        case .hydrogen: "Gemini Hydrogen"
+        case .neon: "Gemini Neon"
+        case .carbon: "Gemini Carbon"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .helium: "Fast, and works on the free tier."
+        case .hydrogen: "Google's everyday model. Works on the free tier."
+        case .neon: "Better at hard problems. Costs twice as much as Helium, on the paid tier only."
+        case .carbon: "Google's strongest at reasoning. The dearest, on the paid tier only."
+        }
+    }
+
+    /// In dollars for a million tokens.
+    private var prices: (input: Double, cached: Double, output: Double) {
+        switch self {
+        case .helium, .hydrogen: (1.5, 0.075, 7.5)
+        case .neon: (3, 0.15, 15)
+        case .carbon: (4, 0.2, 20)
+        }
+    }
+
+    /// From this day, what Gemini keeps to read again costs a quarter more the first time.
+    private static let dearerSince = Date(timeIntervalSince1970: 1_799_712_000)
+    /// It keeps nothing shorter than this.
+    private static let leastKept = 4096
+
+    /// In dollars, on the paid tier. Google searches aren't in it.
+    func cost(of usage: Gemini.Usage, on date: Date) -> Double {
+        let cached = min(usage.cached, usage.input)
+        let fresh = Double(usage.input - cached) * (date >= Self.dearerSince && usage.input >= Self.leastKept ? 1.25 : 1)
+        return (fresh * prices.input + Double(usage.toolUse) * prices.input + Double(cached) * prices.cached
+            + Double(usage.output + usage.thought) * prices.output) / 1_000_000
+    }
+
+    static func current(in defaults: UserDefaults) -> TutorModel {
+        defaults.string(forKey: storageKey).flatMap(TutorModel.init) ?? standard
+    }
+}
+
+/// What the tutor has cost each month on this Mac, and the most it may.
+@Observable
+final class TutorSpending {
+    /// In dollars. Missing or zero for no limit.
+    nonisolated static let limitKey = "tutorMonthlyLimit"
+    nonisolated static let limits: [Double] = [0, 1, 2, 5, 10, 20, 50]
+    private static let key = "tutorSpending"
+
+    @ObservationIgnored private let settings: UserDefaults
+    private var months: [String: Double]
+
+    init(settings: UserDefaults) {
+        self.settings = settings
+        months = settings.dictionary(forKey: Self.key) as? [String: Double] ?? [:]
+    }
+
+    private static func month(_ date: Date) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month], from: date)
+        return String(format: "%04d-%02d", parts.year ?? 0, parts.month ?? 0)
+    }
+
+    func spent(in date: Date) -> Double { months[Self.month(date)] ?? 0 }
+
+    func add(_ cost: Double, on date: Date) {
+        months[Self.month(date), default: 0] += cost
+        settings.set(months, forKey: Self.key)
+    }
+
+    /// The limit, if this month has reached it.
+    func reachedLimit(on date: Date) -> Double? {
+        let limit = settings.double(forKey: Self.limitKey)
+        return limit > 0 && spent(in: date) >= limit ? limit : nil
+    }
+
+    static func text(limit: Double) -> String { limit > 0 ? "$\(Int(limit))" : "No limit" }
+}
+
+nonisolated extension Double {
+    /// Dollars, as `$0.03`. Anything less than a cent says so.
+    var dollarText: String {
+        if self <= 0 { return "$0" }
+        return self < 0.01 ? "Under $0.01" : String(format: "$%.2f", locale: Locale(identifier: "en_US_POSIX"), self)
+    }
+}

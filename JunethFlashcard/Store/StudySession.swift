@@ -20,7 +20,17 @@ final class StudySession: Identifiable {
     private(set) var activeID: Card.ID?
     /// Changes whenever a rating or a deletion brings up a new card.
     private(set) var turn = 0
-    var isFlipped = false
+    var isFlipped = false {
+        didSet { noteAnswer() }
+    }
+
+    /// The cards whose answer has been up for long enough to be read.
+    @ObservationIgnored private var answersSeen: Set<Card.ID> = []
+    /// The answer that's up, and since when.
+    @ObservationIgnored private var answerUp: (id: Card.ID, since: Date)?
+    /// How long an answer has to be up to count as seen.
+    static let timeToSee: TimeInterval = 2
+    @ObservationIgnored private let now: () -> Date
 
     private var hardCounts: [Card.ID: Int] = [:]
     /// How each card stood before its ratings, oldest first.
@@ -33,7 +43,8 @@ final class StudySession: Identifiable {
     }
 
     /// Starts at `first` when given, keeping the rest in order behind it.
-    init(cards: [Card.ID], startingAt first: Card.ID? = nil, deckID: Deck.ID? = nil) {
+    init(cards: [Card.ID], startingAt first: Card.ID? = nil, deckID: Deck.ID? = nil, now: @escaping () -> Date = { .now }) {
+        self.now = now
         self.deckID = deckID
         allCards = cards
         if let first, let index = cards.firstIndex(of: first) {
@@ -45,6 +56,20 @@ final class StudySession: Identifiable {
     }
 
     var isComplete: Bool { activeID == nil }
+
+    /// Whether the learner has seen a card's answer in this session. It goes on counting after the card is turned back.
+    func hasSeenAnswer(of id: Card.ID) -> Bool {
+        answersSeen.contains(id) || (answerUp.map { $0.id == id && isLongEnough($0.since) } ?? false)
+    }
+
+    private func isLongEnough(_ since: Date) -> Bool { now().timeIntervalSince(since) > Self.timeToSee }
+
+    /// The card is remembered, as another can come up just before it's turned back.
+    private func noteAnswer() {
+        if let answerUp, isLongEnough(answerUp.since) { answersSeen.insert(answerUp.id) }
+        guard isFlipped, let activeID else { return answerUp = nil }
+        if answerUp?.id != activeID { answerUp = (activeID, now()) }
+    }
 
     /// True for a deck that has no cards yet.
     var isEmpty: Bool { allCards.isEmpty }

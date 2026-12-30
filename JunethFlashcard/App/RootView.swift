@@ -5,6 +5,7 @@ struct RootView: View {
     @Binding var isShowingSettings: Bool
 
     @Environment(LibraryStore.self) private var store
+    @Environment(\.tutor) private var tutor
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
     @State private var session: StudySession?
 
@@ -20,9 +21,11 @@ struct RootView: View {
             }
         }
         .animation(.easeOut(duration: 0.26), value: session?.id)
-        .sheet(isPresented: $isShowingSettings) { SettingsView(key: .shared, isStudying: session != nil) }
+        .sheet(isPresented: $isShowingSettings) { SettingsView(key: tutor?.key ?? .shared, isStudying: session != nil) }
         .preferredColorScheme(appearance.colorScheme)
         .environment(\.youTube, .shared)
+        .environment(\.pictures, store.pictures)
+        .environment(\.showSettings) { isShowingSettings = true }
         .task { await store.followDays() }
     }
 

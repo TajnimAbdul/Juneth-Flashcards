@@ -476,14 +476,14 @@ final class StudyScreen {
     private(set) var hasLeft = false
 
     /// Studies one deck, or today's review if there's none.
-    init(store: LibraryStore? = nil, deck: Deck.ID? = nil) async throws {
+    init(store: LibraryStore? = nil, deck: Deck.ID? = nil, tutor: Tutor? = nil) async throws {
         FontLibrary.registerBundledFonts()
         let store = store ?? LibraryStore(fileURL: nil)
         self.store = store
         session = StudySession(cards: deck.flatMap { store.deck($0) }?.cards.map(\.id) ?? store.dueCards.map(\.id), deckID: deck)
         window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 900), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: StudyView(session: session, exit: { [weak self] in self?.hasLeft = true }).environment(store))
+        window.contentView = NSHostingView(rootView: StudyView(session: session, exit: { [weak self] in self?.hasLeft = true }).environment(store).environment(\.tutor, tutor))
         window.orderBack(nil)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         try await settle()

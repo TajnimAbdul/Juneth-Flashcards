@@ -1,6 +1,7 @@
 import Foundation
 
-/// A copy of the library, its cards' histories and the learner's settings, as they were at one moment. It only names the
+/// A copy of the library, its cards' histories, the chats with the tutor and the learner's settings, as they were at one
+/// moment. It only names the
 /// images on the cards. On this Mac, they stay with the library for as long as a backup does.
 nonisolated struct Backup: Identifiable, Hashable, Sendable {
     let folder: URL
@@ -13,6 +14,8 @@ nonisolated struct Backup: Identifiable, Hashable, Sendable {
     var id: URL { folder }
     var library: URL { folder.appending(path: "library.json") }
     var history: URL { folder.appending(path: "history") }
+    /// Missing in backups from before there were any.
+    var chats: URL { folder.appending(path: "chats") }
     /// In the learner's own folder, and in one fetched from there, the images are beside the backups that share them.
     var pictures: URL { folder.deletingLastPathComponent().appending(path: "images") }
     private var settingsFile: URL { folder.appending(path: "settings.json") }
@@ -53,9 +56,10 @@ nonisolated struct Backup: Identifiable, Hashable, Sendable {
         try files.createDirectory(at: copy.history, withIntermediateDirectories: true)
         try Data(contentsOf: library).write(to: copy.library)
         if files.fileExists(atPath: settingsFile.path) { try Data(contentsOf: settingsFile).write(to: copy.settingsFile) }
-        if files.fileExists(atPath: history.path) {
-            for file in try files.contentsOfDirectory(at: history, includingPropertiesForKeys: nil) {
-                try Data(contentsOf: file).write(to: copy.history.appending(path: file.lastPathComponent))
+        for (folder, copy) in [(history, copy.history), (chats, copy.chats)] where files.fileExists(atPath: folder.path) {
+            try files.createDirectory(at: copy, withIntermediateDirectories: true)
+            for file in try files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) {
+                try Data(contentsOf: file).write(to: copy.appending(path: file.lastPathComponent))
             }
         }
         try fetchPictures(for: copy)
@@ -67,8 +71,8 @@ private nonisolated extension Backup {
     /// Only those that the copy names. One that's missing doesn't keep the rest from being restored.
     func fetchPictures(for copy: Backup) throws {
         let files = FileManager.default
-        let histories = (try? files.contentsOfDirectory(at: copy.history, includingPropertiesForKeys: nil)) ?? []
-        let named = try ([copy.library] + histories).reduce(into: Set<String>()) { try $0.formUnion(Picture.files(namedIn: Data(contentsOf: $1))) }
+        let others = [copy.history, copy.chats].flatMap { (try? files.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
+        let named = try ([copy.library] + others).reduce(into: Set<String>()) { try $0.formUnion(Picture.files(namedIn: Data(contentsOf: $1))) }
         let present = named.filter { files.fileExists(atPath: pictures.appending(path: $0).path) }
         guard !present.isEmpty else { return }
         try files.createDirectory(at: copy.pictures, withIntermediateDirectories: true)
@@ -82,10 +86,15 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
     var savedColors: String?
     /// Empty for the standard one. `nil` in backups from before there was one, which leave it as it is.
     var tutorPrompt: String?
+    /// Empty and zero for the standard model and no limit.
+    var tutorModel: String?
+    var tutorLimit: Double?
 
     init(from defaults: UserDefaults) {
         savedColors = defaults.string(forKey: SavedColors.storageKey)
         tutorPrompt = defaults.string(forKey: TutorPrompt.storageKey) ?? ""
+        tutorModel = defaults.string(forKey: TutorModel.storageKey) ?? ""
+        tutorLimit = defaults.double(forKey: TutorSpending.limitKey)
     }
 
     func apply(to defaults: UserDefaults) {
@@ -94,12 +103,11 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
         } else {
             defaults.removeObject(forKey: SavedColors.storageKey)
         }
-        guard let tutorPrompt else { return }
-        if tutorPrompt.isEmpty {
-            defaults.removeObject(forKey: TutorPrompt.storageKey)
-        } else {
-            defaults.set(tutorPrompt, forKey: TutorPrompt.storageKey)
+        for (key, value) in [(TutorPrompt.storageKey, tutorPrompt), (TutorModel.storageKey, tutorModel)] {
+            guard let value else { continue }
+            if value.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(value, forKey: key) }
         }
+        if let tutorLimit { defaults.set(tutorLimit, forKey: TutorSpending.limitKey) }
     }
 }
 
@@ -137,6 +145,7 @@ nonisolated struct BackupStore: Sendable {
     let history: URL
 
     private var folder: URL { library.deletingLastPathComponent().appending(path: "backups") }
+    private var chats: URL { library.deletingLastPathComponent().appending(path: "chats") }
     private var files: FileManager { .default }
 
     /// Newest first.
@@ -163,6 +172,13 @@ nonisolated struct BackupStore: Sendable {
         try files.copyItem(at: library, to: unfinished.appending(path: library.lastPathComponent))
         if files.fileExists(atPath: history.path) {
             try files.copyItem(at: history, to: unfinished.appending(path: history.lastPathComponent))
+        }
+        // There even when it's empty, which says that there were none yet.
+        let copy = unfinished.appending(path: chats.lastPathComponent)
+        if files.fileExists(atPath: chats.path) {
+            try files.copyItem(at: chats, to: copy)
+        } else {
+            try files.createDirectory(at: copy, withIntermediateDirectories: true)
         }
         try JSONEncoder().encode(settings).write(to: unfinished.appending(path: "settings.json"))
         try files.moveItem(at: unfinished, to: backup.folder)

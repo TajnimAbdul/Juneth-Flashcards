@@ -71,6 +71,16 @@ final class PictureStore {
         folder.map { try? Data(contentsOf: $0.appending(path: picture.file)) } ?? inMemory[picture.file]
     }
 
+    /// An image small enough to send to the tutor, and what kind it is.
+    func toSend(_ file: String) -> (data: Data, type: String)? {
+        guard let data = data(of: Picture(file: file, width: 0, height: 0)) else { return nil }
+        let types = ["png": "image/png", "jpg": "image/jpeg", "heic": "image/heic", "webp": "image/webp"]
+        if data.count <= Self.largestSent, let type = types[(file as NSString).pathExtension] { return (data, type) }
+        return PictureFile.jpeg(data, longest: 1600).map { ($0, "image/jpeg") }
+    }
+
+    private static let largestSent = 1_500_000
+
     func cached(_ picture: Picture) -> CGImage? { onCards.object(forKey: picture.file as NSString) }
 
     /// The image at the size it's needed on a card. `nil` if its file is gone.
@@ -158,6 +168,12 @@ nonisolated struct PictureFile {
         self.data = data
         name = SHA256.hash(data: data).prefix(16).map { String(format: "%02x", $0) }.joined() + ".\(ending)"
         (self.width, self.height) = (width, height)
+    }
+
+    /// A smaller copy, for sending.
+    static func jpeg(_ data: Data, longest: Int) -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return image(source, longest: longest).flatMap { encode($0, as: .jpeg) }
     }
 
     private static func encode(_ image: CGImage, as type: UTType) -> Data? {

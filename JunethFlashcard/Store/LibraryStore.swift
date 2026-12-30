@@ -14,6 +14,8 @@ final class LibraryStore {
     @ObservationIgnored private let histories: HistoryStore
     /// The images on cards.
     let pictures: PictureStore
+    /// Everything said to the tutor and back.
+    let chats: ChatStore
     @ObservationIgnored private let fileURL: URL?
     @ObservationIgnored private let backups: BackupStore?
     /// Where backups are copied to as well, if the learner has chosen somewhere.
@@ -35,6 +37,7 @@ final class LibraryStore {
         let history = fileURL?.deletingLastPathComponent().appending(path: "history")
         histories = HistoryStore(folder: history)
         pictures = PictureStore(folder: fileURL?.deletingLastPathComponent().appending(path: "images"))
+        chats = ChatStore(folder: fileURL?.deletingLastPathComponent().appending(path: "chats"))
         backups = if let fileURL, let history { BackupStore(library: fileURL, history: history) } else { nil }
         let today = calendar.studyDay(for: now())
         knownDay = today
@@ -437,6 +440,7 @@ final class LibraryStore {
         } else {
             for deck in library.decks.indices { library.decks[deck].cards.removeAll { $0.id == id } }
             histories.forget([id])
+            chats.forget(cards: [id])
             save()
         }
     }
@@ -507,7 +511,9 @@ final class LibraryStore {
         guard !gone.isEmpty else { return }
         library.bin.removeAll(where: isOver)
         let kept = Set((decks.flatMap(\.cards) + library.bin.flatMap(\.cards)).map(\.id))
-        histories.forget(gone.flatMap(\.cards).map(\.id).filter { !kept.contains($0) })
+        let lost = gone.flatMap(\.cards).map(\.id).filter { !kept.contains($0) }
+        histories.forget(lost)
+        chats.forget(cards: lost)
     }
 
     private func updateCards(_ change: (inout Card) -> Void) {
@@ -601,9 +607,11 @@ final class LibraryStore {
         let current = try backups.make(at: now(), settings: BackedUpSettings(from: settings), restored: backup.date)
         do {
             try histories.replaceAll(with: backup.history)
+            try chats.replaceAll(with: backup.chats)
             try write(restored)
         } catch {
             try? histories.replaceAll(with: current.history)
+            try? chats.replaceAll(with: current.chats)
             throw error
         }
         library = restored

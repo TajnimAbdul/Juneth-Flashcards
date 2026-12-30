@@ -9,6 +9,8 @@ struct HomeView: View {
     let openSettings: () -> Void
 
     @Environment(LibraryStore.self) private var store
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.tutor) private var tutor
     @State private var openFolderID: Folder.ID?
     /// The deck or folder whose name is being typed.
     @State private var naming: Naming?
@@ -24,6 +26,8 @@ struct HomeView: View {
     }
     @State private var carouselPosition = 0.0
     @State private var isChoosingBackup = false
+    @State private var isTutorShown = false
+    @State private var isWritingToTutor = false
 
     private static let contentWidth: CGFloat = 1152
 
@@ -67,6 +71,8 @@ struct HomeView: View {
             }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(Spacing.lg)
+
+            if let tutor { tutorControls(tutor) }
         }
         // Anywhere that has no menu of its own. The tiles add these choices to theirs.
         .contextMenu { createMenu }
@@ -94,6 +100,44 @@ struct HomeView: View {
     }
 
     private var createMenu: CreateMenu { CreateMenu(actions: actions) }
+
+    /// The tutor's button in the bottom right corner, or its chat.
+    private func tutorControls(_ tutor: Tutor) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            Button("Tutor") { showTutor(!isTutorShown) }
+                .keyboardShortcut("j")
+                .opacity(0)
+                .accessibilityHidden(true)
+            if isTutorShown {
+                TutorPanel(
+                    tutor: tutor, look: ChatLook(colorScheme), isWriting: $isWritingToTutor, hasSeenAnswer: { false },
+                    openSettings: openSettings, close: { showTutor(false) }
+                )
+                .frame(width: TutorPanel.idealWidth)
+                .frame(maxHeight: 720)
+                .onClickOutside(ignoring: []) {
+                    guard isWritingToTutor else { return }
+                    isWritingToTutor = false
+                    (NSApp.currentEvent?.window ?? NSApp.keyWindow)?.makeFirstResponder(nil)
+                }
+                .padding(.top, TitleBar.height)
+                .transition(.offset(y: Spacing.xl).combined(with: .opacity))
+            } else {
+                TutorButton { showTutor(true) }.transition(.opacity)
+            }
+        }
+        .padding(isTutorShown ? Spacing.md : Spacing.lg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+    }
+
+    private func showTutor(_ isShown: Bool) {
+        if isShown {
+            finishNaming()
+            tutor?.follow(nil)
+        }
+        withAnimation(Motion.settle(0.3)) { isTutorShown = isShown }
+        isWritingToTutor = isShown
+    }
 
     /// Everything that scrolls under the top bar.
     private var page: some View {
@@ -182,7 +226,7 @@ struct HomeView: View {
                     cards: carouselCards,
                     position: $carouselPosition,
                     // The arrow keys move the caret while something is typed.
-                    isEnabled: naming == nil && !isTypingSearch,
+                    isEnabled: naming == nil && !isTypingSearch && !isWritingToTutor,
                     open: { studyToday($0.id) }
                 )
                 .frame(maxWidth: Self.contentWidth)

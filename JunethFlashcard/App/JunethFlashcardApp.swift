@@ -11,12 +11,15 @@ enum Launcher {
 struct JunethFlashcardApp: App {
     @State private var store: LibraryStore
     @State private var isShowingSettings = false
+    /// `nil` in the tests, which make their own.
+    @State private var tutor: Tutor?
 
     init() {
         FontLibrary.registerBundledFonts()
         let store = LibraryStore(fileURL: AppInfo.isRunningTests ? nil : LibraryStore.defaultFileURL)
         _store = State(initialValue: store)
         guard !AppInfo.isRunningTests else { return }
+        _tutor = State(initialValue: Tutor(store: store, key: .shared))
         LibraryLink.listen { LibraryTools(store: store).run($0) }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { store.prepareToQuit() }
@@ -27,6 +30,7 @@ struct JunethFlashcardApp: App {
         Window(AppInfo.name, id: "main") {
             RootView(isShowingSettings: $isShowingSettings)
                 .environment(store)
+                .environment(\.tutor, tutor)
                 .frame(minWidth: 1080, minHeight: 720)
                 .standardTitleBar()
         }

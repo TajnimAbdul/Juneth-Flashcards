@@ -10,6 +10,12 @@ struct StudyView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+    @Environment(\.tutor) private var tutor
+    @Environment(\.showSettings) private var showSettings
+
+    @State private var isTutorShown = false
+    /// True while the chat has the keyboard, when the card's keys are letters.
+    @State private var isWritingToTutor = false
 
     @State private var isInspectorShown = false
     /// True while the inspector fades out.
@@ -151,6 +157,8 @@ struct StudyView: View {
             let last = stagedID
             stagedID = id
             deleteIfBlank(last)
+            // Each card has a chat of its own.
+            if isTutorShown { tutor?.follow(id) }
         }
         .onChange(of: isNoteStale) { _, isStale in
             if isStale { dismissNote() }
@@ -183,6 +191,9 @@ struct StudyView: View {
             }
             Button("Focus mode") { setFocused(!isFocused) }
                 .keyboardShortcut(".")
+            if tutor != nil {
+                Button("Tutor") { showTutor(!isTutorShown) }.keyboardShortcut("j")
+            }
         }
         .opacity(0)
         .accessibilityHidden(true)
@@ -191,7 +202,7 @@ struct StudyView: View {
     /// Drawn back to front: the painting, the cards, the frosted glass, then the controls.
     private func workspace(_ card: Card, _ deck: Deck, in window: CGSize) -> some View {
         let palette = StudyPalette(card: CardPalette(deck.style, colorScheme, isPlain: deck.painting == nil))
-        let stage = stageFrame(in: window)
+        let stage = stageFrame(in: window), area = TutorLayout(stage: stage, isOpen: isTutorShown).card
         return ZStack(alignment: .topLeading) {
             StudyStage(
                 painting: deck.painting,
@@ -201,19 +212,20 @@ struct StudyView: View {
                 openingRadius: isFocused ? 0 : Radius.tile,
                 openingBorder: .white.opacity(isFocused ? 0 : colorScheme == .dark ? 0.12 : 0.35),
                 progress: progress,
-                center: CGPoint(x: stage.midX + paintingDrag.width, y: stage.midY + paintingDrag.height)
+                center: CGPoint(x: area.midX + paintingDrag.width, y: area.midY + paintingDrag.height)
             ) {
-                cards(card, deck, in: stage, window: window)
+                cards(card, deck, in: area, window: window)
                 ratingNotes(deck, in: stage, window: window)
             } silhouettes: {
-                silhouettes(deck, in: stage, window: window)
+                silhouettes(deck, in: area, window: window)
                 ForEach(notes) { note in
                     RatingNoteView.silhouette(of: note).notePlace(note, noteFrame(in: stage), in: window)
                 }
             }
 
-            controls(card, deck, palette, stage: stage)
+            controls(card, deck, palette, stage: stage, area: area)
                 .contentTransition(.identity)
+            tutorControls(palette, stage: stage)
 
             if let editor, let menu = editor.shownMenu {
                 SlashMenuView(menu: menu, editor: editor, palette: palette, window: window).id(menu.id)
@@ -370,13 +382,16 @@ struct StudyView: View {
         }
     }
 
-    /// The bottom right corner of the stage. In a small window, where the dock reaches that far, it's above the dock.
+    /// The bottom right corner of the stage, above the tutor's button, or beside the chat. In a small window, where the
+    /// dock reaches that far, it's above the dock.
     private func noteFrame(in stage: CGRect) -> CGRect {
-        let size = RatingNoteView.size
-        let x = stage.maxX - Spacing.md - size.width
-        let isBesideDock = x > stage.midX + Self.dockAllowance / 2
+        let size = RatingNoteView.size, area = TutorLayout(stage: stage, isOpen: isTutorShown).card
+        let x = area.maxX - Spacing.md - size.width
+        let isBesideDock = x > area.midX + Self.dockAllowance / 2
+        // The tutor's button has the corner.
+        let corner = tutor == nil || isFocused || isTutorShown ? Spacing.md : Spacing.md + TutorButton.size + Spacing.sm
         return CGRect(
-            origin: CGPoint(x: x, y: stage.maxY - (isBesideDock ? Spacing.md : Self.dockHeight) - size.height),
+            origin: CGPoint(x: x, y: stage.maxY - (isBesideDock ? corner : max(corner, Self.dockHeight)) - size.height),
             size: size
         )
     }
@@ -392,7 +407,7 @@ struct StudyView: View {
     /// In focus mode the opening grows to fill the window. The queue travels as far as the edge beside it, so
     /// the gap between them holds until it is off screen, and the stage's buttons leave over the top. The
     /// inspector floats over the stage, below those buttons. It appears at once, and fades out.
-    private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect) -> some View {
+    private func controls(_ card: Card, _ deck: Deck, _ palette: StudyPalette, stage: CGRect, area: CGRect) -> some View {
         ZStack(alignment: .topLeading) {
             if isFocused {
                 exitFocusButton(palette)
@@ -484,10 +499,58 @@ struct StudyView: View {
                     .environment(\.colorScheme, palette.sheetScheme)
                     .updatesAtOnce(with: card.id)
                     .padding(.bottom, 20)
-                    .frame(width: stage.width, height: stage.height, alignment: .bottom)
-                    .offset(x: stage.minX, y: stage.minY)
+                    .frame(width: area.width, height: area.height, alignment: .bottom)
+                    .offset(x: area.minX, y: area.minY)
             }
         }
+    }
+
+    /// The tutor's button in the bottom right corner of the stage, or its chat, which goes up to the stage's buttons.
+    @ViewBuilder
+    private func tutorControls(_ palette: StudyPalette, stage: CGRect) -> some View {
+        if let tutor {
+            if isTutorShown {
+                let frame = TutorLayout(stage: stage, isOpen: true).panel(below: isFocused ? Self.stageInset : Self.stageInset + Self.inspectorDrop)
+                TutorPanel(
+                    tutor: tutor,
+                    look: ChatLook(palette),
+                    isWriting: $isWritingToTutor,
+                    hasSeenAnswer: { tutor.conversation.chat.cardID.map(session.hasSeenAnswer) ?? false },
+                    openSettings: showSettings,
+                    close: { showTutor(false) }
+                )
+                .onClickOutside(ignoring: []) { leaveComposer() }
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
+                .transition(.offset(x: frame.width + Spacing.xl).combined(with: .opacity))
+            } else if !isFocused {
+                TutorButton(tint: palette.control, text: palette.text, muted: palette.muted, hoverLight: palette.hoverLight) { showTutor(true) }
+                    .environment(\.colorScheme, palette.sheetScheme)
+                    .padding(Spacing.md)
+                    .frame(width: stage.width, height: stage.height, alignment: .bottomTrailing)
+                    .offset(x: stage.minX, y: stage.minY)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private func showTutor(_ isShown: Bool) {
+        guard isShown != isTutorShown, let tutor else { return }
+        if isShown {
+            finishEditing()
+            tutor.follow(session.activeID ?? stagedID)
+        } else {
+            leaveComposer()
+        }
+        withAnimation(.smooth(duration: 0.35)) { isTutorShown = isShown }
+        isWritingToTutor = isShown
+    }
+
+    /// Gives the keys back to the card.
+    private func leaveComposer() {
+        guard isWritingToTutor else { return }
+        isWritingToTutor = false
+        (NSApp.currentEvent?.window ?? NSApp.keyWindow)?.makeFirstResponder(nil)
     }
 
     /// The buttons in the stage's top corners.
@@ -570,7 +633,7 @@ struct StudyView: View {
         }
         .buttonStyle(.plain)
         // While editing, Escape ends that first. An enlarged image goes first too.
-        .keyboardShortcut(editor == nil && enlarged == nil ? .cancelAction : nil)
+        .keyboardShortcut(editor == nil && enlarged == nil && !isWritingToTutor ? .cancelAction : nil)
     }
 
     private func credit(_ artwork: Artwork, _ palette: StudyPalette) -> some View {
@@ -603,7 +666,7 @@ struct StudyView: View {
                     }
                     .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
                     // While editing, they're letters like any other.
-                    .keyboardShortcut(session.isFlipped && editor == nil && enlarged == nil ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
+                    .keyboardShortcut(session.isFlipped && editor == nil && enlarged == nil && !isWritingToTutor ? KeyboardShortcut(KeyEquivalent(Character(rating.key.lowercased())), modifiers: []) : nil)
                 }
             }
             .swapped(in: session.isFlipped)
@@ -651,7 +714,7 @@ struct StudyView: View {
     private var flipShortcut: some View {
         Button("Flip card") { if enlarged != nil { isEnlargedClosing = true } else { setFlipped(!session.isFlipped) } }
             .keyboardShortcut(.space, modifiers: [])
-            .disabled(editor != nil)
+            .disabled(editor != nil || isWritingToTutor)
             .opacity(0)
             .accessibilityHidden(true)
     }
@@ -830,6 +893,7 @@ struct StudyView: View {
     private func setFocused(_ isFocused: Bool) {
         enlarged = nil
         if isFocused {
+            showTutor(false)
             wantsInspector = false
             cancelPreview()
         }

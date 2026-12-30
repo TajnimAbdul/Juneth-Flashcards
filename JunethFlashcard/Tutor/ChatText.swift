@@ -1,0 +1,329 @@
+import AppKit
+import SwiftUI
+
+/// Sets the tutor's answer as one text, so that any part of it can be selected.
+enum ChatTypeset {
+    /// The LaTeX of an equation, which is what's copied and quoted.
+    static let latex = NSAttributedString.Key("me.abdul.tajnim.JunethFlashcard.latex")
+
+    static let body = TextStyle.body
+    private static let code = TextStyle(face: .mono, size: 11.5, weight: .medium, lineHeight: 17)
+    private static let gap: CGFloat = 9
+
+    static func text(_ markdown: String, _ look: ChatLook) -> NSAttributedString {
+        let result = NSMutableAttributedString()
+        let parts = ChatMarkdown.parts(of: markdown)
+        for (index, part) in parts.enumerated() {
+            let isLast = index == parts.count - 1
+            result.append(set(part, look, before: isLast ? nil : parts[index + 1]))
+        }
+        // The last line's own break would leave room under it.
+        if result.string.hasSuffix("\n"), !(parts.last?.isBoxed ?? false) { result.deleteCharacters(in: NSRange(location: result.length - 1, length: 1)) }
+        return result
+    }
+
+    // MARK: Parts
+
+    private static func set(_ part: ChatMarkdown.Part, _ look: ChatLook, before next: ChatMarkdown.Part?) -> NSAttributedString {
+        switch part {
+        case .heading(let level, let spans):
+            return line(spans, level <= 2 ? .title : .labelLarge, look, spacing: 4, above: 5)
+        case .paragraph(let spans):
+            return line(spans, body, look, spacing: next?.isItem == true ? 5 : gap)
+        case .item(let level, let mark, let spans):
+            return item(level, mark, spans, look, spacing: next?.isItem == true ? 4 : gap)
+        case .quote(let spans):
+            let block = NSTextBlock()
+            block.setContentWidth(100, type: .percentageValueType)
+            block.setWidth(2, type: .absoluteValueType, for: .border, edge: .minX)
+            block.setBorderColor(look.line.nsColor)
+            block.setWidth(10, type: .absoluteValueType, for: .padding, edge: .minX)
+            block.setWidth(gap, type: .absoluteValueType, for: .margin, edge: .maxY)
+            return line(spans, body, look, ink: look.faded, spacing: 0, blocks: [block])
+        case .code(let code):
+            let block = RoundedBlock(look.codeBack.nsColor)
+            block.setContentWidth(100, type: .percentageValueType)
+            block.setWidth(10, type: .absoluteValueType, for: .padding)
+            block.setWidth(gap, type: .absoluteValueType, for: .margin, edge: .maxY)
+            return line([.init(text: code.isEmpty ? " " : code.replacingOccurrences(of: "\n", with: "\u{2028}"))], self.code, look, spacing: 0, blocks: [block], lineBreak: .byCharWrapping)
+        case .equation(let latex):
+            return equation(latex, look)
+        case .table(let header, let rows):
+            return table(header, rows, look)
+        case .rule:
+            let block = NSTextBlock()
+            block.setContentWidth(100, type: .percentageValueType)
+            block.setWidth(1, type: .absoluteValueType, for: .border, edge: .minY)
+            block.setBorderColor(look.line.nsColor)
+            block.setWidth(6, type: .absoluteValueType, for: .margin, edge: .minY)
+            return line([.init(text: " ")], TextStyle(face: .sans, size: 4, weight: .regular, lineHeight: 6), look, spacing: 0, blocks: [block])
+        }
+    }
+
+    private static func paragraph(_ style: TextStyle, spacing: CGFloat, above: CGFloat = 0, blocks: [NSTextBlock] = [], lineBreak: NSLineBreakMode = .byWordWrapping) -> NSMutableParagraphStyle {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = style.extraLeading
+        paragraph.paragraphSpacing = spacing
+        paragraph.paragraphSpacingBefore = above
+        paragraph.textBlocks = blocks
+        paragraph.lineBreakMode = lineBreak
+        return paragraph
+    }
+
+    private static func line(
+        _ spans: [ChatMarkdown.Span], _ style: TextStyle, _ look: ChatLook, ink: RGB? = nil, spacing: CGFloat, above: CGFloat = 0,
+        blocks: [NSTextBlock] = [], lineBreak: NSLineBreakMode = .byWordWrapping
+    ) -> NSAttributedString {
+        let text = NSMutableAttributedString(attributedString: words(spans, style, look, ink: ink))
+        text.append(NSAttributedString(string: "\n", attributes: [.font: style.nsFont]))
+        text.addAttribute(.paragraphStyle, value: paragraph(style, spacing: spacing, above: above, blocks: blocks, lineBreak: lineBreak), range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
+    private static func item(_ level: Int, _ mark: String?, _ spans: [ChatMarkdown.Span], _ look: ChatLook, spacing: CGFloat) -> NSAttributedString {
+        let text = NSMutableAttributedString(string: "\(mark ?? (level % 2 == 0 ? "•" : "◦"))\t", attributes: [.font: body.nsFont, .foregroundColor: look.faded.nsColor])
+        text.append(words(spans, body, look))
+        text.append(NSAttributedString(string: "\n", attributes: [.font: body.nsFont]))
+        let style = paragraph(body, spacing: spacing), start = CGFloat(level) * 16, indent = start + (mark == nil ? 14 : 20 + CGFloat(max(0, (mark?.count ?? 0) - 2)) * 8)
+        style.firstLineHeadIndent = start
+        style.headIndent = indent
+        style.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
+        text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
+    private static func equation(_ latex: String, _ look: ChatLook) -> NSAttributedString {
+        guard let art = EquationArt.drawn(latex, size: 17, ink: look.ink, isInline: false) else {
+            // Shown as it's written, for as long as it's only half there or if it can't be drawn.
+            return set(.code(latex), look, before: nil)
+        }
+        let text = NSMutableAttributedString(attributedString: attachment(art, latex, side: 0))
+        text.append(NSAttributedString(string: "\n"))
+        let style = paragraph(body, spacing: gap, above: 3)
+        style.alignment = .center
+        text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
+    private static func table(_ header: [[ChatMarkdown.Span]], _ rows: [[[ChatMarkdown.Span]]], _ look: ChatLook) -> NSAttributedString {
+        let result = NSMutableAttributedString(), table = NSTextTable(), style = TextStyle.bodySmall
+        table.numberOfColumns = max(1, header.count)
+        table.collapsesBorders = true
+        table.hidesEmptyCells = false
+        for (index, row) in ([header] + rows).enumerated() {
+            for (column, spans) in row.enumerated() {
+                let cell = NSTextTableBlock(table: table, startingRow: index, rowSpan: 1, startingColumn: column, columnSpan: 1)
+                cell.setWidth(1, type: .absoluteValueType, for: .border)
+                cell.setBorderColor(look.line.nsColor)
+                cell.setWidth(6, type: .absoluteValueType, for: .padding)
+                if index == 0 { cell.backgroundColor = look.codeBack.nsColor }
+                let said = index == 0 ? spans.map { span in var span = span; span.isBold = true; return span } : spans
+                result.append(line(said, style, look, spacing: 0, blocks: [cell]))
+            }
+        }
+        // Keeps what follows from being taken into the last cell.
+        result.append(NSAttributedString(string: "\n", attributes: [.font: NSFont.systemFont(ofSize: 4), .paragraphStyle: paragraph(style, spacing: 0)]))
+        return result
+    }
+
+    // MARK: Words
+
+    private static func words(_ spans: [ChatMarkdown.Span], _ style: TextStyle, _ look: ChatLook, ink: RGB? = nil) -> NSAttributedString {
+        let result = NSMutableAttributedString(), ink = ink ?? look.ink
+        for span in spans {
+            var style = style
+            if span.isBold { style.weight = .bold }
+            style.isItalic = span.isItalic
+            var attributes: [NSAttributedString.Key: Any] = [.font: style.nsFont, .foregroundColor: ink.nsColor]
+            switch span.kind {
+            case .text:
+                break
+            case .code:
+                style.face = .mono
+                style.size = (style.size * 0.88).rounded()
+                style.isItalic = false
+                attributes[.font] = style.nsFont
+                attributes[.backgroundColor] = look.codeBack.nsColor
+            case .link(let url):
+                attributes[.link] = url
+                attributes[.foregroundColor] = look.link.nsColor
+            case .equation:
+                let size = style.size * 1.12
+                let art = EquationArt.drawn(span.text, size: size, ink: ink, isInline: true) ?? .source(span.text, size: size, ink: look.faded)
+                result.append(attachment(art, span.text, side: 1.5))
+                continue
+            }
+            // Within a paragraph, a new line is only that.
+            result.append(NSAttributedString(string: span.text.replacingOccurrences(of: "\n", with: "\u{2028}"), attributes: attributes))
+        }
+        return result
+    }
+
+    private static func attachment(_ art: EquationArt, _ source: String, side: CGFloat) -> NSAttributedString {
+        // Letters can reach a little out of their own space.
+        let room: CGFloat = 1, size = CGSize(width: ceil(art.width + 2 * side), height: ceil(art.height + 2 * room))
+        let image = NSImage(size: size, flipped: true) { _ in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            art.draw(at: CGPoint(x: side, y: art.ascent + room), in: context)
+            return true
+        }
+        image.cacheMode = .never
+        image.accessibilityDescription = "equation, \(Latex.spoken(source))"
+        let attachment = EquationAttachment()
+        attachment.image = image
+        attachment.bounds = CGRect(x: 0, y: -(art.descent + room), width: size.width, height: size.height)
+        let text = NSMutableAttributedString(attachment: attachment)
+        text.addAttribute(latex, value: source, range: NSRange(location: 0, length: text.length))
+        return text
+    }
+
+    /// A stretch of an answer as plain text, with its equations as LaTeX.
+    static func plain(_ text: NSAttributedString) -> String {
+        var result = ""
+        text.enumerateAttribute(latex, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            result += (value as? String).map { "$\($0)$" } ?? text.attributedSubstring(from: range).string
+        }
+        return result.replacingOccurrences(of: "\u{2028}", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+private extension ChatMarkdown.Part {
+    var isItem: Bool { if case .item = self { true } else { false } }
+    /// Drawn in a box, which needs its last line's break.
+    var isBoxed: Bool {
+        switch self {
+        case .code, .table, .quote, .rule: true
+        default: false
+        }
+    }
+}
+
+/// One that's wider than the panel is made to fit.
+private final class EquationAttachment: NSTextAttachment {
+    override func attachmentBounds(for textContainer: NSTextContainer?, proposedLineFragment line: CGRect, glyphPosition position: CGPoint, characterIndex: Int) -> CGRect {
+        guard line.width > 1, bounds.width > line.width else { return bounds }
+        let scale = line.width / bounds.width
+        return CGRect(x: 0, y: bounds.minY * scale, width: bounds.width * scale, height: bounds.height * scale)
+    }
+}
+
+/// The box behind code.
+private final class RoundedBlock: NSTextBlock {
+    private let fill: NSColor
+
+    init(_ fill: NSColor) {
+        self.fill = fill
+        super.init()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func drawBackground(withFrame frame: NSRect, in view: NSView?, characterRange: NSRange, layoutManager: NSLayoutManager) {
+        fill.setFill()
+        let margin = width(for: .margin, edge: .maxY)
+        NSBezierPath(roundedRect: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(0, frame.height - margin)), xRadius: 8, yRadius: 8).fill()
+    }
+}
+
+// MARK: - On screen
+
+/// An answer that can be selected, copied and quoted, but not changed.
+struct ChatText: NSViewRepresentable {
+    let markdown: String
+    let look: ChatLook
+    /// Called with what's selected, or `nil` once nothing is.
+    var onSelect: (String?) -> Void = { _ in }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> AnswerView {
+        let view = AnswerView()
+        view.delegate = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ view: AnswerView, context: Context) {
+        context.coordinator.onSelect = onSelect
+        view.show(markdown, look)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: AnswerView, context: Context) -> CGSize? {
+        let width = proposal.width.map { $0.isFinite ? max(40, $0) : 380 } ?? 380
+        return CGSize(width: width, height: view.height(for: width))
+    }
+
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var onSelect: (String?) -> Void = { _ in }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? AnswerView else { return }
+            onSelect(view.selectedText)
+        }
+    }
+
+    final class AnswerView: NSTextView {
+        private var shown: (markdown: String, look: ChatLook)?
+        private var known: (width: CGFloat, height: CGFloat)?
+        /// The view doesn't hold on to it by itself.
+        private var ownStorage: NSTextStorage?
+
+        init() {
+            // The first text system, as only it has tables.
+            let storage = NSTextStorage(), layout = NSLayoutManager(), container = NSTextContainer(size: CGSize(width: 380, height: CGFloat.greatestFiniteMagnitude))
+            storage.addLayoutManager(layout)
+            layout.addTextContainer(container)
+            container.lineFragmentPadding = 0
+            container.widthTracksTextView = true
+            super.init(frame: .zero, textContainer: container)
+            ownStorage = storage
+            isEditable = false
+            isSelectable = true
+            drawsBackground = false
+            textContainerInset = .zero
+            isVerticallyResizable = false
+            isAutomaticLinkDetectionEnabled = false
+        }
+
+        override init(frame: NSRect, textContainer: NSTextContainer?) { super.init(frame: frame, textContainer: textContainer) }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+        func show(_ markdown: String, _ look: ChatLook) {
+            guard shown?.markdown != markdown || shown?.look != look else { return }
+            shown = (markdown, look)
+            known = nil
+            linkTextAttributes = [.foregroundColor: look.link.nsColor, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
+            selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]
+            textStorage?.setAttributedString(ChatTypeset.text(markdown, look))
+            setAccessibilityLabel("Tutor's answer")
+        }
+
+        func height(for width: CGFloat) -> CGFloat {
+            if let known, known.width == width { return known.height }
+            guard let layoutManager, let textContainer else { return 0 }
+            if textContainer.size.width != width { textContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude) }
+            layoutManager.ensureLayout(for: textContainer)
+            let height = ceil(layoutManager.usedRect(for: textContainer).height)
+            known = (width, height)
+            return height
+        }
+
+        var selectedText: String? {
+            let range = selectedRange()
+            guard range.length > 0, let textStorage, NSMaxRange(range) <= textStorage.length else { return nil }
+            let text = ChatTypeset.plain(textStorage.attributedSubstring(from: range))
+            return text.isEmpty ? nil : text
+        }
+
+        override func copy(_ sender: Any?) {
+            guard let selectedText else { return }
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(selectedText, forType: .string)
+        }
+
+        // The list it's in scrolls, not this.
+        override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+    }
+}

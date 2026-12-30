@@ -263,6 +263,45 @@ final class BackupTests {
         #expect(settings.string(forKey: Appearance.storageKey) == "light" && settings.string(forKey: SavedColors.storageKey) == "#112233")
     }
 
+    @Test func chatsWithTheTutorComeBackToo() async throws {
+        var chat = TutorChat(title: "Trees", model: "m", startedOn: clock.now)
+        chat.messages = [.init(sender: .you, text: "Why?", date: clock.now)]
+        var store = open()
+        store.finishReview()
+        store.chats.save(chat)
+        settings.set(TutorModel.neon.rawValue, forKey: TutorModel.storageKey)
+        settings.set(5.0, forKey: TutorSpending.limitKey)
+        pass(days: 1)
+        store = open()
+        let backup = try #require(backups.first)
+        store.chats.delete(chat.id)
+        store.chats.save(TutorChat(title: "Later", model: "m", startedOn: clock.now))
+        settings.removeObject(forKey: TutorModel.storageKey)
+        settings.set(0.0, forKey: TutorSpending.limitKey)
+        // The way one from another Mac is brought over.
+        let fetched = try backup.fetched()
+        defer { try? FileManager.default.removeItem(at: fetched.folder.deletingLastPathComponent()) }
+        try store.restore(fetched)
+        #expect(store.chats.all == [chat] && open().chats.all == [chat])
+        #expect(TutorModel.current(in: settings) == .neon && settings.double(forKey: TutorSpending.limitKey) == 5)
+
+        // One from before there were any chats leaves them.
+        try FileManager.default.removeItem(at: backup.chats)
+        try store.restore(backup)
+        #expect(store.chats.all == [chat])
+    }
+
+    @Test func aBackupFromBeforeAnyChatWasWrittenHasNone() throws {
+        open().finishReview()
+        pass(days: 1)
+        let store = open(), backup = try #require(backups.first)
+        store.chats.save(TutorChat(title: "Later", model: "m", startedOn: clock.now))
+        try store.restore(backup)
+        #expect(store.chats.all.isEmpty)
+        try store.restore(try #require(backups.first))
+        #expect(store.chats.all.map(\.title) == ["Later"])
+    }
+
     /// The list is only as wide as what's in it, so without any backups it squeezed this onto three lines.
     @Test func theMessageForNoBackupsIsOnOneLine() async throws {
         FontLibrary.registerBundledFonts()
