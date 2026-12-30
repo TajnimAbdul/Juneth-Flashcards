@@ -143,7 +143,7 @@ final class Craft {
         settings.data(forKey: Self.toolsKey).flatMap { try? JSONDecoder().decode([KnownTool].self, from: $0) } ?? []
     }
 
-    /// As they're described to Gemini. None while it isn't connected.
+    /// As they're described to the model. None while it isn't connected.
     var tools: [Value] {
         guard state == .connected else { return [] }
         return known.map {
@@ -218,26 +218,9 @@ nonisolated final class SignInDoor: @unchecked Sendable {
     private static let patience = Duration.seconds(300)
 
     init() async throws {
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
-        let listener = try NWListener(using: parameters)
         let (visits, knock) = AsyncStream.makeStream(of: URL.self)
+        let (listener, port) = try await NWListener.onThisMac(queue: Self.queue) { Self.greet($0, knock) }
         (self.listener, self.visits, self.knock) = (listener, visits, knock)
-        listener.newConnectionHandler = { Self.greet($0, knock) }
-        let port: UInt16 = try await withCheckedThrowingContinuation { done in
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    listener.stateUpdateHandler = nil
-                    done.resume(returning: listener.port?.rawValue ?? 0)
-                case .failed(let error), .waiting(let error):
-                    listener.stateUpdateHandler = nil
-                    done.resume(throwing: error)
-                default: break
-                }
-            }
-            listener.start(queue: Self.queue)
-        }
         address = URL(string: "http://127.0.0.1:\(port)/callback")!
     }
 

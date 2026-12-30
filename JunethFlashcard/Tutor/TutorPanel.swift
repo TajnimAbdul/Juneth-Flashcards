@@ -91,6 +91,8 @@ struct TutorPanel: View {
         .accessibilityLabel("Tutor")
     }
 
+    private var chatModel: TutorModel { TutorModel(rawValue: conversation.chat.model) ?? .standard }
+
     // MARK: Top
 
     private var header: some View {
@@ -206,7 +208,16 @@ struct TutorPanel: View {
                 .textStyle(.bodySmall)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Spacing.sm) {
-                Button { conversation.tryAgain() } label: { small("Try again") }
+                switch conversation.offer {
+                case .geminiForVideo:
+                    Button { conversation.askGemini() } label: { small("Use Gemini") }
+                    Button { conversation.tryAgain() } label: { small("Ask Claude anyway") }
+                case .gemini:
+                    Button { conversation.tryAgain() } label: { small("Try again") }
+                    Button { conversation.askGemini() } label: { small("Use Gemini") }
+                case nil:
+                    Button { conversation.tryAgain() } label: { small("Try again") }
+                }
                 if problem.contains("settings") { Button(action: openSettings) { small("Open settings") } }
             }
             .buttonStyle(.plain)
@@ -254,7 +265,7 @@ struct TutorPanel: View {
     private var commandMenu: some View {
         ZStack {
             if commands.isOpen {
-                SlashMenuSheet(commands: commands.commands, selected: commands.selected, palette: look.palette, highlight: commands.highlight, choose: run) {
+                SlashMenuSheet(commands: commands.commands, selected: commands.selected, palette: look.palette, highlight: commands.highlight, choose: run, visibleRows: 9) {
                     if case .model(let model) = $0 { ElementSymbol(model: model, size: 13) } else if let symbol = $0.symbol { Image(systemName: symbol) }
                 } name: { command in
                     HStack(spacing: 0) {
@@ -286,6 +297,7 @@ struct TutorPanel: View {
 
     private var composer: some View {
         @Bindable var conversation = conversation
+        commands.models = tutor.models
         let shape = RoundedRectangle(cornerRadius: 20)
         return VStack(alignment: .leading, spacing: 10) {
             if let quote = conversation.draftQuote {
@@ -361,9 +373,9 @@ struct TutorPanel: View {
 
     /// The model, and what the chat has cost. Both the model and the monthly limit are in the settings.
     private var modelButton: some View {
-        let name = TutorModel(rawValue: conversation.chat.model)?.name ?? "", cost = conversation.chat.cost
+        let name = chatModel.name, cost = conversation.chat.cost
         return Button(action: openSettings) {
-            Text(cost > 0 ? "\(name) · \(cost.dollarText)" : name)
+            Text(chatModel.isClaude ? "\(name) · Claude plan" : cost > 0 ? "\(name) · \(cost.dollarText)" : name)
                 .textStyle(.labelSmall)
                 .foregroundStyle(look.muted)
                 .lineLimit(1)
@@ -373,7 +385,9 @@ struct TutorPanel: View {
                 .background(look.field, in: .capsule)
         }
         .buttonStyle(.plain)
-        .help("Write / to switch models, or choose one in the settings. The cost is what this chat costs on Gemini's paid tier; on the free tier, it's free.")
+        .help("Write / to switch models, or choose one in the settings. " + (chatModel.isClaude
+            ? "Claude's answers count towards the limits of your Claude plan."
+            : "The cost is what this chat costs on Gemini's paid tier; on the free tier, it's free."))
     }
 
     private func remove(_ name: String, action: @escaping () -> Void) -> some View {
@@ -629,7 +643,7 @@ private struct TutorWelcome: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
-            if tutor.key.ending == nil {
+            if tutor.key.ending == nil, TutorModel(rawValue: tutor.conversation.chat.model)?.isClaude != true {
                 Text("The tutor needs a Gemini API key").textStyle(.title)
                 Text("Google makes one for you in AI Studio, and there's a free tier. You have to be 18 or over. What you write, and the cards you ask about, are sent to Google.")
                     .textStyle(.bodySmall)
@@ -689,7 +703,11 @@ private struct ChatList: View {
             Text(chat.title.isEmpty ? "Chat" : chat.title).textStyle(.labelLarge).lineLimit(1)
             HStack(spacing: 0) {
                 Text(chat.lastOn, format: .relative(presentation: .named)).lineLimit(1)
-                if chat.cost > 0 { Text(" · \(chat.cost.dollarText)") }
+                if TutorModel(rawValue: chat.model)?.isClaude == true {
+                    Text(" · Claude plan")
+                } else if chat.cost > 0 {
+                    Text(" · \(chat.cost.dollarText)")
+                }
             }
             .textStyle(.labelSmall)
             .foregroundStyle(look.muted)

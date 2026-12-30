@@ -6,7 +6,7 @@ nonisolated enum ChatCommand: Hashable, Sendable {
     case usage, file
     case model(TutorModel)
 
-    static let all: [ChatCommand] = [.usage, .file] + TutorModel.allCases.map(ChatCommand.model)
+    static func all(_ models: [TutorModel]) -> [ChatCommand] { [.usage, .file] + models.map(ChatCommand.model) }
 
     var name: String {
         switch self {
@@ -30,14 +30,14 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         switch self {
         case .usage: ["cost", "credits", "spending", "limit"]
         case .file: ["picture", "image", "photo", "attach"]
-        // Without the "Gemini" that they all start with.
+        // Without the "Gemini" or "Claude" that they start with.
         case .model(let model): ["model"] + model.name.lowercased().split(separator: " ").dropFirst().map(String.init)
         }
     }
 
     /// Commands whose names start with what was typed, then those known by another word that does.
-    static func matching(_ query: String) -> [ChatCommand] {
-        let query = query.lowercased()
+    static func matching(_ query: String, models: [TutorModel] = TutorModel.gemini) -> [ChatCommand] {
+        let query = query.lowercased(), all = all(models)
         let named = all.filter { $0.name.lowercased().hasPrefix(query) }
         return named + all.filter { command in !named.contains(command) && command.aliases.contains { $0.hasPrefix(query) } }
     }
@@ -52,6 +52,8 @@ final class ChatCommands {
     /// Where the `/` is. It stays while nothing matches, so the menu is back once enough has been deleted.
     @ObservationIgnored private var start: Int?
     @ObservationIgnored weak var field: NSTextView?
+    /// Those that can be switched to.
+    @ObservationIgnored var models = TutorModel.gemini
 
     var isOpen: Bool { !commands.isEmpty }
 
@@ -67,7 +69,7 @@ final class ChatCommands {
     func follow() {
         guard let start else { return }
         guard let field, let query = query(in: field, after: start) else { return close() }
-        let matches = ChatCommand.matching(query)
+        let matches = ChatCommand.matching(query, models: models)
         guard matches != commands else { return }
         (commands, selected) = (matches, 0)
         announce()

@@ -14,7 +14,7 @@ struct SlashMenuView: View {
 
     static let width: CGFloat = 245
     static let row: CGFloat = 32
-    private static let visibleRows = 8
+    static let visibleRows = 8
     static let padding: CGFloat = 6
     /// The clear glass that shows around the sheet the commands are on.
     static let rim: CGFloat = 4
@@ -42,7 +42,7 @@ struct SlashMenuView: View {
         return menu.anchor.offsetBy(dx: block.minX, dy: block.minY)
     }
 
-    static func height(_ rows: Int) -> CGFloat {
+    static func height(_ rows: Int, of visibleRows: Int = visibleRows) -> CGFloat {
         // Half a row more shows there is something to scroll to.
         let shown = rows > visibleRows ? CGFloat(visibleRows) + 0.5 : CGFloat(rows)
         return shown * row + 2 * (padding + rim)
@@ -97,6 +97,8 @@ struct SlashMenuSheet<Command: Hashable, Icon: View, Name: View>: View {
     let palette: StudyPalette
     let highlight: (Int) -> Void
     let choose: (Command) -> Void
+    /// With more, it scrolls.
+    var visibleRows = SlashMenuView.visibleRows
     @ViewBuilder let icon: (Command) -> Icon
     @ViewBuilder let name: (Command) -> Name
 
@@ -106,7 +108,7 @@ struct SlashMenuSheet<Command: Hashable, Icon: View, Name: View>: View {
             // other and the ones just added. Grouped, they still move as one with the top of a menu above its line.
             .transaction { $0.animation = nil }
             .geometryGroup()
-            .menuGlass(palette, width: SlashMenuView.width, height: SlashMenuView.height(commands.count))
+            .menuGlass(palette, width: SlashMenuView.width, height: SlashMenuView.height(commands.count, of: visibleRows))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Commands")
             .animation(PageEditor.spring, value: commands)

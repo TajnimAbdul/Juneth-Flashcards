@@ -19,7 +19,7 @@ struct JunethFlashcardApp: App {
         let store = LibraryStore(fileURL: AppInfo.isRunningTests ? nil : LibraryStore.defaultFileURL)
         _store = State(initialValue: store)
         guard !AppInfo.isRunningTests else { return }
-        _tutor = State(initialValue: Tutor(store: store, key: .shared))
+        _tutor = State(initialValue: Tutor(store: store, key: .shared, claude: .standard))
         LibraryLink.listen { LibraryTools(store: store).run($0) }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { store.prepareToQuit() }

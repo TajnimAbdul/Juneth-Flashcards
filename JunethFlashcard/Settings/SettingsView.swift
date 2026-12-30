@@ -215,6 +215,7 @@ private struct BackupSettings: View {
 /// The learner's notes in Craft, which the tutor can read once they're connected.
 private struct CraftRow: View {
     let craft: Craft
+    let hasClaude: Bool
 
     @State private var link = ""
 
@@ -252,7 +253,7 @@ private struct CraftRow: View {
         switch craft.state {
         case .off: "Lets the tutor read your notes and make cards from them. In Craft, open Imagine and make an MCP connection."
         case .connecting: "Sign in to Craft in your browser, then come back here."
-        case .connected: "Connected. The tutor can read your notes, but not change them. What it reads goes to Google."
+        case .connected: "Connected. The tutor can read your notes, but not change them. What it reads goes to Google\(hasClaude ? ", or to Anthropic if Claude reads it" : "")."
         case .failed(let problem): problem
         }
     }
@@ -290,9 +291,10 @@ private struct TutorSettings: View {
             Text(problem ?? "")
         }
 
-        if let tutor { CraftRow(craft: tutor.craft) }
-        SettingRow(title: "Model", detail: "\(model.detail) New chats use it.") {
-            ChoiceMenu(name: "Model", choices: TutorModel.allCases, choice: $model) { $0.name }
+        if let tutor { CraftRow(craft: tutor.craft, hasClaude: tutor.models.contains(where: \.isClaude)) }
+        let models = tutor?.models ?? TutorModel.gemini, chosen = models.contains(model) ? model : .standard
+        SettingRow(title: "Model", detail: "\(chosen.detail) New chats use it.") {
+            ChoiceMenu(name: "Model", choices: models, choice: Binding { chosen } set: { model = $0 }) { $0.name }
         }
         SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. The free tier is free.") {
             ChoiceMenu(name: "Monthly limit", choices: TutorSpending.limits, choice: $limit, title: TutorSpending.text)

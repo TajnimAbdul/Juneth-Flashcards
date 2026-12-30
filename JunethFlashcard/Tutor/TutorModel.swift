@@ -1,15 +1,22 @@
 import Foundation
 
-/// The Gemini models the learner can choose from, with what they cost on the paid tier. The prices are from
-/// ai.google.dev/gemini-api/docs/pricing, in December 2026.
+/// The models the learner can choose from, with what Gemini's cost on the paid tier. The prices are from
+/// ai.google.dev/gemini-api/docs/pricing, in December 2026. Claude's go by the learner's own Claude plan.
 nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
     case helium = "gemini-helium"
     case hydrogen = "gemini-4-hydrogen"
     case neon = "gemini-4-neon"
     case carbon = "gemini-4-carbon"
+    case haiku = "claude-haiku"
+    case sonnet = "claude-sonnet"
+    case opus = "claude-opus"
 
     static let storageKey = "tutorModel"
     static let standard = TutorModel.helium
+    static let gemini: [TutorModel] = [.helium, .hydrogen, .neon, .carbon]
+    static let claude: [TutorModel] = [.haiku, .sonnet, .opus]
+
+    var isClaude: Bool { Self.claude.contains(self) }
 
     var id: Self { self }
 
@@ -19,16 +26,22 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         case .hydrogen: "Gemini Hydrogen"
         case .neon: "Gemini Neon"
         case .carbon: "Gemini Carbon"
+        case .haiku: "Claude Haiku"
+        case .sonnet: "Claude Sonnet"
+        case .opus: "Claude Opus"
         }
     }
 
-    /// The symbol of the element it's named after.
+    /// The symbol of the element it's named after. Claude's aren't named after one, so theirs only look like it.
     var element: String {
         switch self {
         case .helium: "He"
         case .hydrogen: "H"
         case .neon: "Ne"
         case .carbon: "C"
+        case .haiku: "Ha"
+        case .sonnet: "So"
+        case .opus: "Op"
         }
     }
 
@@ -38,6 +51,9 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         case .hydrogen: "Google's everyday model. Works on the free tier."
         case .neon: "Better at hard problems. Costs twice as much as Helium, on the paid tier only."
         case .carbon: "Google's strongest at reasoning. The dearest, on the paid tier only."
+        case .haiku: "The fastest Claude. Uses the least of your Claude plan. What you ask goes to Anthropic."
+        case .sonnet: "Anthropic's everyday model. Uses your Claude plan. What you ask goes to Anthropic."
+        case .opus: "The strongest Claude. Uses the most of your Claude plan. What you ask goes to Anthropic."
         }
     }
 
@@ -47,6 +63,7 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         case .helium, .hydrogen: (1.5, 0.075, 7.5)
         case .neon: (3, 0.15, 15)
         case .carbon: (4, 0.2, 20)
+        case .haiku, .sonnet, .opus: (0, 0, 0)
         }
     }
 
@@ -63,8 +80,9 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
             + Double(usage.output + usage.thought) * prices.output) / 1_000_000
     }
 
-    static func current(in defaults: UserDefaults) -> TutorModel {
-        defaults.string(forKey: storageKey).flatMap(TutorModel.init) ?? standard
+    /// The one the learner chose, unless it's Claude and that isn't set up on this Mac.
+    static func current(in defaults: UserDefaults, from offered: [TutorModel] = gemini) -> TutorModel {
+        defaults.string(forKey: storageKey).flatMap(TutorModel.init).flatMap { offered.contains($0) ? $0 : nil } ?? standard
     }
 }
 

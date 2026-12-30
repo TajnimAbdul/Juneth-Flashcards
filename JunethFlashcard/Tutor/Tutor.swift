@@ -10,6 +10,7 @@ final class Tutor {
     let spending: TutorSpending
     @ObservationIgnored let settings: UserDefaults
     @ObservationIgnored let gemini: Gemini
+    @ObservationIgnored let claude: ClaudeCode
     @ObservationIgnored let now: () -> Date
     let craft: Craft
     let prerequisites: PrerequisiteFinder
@@ -23,12 +24,12 @@ final class Tutor {
     @ObservationIgnored private var open: [TutorChat.ID: Conversation] = [:]
 
     init(
-        store: LibraryStore, key: TutorKey, settings: UserDefaults = .standard, gemini: Gemini = Gemini(), craft: Craft? = nil,
+        store: LibraryStore, key: TutorKey, settings: UserDefaults = .standard, gemini: Gemini = Gemini(), claude: ClaudeCode = .none, craft: Craft? = nil,
         duplicates: DuplicateFinder = .onDevice, videoExists: @escaping (Video) async -> Bool = { await YouTube.shared.details(of: $0) != nil },
         now: @escaping () -> Date = { .now }
     ) {
         (self.store, self.key, self.settings, self.gemini, self.now) = (store, key, settings, gemini, now)
-        (self.duplicates, self.videoExists) = (duplicates, videoExists)
+        (self.claude, self.duplicates, self.videoExists) = (claude, duplicates, videoExists)
         self.craft = craft ?? Craft(keychain: Craft.standardKeychain, settings: settings)
         spending = TutorSpending(settings: settings)
         prerequisites = PrerequisiteFinder(store: store, key: key, spending: spending, gemini: gemini, now: now)
@@ -40,6 +41,14 @@ final class Tutor {
             store.chats.delete(chat.id)
         }
     }
+
+    // MARK: Models
+
+    /// Those the learner can choose. Claude's only show if its script is in place.
+    var models: [TutorModel] { TutorModel.gemini + (claude.isInPlace() ? TutorModel.claude : []) }
+
+    /// The one that new chats have.
+    var currentModel: TutorModel { TutorModel.current(in: settings, from: models) }
 
     // MARK: Google Search
 
@@ -81,7 +90,7 @@ final class Tutor {
     private func fresh(_ card: Card.ID?) -> TutorChat {
         // One that's still empty will do.
         if conversation.chat.messages.isEmpty, conversation.chat.cardID == card, !conversation.chat.model.isEmpty { return conversation.chat }
-        return TutorChat(cardID: card, title: card.flatMap(store.card)?.title ?? "New chat", model: TutorModel.current(in: settings).rawValue, startedOn: now())
+        return TutorChat(cardID: card, title: card.flatMap(store.card)?.title ?? "New chat", model: currentModel.rawValue, startedOn: now())
     }
 
     private func isToday(_ chat: TutorChat) -> Bool {
@@ -128,6 +137,15 @@ final class Conversation: Identifiable {
     private(set) var activity: String?
     /// What the learner has to decide on before the tutor goes on.
     private(set) var question: Question?
+    /// What else can be done about what went wrong.
+    private(set) var offer: Offer?
+
+    enum Offer {
+        /// Claude couldn't answer, so Gemini could.
+        case gemini
+        /// Claude can answer, but without seeing the video.
+        case geminiForVideo
+    }
 
     struct Question: Identifiable, Equatable {
         let id = UUID()
@@ -143,6 +161,19 @@ final class Conversation: Identifiable {
     @ObservationIgnored weak var tutor: Tutor?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var decision: CheckedContinuation<Bool, Never>?
+    // For Claude, whose calls come one by one while it's still answering.
+    /// Which answer it is, so that a call for one that was stopped does nothing.
+    @ObservationIgnored private var answerNumber = 0
+    @ObservationIgnored private var lastCall: Task<ToolReply, Never>?
+    /// What it has done for this answer.
+    @ObservationIgnored private var toolsUsed: [Value] = []
+    /// What its message wants to delete, which is asked about all at once, and what the learner said.
+    @ObservationIgnored private var deletions: [ToolCall] = []
+    @ObservationIgnored private var mayDelete: Bool?
+    @ObservationIgnored private var isAsking = false
+    /// What its searches gave, where a real link can come from.
+    @ObservationIgnored private var found = ""
+    @ObservationIgnored private var hasWarnedOfVideo = false
     /// How often the tutor can use its tools for one answer.
     private static let mostRounds = 30
     /// Gemini takes no more in one request.
@@ -154,7 +185,7 @@ final class Conversation: Identifiable {
 
     init(_ chat: TutorChat) { self.chat = chat }
 
-    /// Switches this chat to another model, and new ones too. Gemini reads what another of its models said before.
+    /// Switches this chat to another model, and new ones too. It reads what the others said before.
     func use(_ model: TutorModel) {
         chat.model = model.rawValue
         tutor?.settings.set(model.rawValue, forKey: TutorModel.storageKey)
@@ -165,7 +196,7 @@ final class Conversation: Identifiable {
     /// Takes the model from the settings, until something is written.
     func catchUp() {
         guard let tutor, chat.messages.isEmpty else { return }
-        let model = TutorModel.current(in: tutor.settings).rawValue
+        let model = tutor.currentModel.rawValue
         if chat.model != model { chat.model = model }
     }
 
@@ -201,6 +232,7 @@ final class Conversation: Identifiable {
         let quote = message.quote.map { "About this part of your answer:\n> \($0.replacingOccurrences(of: "\n", with: "\n> "))\n\n" } ?? ""
         content.append(Gemini.text(quote + (message.text.isEmpty ? "(Only a picture.)" : message.text)))
 
+        hasWarnedOfVideo = false
         if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
         // They've read the plan, whatever they say to it.
         if chat.messages.last?.plan.isEmpty == false { chat.isPlanSeen = true }
@@ -216,6 +248,13 @@ final class Conversation: Identifiable {
         run()
     }
 
+    /// Has Gemini answer in this chat after Claude couldn't. New chats keep their model.
+    func askGemini() {
+        guard case .failed = state else { return }
+        chat.model = TutorModel.standard.rawValue
+        run()
+    }
+
     /// Keeps what was written so far.
     func stop() {
         task?.cancel()
@@ -223,7 +262,7 @@ final class Conversation: Identifiable {
         decide(false)
         guard isAnswering else { return }
         if !reply.isEmpty || !notes.isEmpty {
-            // Gemini only takes back its own steps whole, so it's told in words.
+            // The models only take back their own steps whole, so they're told in words.
             let done = notes.isEmpty ? "" : "\nBefore that, you did this: \(notes.map(\.text).joined(separator: ", "))."
             chat.steps.append(Gemini.input([Gemini.text("<app>\nThe learner stopped your answer here:\n\(reply)\(done)\n</app>")]))
         }
@@ -245,7 +284,7 @@ final class Conversation: Identifiable {
     // MARK: Answering
 
     private func run() {
-        (state, reply) = (.thinking, "")
+        (state, reply, offer) = (.thinking, "", nil)
         task = Task { [weak self] in
             do {
                 try await self?.answer()
@@ -257,9 +296,10 @@ final class Conversation: Identifiable {
         }
     }
 
-    /// Asks Gemini, and does what it asks for in the app, until it has nothing more to ask for.
+    /// Asks the model, and does what it asks for in the app, until it has nothing more to ask for.
     private func answer() async throws {
         guard let tutor else { return }
+        if let model = TutorModel(rawValue: chat.model), model.isClaude { return try await answer(with: model, tutor) }
         guard let key = try await tutor.key.readForUse() else {
             throw Gemini.Failure.other("Add your Gemini API key in the settings first.")
         }
@@ -271,9 +311,7 @@ final class Conversation: Identifiable {
                 chat.steps += turn.steps
                 if turn.isCutShort { reply += "\n\n*The answer was too long, and stops here.*" }
                 guard !reply.isEmpty || !notes.isEmpty || !plan.isEmpty else { throw Gemini.Failure.other("Gemini didn't say anything. Try again.") }
-                reply = await LinkCheck.clean(reply, isGrounded: !sources.isEmpty, known: known(tutor.store), videoExists: tutor.videoExists)
-                try Task.checkCancellation()
-                return finish()
+                return try await close(tutor, isGrounded: !sources.isEmpty)
             }
             let results = await use(tutor, calls)
             // `stop` has told Gemini about them in words.
@@ -285,11 +323,97 @@ final class Conversation: Identifiable {
         throw Gemini.Failure.other("The tutor couldn't finish this. Try asking for less at once.")
     }
 
+    /// Takes out links that may be made up, and puts the answer among the messages.
+    private func close(_ tutor: Tutor, isGrounded: Bool) async throws {
+        reply = await LinkCheck.clean(reply, isGrounded: isGrounded, known: known(tutor.store) + "\n" + found, videoExists: tutor.videoExists)
+        try Task.checkCancellation()
+        finish()
+    }
+
+    // MARK: Claude
+
+    /// Asks Claude, which does all its rounds by itself and asks the app for its tools in the meantime.
+    private func answer(with model: TutorModel, _ tutor: Tutor) async throws {
+        guard tutor.claude.isInPlace() else { throw ClaudeCode.Failure.notSetUp }
+        if !hasWarnedOfVideo, chat.steps.last.map(Self.hasVideo) == true {
+            hasWarnedOfVideo = true
+            throw ClaudeCode.Failure.video
+        }
+        try await tellPrerequisites(tutor)
+        answerNumber += 1
+        let number = answerNumber
+        (toolsUsed, deletions, mayDelete, isAsking, found, lastCall) = ([], [], nil, false, "", nil)
+        let request = ClaudeCode.Request(
+            model: String(model.rawValue.dropFirst("claude-".count)),
+            instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings), isClaude: true),
+            content: ClaudeSteps.content(chat.steps) { tutor.store.pictures.toSend($0, takesHEIC: false) },
+            tools: TutorTools.all + tutor.craft.tools
+        )
+        let answer = tutor.claude.answer(request) { [weak self] call in
+            await self?.use(call, for: number) ?? ToolReply(text: "The chat was closed.", isError: true)
+        }
+        for try await event in answer {
+            try Task.checkCancellation()
+            switch event {
+            case .text(let text):
+                (state, activity) = (.writing, nil)
+                reply += text
+            case .started: (deletions, mayDelete, isAsking) = ([], nil, true)
+            case .wants(let call): if TutorTools.isDeletion(call) { deletions.append(call) }
+            case .asked: isAsking = false
+            case .searching: (state, activity) = (.thinking, "Searching the web")
+            case .found(let text): found += text + "\n"
+            case .finished(let isCutShort):
+                guard !reply.isEmpty || !notes.isEmpty || !plan.isEmpty else { throw ClaudeCode.Failure.other("Claude didn't say anything. Try again.") }
+                chat.steps.append(ClaudeSteps.step(reply, tools: toolsUsed))
+                toolsUsed = []
+                if isCutShort { reply += "\n\n*The answer was too long, and stops here.*" }
+                return try await close(tutor, isGrounded: false)
+            }
+        }
+        try Task.checkCancellation()
+        throw ClaudeCode.Failure.cutOff
+    }
+
+    /// Runs one of the app's tools for Claude, one after the other.
+    private func use(_ call: ToolCall, for number: Int) async -> ToolReply {
+        let before = lastCall
+        let task = Task { [weak self] in
+            _ = await before?.value
+            return await self?.run(call, for: number) ?? ToolReply(text: "The chat was closed.", isError: true)
+        }
+        lastCall = task
+        return await task.value
+    }
+
+    private func run(_ call: ToolCall, for number: Int) async -> ToolReply {
+        let stopped = ToolReply(text: "The learner stopped the answer, so this wasn't done.", isError: true)
+        var isOver: Bool { number != answerNumber || !isAnswering }
+        guard let tutor, !isOver else { return stopped }
+        if TutorTools.isDeletion(call), mayDelete == nil {
+            // The rest of what it wants to delete is still being read.
+            for _ in 0..<100 where isAsking && !isOver { try? await Task.sleep(for: .milliseconds(20)) }
+            guard !isOver else { return stopped }
+            let tools = TutorTools(store: tutor.store, craft: tutor.craft)
+            let things = (deletions.isEmpty ? [call] : deletions).compactMap(tools.target)
+            if state == .writing { state = .thinking }
+            mayDelete = things.isEmpty ? true : await ask(things)
+            guard !isOver else { return stopped }
+        }
+        let result = await use(tutor, [["name": .string(call.tool), "arguments": .object(call.arguments)]], mayDelete: mayDelete).first?.objectValue
+        let text = result?["result"]?.arrayValue?.first?.objectValue?["text"]?.stringValue ?? ""
+        let reply = ToolReply(text: text, isError: result?["is_error"]?.boolValue ?? false)
+        if !isOver { toolsUsed.append(ClaudeSteps.tool(call, reply)) }
+        return reply
+    }
+
+    // MARK: Prerequisites
+
     /// Works out what the learner should know before the card, unless that's been done, and says so in the message that's
     /// about to be sent. If it can't be done, the tutor is asked to do it instead.
     private func tellPrerequisites(_ tutor: Tutor) async throws {
         guard let id = chat.cardID, let told = chat.told, told.hasPrerequisites != true, chat.steps.last?.objectValue?["type"] == "user_input" else { return }
-        if let card = tutor.store.card(id), card.prerequisites == nil, !card.isBlank {
+        if tutor.prerequisites.isNeeded(id) {
             activity = "Working out what to know first"
             defer { activity = nil }
             try? await tutor.prerequisites.find(id) { [weak self] in self?.chat.cost += $0 }
@@ -310,6 +434,8 @@ final class Conversation: Identifiable {
         save()
     }
 
+    // MARK: Gemini
+
     /// One request and what comes back.
     private func round(_ tutor: Tutor, _ key: String) async throws -> Gemini.Turn {
         let date = tutor.now()
@@ -320,7 +446,7 @@ final class Conversation: Identifiable {
         let request = Gemini.Request(
             model: model.rawValue,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings)),
-            steps: Self.withImages(chat.steps, from: tutor.store.pictures),
+            steps: Self.withImages(ClaudeSteps.forGemini(chat.steps), from: tutor.store.pictures),
             tools: TutorTools.all + tutor.craft.tools
         )
         do {
@@ -373,12 +499,13 @@ final class Conversation: Identifiable {
 
     // MARK: Using the app
 
-    private func use(_ tutor: Tutor, _ calls: [[String: Value]]) async -> [Value] {
+    /// - Parameter answer: What the learner has already said about deleting.
+    private func use(_ tutor: Tutor, _ calls: [[String: Value]], mayDelete answer: Bool? = nil) async -> [Value] {
         let tools = TutorTools(store: tutor.store, craft: tutor.craft)
         let wanted = calls.map { ToolCall(tool: $0["name"]?.stringValue ?? "", arguments: $0["arguments"]?.objectValue ?? [:]) }
         // Asked about all at once. One that isn't there is left to the tool to refuse.
         let things = wanted.filter(TutorTools.isDeletion).compactMap(tools.target)
-        let mayDelete = things.isEmpty ? true : await ask(things)
+        let mayDelete = if let answer { answer } else { things.isEmpty ? true : await ask(things) }
         var results: [Value] = []
         for (call, step) in zip(wanted, calls) {
             if Task.isCancelled { break }
@@ -441,6 +568,7 @@ final class Conversation: Identifiable {
         if !plan.isEmpty { chat.isPlanSeen = nil }
         let made = newCards
         (state, reply, notes, activity) = (.idle, "", [], nil)
+        (toolsUsed, offer) = ([], nil)
         (plan, sources, suggestions, newCards) = ([], [], nil, [])
         save()
         if !made.isEmpty { Task { await lookForDuplicates(among: made) } }
@@ -448,6 +576,9 @@ final class Conversation: Identifiable {
 
     private func fail(_ error: any Error) {
         // What was said before it is written again, but what was done isn't done again.
+        if !toolsUsed.isEmpty { chat.steps.append(ClaudeSteps.step("", tools: toolsUsed, isWhole: false)) }
+        toolsUsed = []
+        if let problem = error as? ClaudeCode.Failure { offer = problem == .video ? .geminiForVideo : .gemini }
         (state, reply, activity) = (.failed(error.localizedDescription), "", nil)
         save()
     }
@@ -515,7 +646,9 @@ final class Conversation: Identifiable {
 
     private static func isVideo(_ part: Value) -> Bool { part.objectValue?["type"] == "video" }
 
-    private var hasVideo: Bool { chat.steps.contains { ($0.objectValue?["content"]?.arrayValue ?? []).contains(where: Self.isVideo) } }
+    private static func hasVideo(_ step: Value) -> Bool { (step.objectValue?["content"]?.arrayValue ?? []).contains(where: isVideo) }
+
+    private var hasVideo: Bool { chat.steps.contains(where: Self.hasVideo) }
 
     private static func withoutVideos(_ step: Value) -> Value {
         guard var fields = step.objectValue, let content = fields["content"]?.arrayValue, content.contains(where: isVideo) else { return step }

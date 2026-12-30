@@ -179,19 +179,22 @@ final class TutorKit {
     private let duplicates: DuplicateFinder
     private let videoExists: (Video) async -> Bool
     private(set) var craft: Craft
+    private let claude: ClaudeCode
 
     init(
         _ server: FakeGemini, store: LibraryStore = LibraryStore(fileURL: nil), hasKey: Bool = true,
         duplicates: DuplicateFinder = .init(isAvailable: { true }, pick: { _, _ in nil }, isSame: { _, _ in false }),
-        videoExists: @escaping (Video) async -> Bool = { _ in false }, craft: ((UserDefaults) -> Craft)? = nil
+        videoExists: @escaping (Video) async -> Bool = { _ in false }, craft: ((UserDefaults) -> Craft)? = nil,
+        claude: ClaudeCode = .none
     ) throws {
         (self.server, self.store, self.duplicates, self.videoExists) = (server, store, duplicates, videoExists)
+        self.claude = claude
         settings = UserDefaults(suiteName: suite)!
         key = TutorKey(service: suite)
         if hasKey { try key.save(Self.secret) }
         let clock = clock
         self.craft = craft?(settings) ?? Craft(keychain: TutorKey(service: "\(suite).craft"), settings: settings, browse: { _ in })
-        tutor = Tutor(store: store, key: key, settings: settings, gemini: server.gemini, craft: self.craft, duplicates: duplicates, videoExists: videoExists, now: { clock.now })
+        tutor = Tutor(store: store, key: key, settings: settings, gemini: server.gemini, claude: claude, craft: self.craft, duplicates: duplicates, videoExists: videoExists, now: { clock.now })
     }
 
     isolated deinit {
@@ -202,7 +205,7 @@ final class TutorKit {
     /// As after quitting and opening the app.
     func reopen() {
         let clock = clock
-        tutor = Tutor(store: store, key: key, settings: settings, gemini: server.gemini, craft: craft, duplicates: duplicates, videoExists: videoExists, now: { clock.now })
+        tutor = Tutor(store: store, key: key, settings: settings, gemini: server.gemini, claude: claude, craft: craft, duplicates: duplicates, videoExists: videoExists, now: { clock.now })
     }
 
     /// Asks in the open chat, and waits for the answer.

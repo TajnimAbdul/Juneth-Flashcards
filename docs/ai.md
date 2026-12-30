@@ -1,8 +1,8 @@
 # AI tutor requirements
 
-An AI agent inside the app, run by the Gemini API. It can do what the Claude connector (MCP) does, sees the card being studied, makes cards from notes and videos, and teaches according to what the learner already knows.
+An AI agent inside the app, run by the Gemini API, or by Claude Code for a learner who has set that up (section 10). It can do what the Claude connector (MCP) does, sees the card being studied, makes cards from notes and videos, and teaches according to what the learner already knows.
 
-Sections 1 to 7 are settled with the user. Section 8 is what the code and outside services mean for them, and section 9 is what was decided while building it. All of it is built, and tested with stand-ins for Gemini and Craft. It hasn't been tried with a real key or a real Craft account yet.
+Sections 1 to 7 are settled with the user. Section 8 is what the code and outside services mean for them, section 9 is what was decided while building it, and section 10 is Claude. All of it is built, and tested with stand-ins for Gemini and Craft. The user has tried it with a real Gemini key, and Claude has been tried with a real plan. A real Craft account hasn't been tried yet.
 
 ## 1. The chat
 
@@ -294,3 +294,42 @@ The user was asleep, so these were chosen without asking. Change any of them.
 11. **Costs leave out Google searches**, as Google gives 5,000 a month before charging, and doesn't say how many are left.
 
 The user asked for this afterwards: a `/` in the box opens the card editor's menu with only Usage, File and the models. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, and in new chats. File adds a picture, as the + does.
+
+## 10. Claude, by the learner's own plan
+
+A learner with a Claude plan can have Claude answer in the chat in place of Gemini. The app runs the Claude Code that's installed on the Mac (`claude -p`), signed in as the learner. It counts towards the limits of their plan, and there's nothing to pay for each answer.
+
+**Only for one's own copy.** Anthropic doesn't let other apps offer a Claude login or use a plan's limits without its approval, and doesn't say clearly whether an app may run the learner's own Claude Code. So the app never comes with this turned on: without the script below, there's no trace of Claude in it. Read the [terms](https://code.claude.com/docs/en/legal-and-compliance) again before offering it to anyone.
+
+### Putting it in place
+
+1. Install [Claude Code](https://code.claude.com/docs/en/setup), and sign in by running `claude` once.
+2. Copy the script to the app's folder for scripts, and again after it changes. Only the learner can, as the app may read that folder but not write to it.
+
+```bash
+# Juneth Dev. The app in /Applications has the same folder without ".dev".
+cp scripts/claude.sh ~/Library/"Application Scripts/me.abdul.tajnim.JunethFlashcard.dev/"
+```
+
+To turn it off, delete the copy.
+
+### How it works
+
+- **Out of the sandbox.** A sandboxed app can't start Claude Code, as that would be in the sandbox too, without its sign-in. macOS runs scripts from that one folder outside it (`NSUserUnixTask`). What Claude Code may do is set in the script and not by the app, which can only give it one of three models, the instructions, a port and the chat.
+- **Nothing but the tutor.** Claude Code's own tools are off, except web search. So are the learner's other connectors, hooks, skills, settings and `CLAUDE.md`. It runs in an empty folder, and keeps no record of the chat. An API key in the environment is taken out, so nothing is billed.
+- **The tools** are the tutor's, the same as Gemini's. The app offers them over MCP on this Mac, at an address that's only there for one answer and only opens to a ticket made for it. So deleting still waits for a yes, more than 20 cards still need a plan, and Craft is read by the app.
+- **Stopping.** Claude Code runs for one answer at a time. The script stops it once the app closes its end, which also happens if the app quits or crashes.
+- **What was said before.** Each answer gets the whole chat as one message, in parts that say who wrote them. Claude's answers are steps of their own kind in the chat, and Gemini is told about them in words, as it refuses steps of its own kind that it didn't write. So the model can be switched at any point.
+- **Speed.** On the user's Mac, the first words came after 1 to 4 seconds with Haiku for short questions, and later when it thinks first or searches the web.
+- **The login** is never read by the app or the script. Claude Code looks after it.
+
+### Decided while building it
+
+The user was away, so these were chosen without asking. Change any of them.
+
+1. **Prerequisites still come from Gemini Helium**, which costs about a cent a card and does count for the month. Without a Gemini key, Claude works them out itself with its tools.
+2. **Videos.** For a message with a YouTube link, Claude isn't asked until the learner has chosen between Gemini and going on without the video.
+3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium, while the `/` menu also changes the model for new chats.
+4. **Ha, So and Op** are the symbols in the menu and on the button. Claude's models aren't named after elements, so these only look like them.
+5. **Links** only stay if they were in what a search gave, or come from the card or the learner. There's no list of sources under the answer, as Claude puts them in it.
+6. **Effort** is left at what Claude Code has for each model.

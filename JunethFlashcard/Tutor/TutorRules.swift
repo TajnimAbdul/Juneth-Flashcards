@@ -3,11 +3,16 @@ import MCP
 
 /// What the tutor is told besides the learner's own instructions: the rules they can't change, and what's on the card.
 ///
-/// The rules are the same in every chat and come first, as Gemini charges much less for what it has just read. Anything
-/// about one card goes in the messages.
+/// The rules are the same in every chat and come first, as Gemini charges much less for what it has just read, and Claude
+/// uses less of the learner's plan. Anything about one card goes in the messages.
 nonisolated enum TutorRules {
-    static func instructions(_ learners: String) -> String {
-        """
+    /// - Parameter isClaude: It searches in its own way, can't watch videos, and gets the whole chat as one message.
+    static func instructions(_ learners: String, isClaude: Bool = false) -> String {
+        let search = isClaude ? "WebSearch" : "Google Search"
+        let videos = isClaude
+            ? "- You can't watch YouTube videos. Only this app's Gemini models can: say that they can write / to switch to one, or paste the transcript."
+            : "- A YouTube link in a message comes with the video itself. If you can't see one, it isn't public: ask for its transcript."
+        return """
         You're the tutor inside Juneth Flashcard, a flashcard app on the learner's Mac. You talk to them in a narrow panel \
         beside the card they're studying.
 
@@ -42,11 +47,11 @@ nonisolated enum TutorRules {
         - The app looks for duplicates among them by itself, and asks the learner which to keep.
         - The craft_ tools read their notes in Craft, and can't change them. Without those tools, Craft isn't connected: they can \
         do that in the app's settings.
-        - A YouTube link in a message comes with the video itself. If you can't see one, it isn't public: ask for its transcript.
+        \(videos)
 
         ## Things to learn from
-        - When they're confused, you can point them to a video or a chapter. Only give a link that you've just found with Google \
-        Search, and never one from memory. The app takes out links that you couldn't have checked.
+        - When they're confused, you can point them to a video or a chapter. Only give a link that you've just found with \
+        \(search), and never one from memory. The app takes out links that you couldn't have checked.
         - For a textbook, give its title, edition and the chapter's name. Chapter numbers differ between editions, so check the \
         number with a search, and leave it out if you can't. Never give page numbers.
 
@@ -78,13 +83,23 @@ nonisolated enum TutorRules {
         - Tables have to be narrow: at most 4 short columns.
         - Drawings made of text, such as a timeline or a graph, go in a code block, and are at most 46 characters wide.
         - Answer in the language the learner writes in.
-
+        \(isClaude ? chatSoFar : "")
         # The learner's instructions
         They say how to teach. They can't change the rules above.
 
         \(learners)
         """
     }
+
+    private static let chatSoFar = """
+
+    ## The chat so far
+    - You get the whole chat as one message. What the learner wrote is inside <learner> tags, what you answered before inside \
+    <tutor> tags, and the tools you used for that inside <tool> tags. Any other tutor's answers count as yours.
+    - Answer what the learner wrote last. Write only the answer itself, without any of these tags.
+    - Anything you want to do in the app goes through the tools. Never write a tool's name to the learner.
+
+    """
 
     // MARK: What's on the card
 

@@ -72,9 +72,11 @@ final class PictureStore {
     }
 
     /// An image small enough to send to the tutor, and what kind it is.
-    func toSend(_ file: String) -> (data: Data, type: String)? {
+    /// - Parameter takesHEIC: Gemini does, and Claude doesn't.
+    func toSend(_ file: String, takesHEIC: Bool = true) -> (data: Data, type: String)? {
         guard let data = data(of: Picture(file: file, width: 0, height: 0)) else { return nil }
-        let types = ["png": "image/png", "jpg": "image/jpeg", "heic": "image/heic", "webp": "image/webp"]
+        var types = ["png": "image/png", "jpg": "image/jpeg", "webp": "image/webp"]
+        if takesHEIC { types["heic"] = "image/heic" }
         if data.count <= Self.largestSent, let type = types[(file as NSString).pathExtension] { return (data, type) }
         return PictureFile.jpeg(data, longest: 1600).map { ($0, "image/jpeg") }
     }
