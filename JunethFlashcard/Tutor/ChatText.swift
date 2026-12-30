@@ -10,7 +10,8 @@ enum ChatTypeset {
     private static let code = TextStyle(face: .mono, size: 11.5, weight: .medium, lineHeight: 17)
     private static let gap: CGFloat = 9
 
-    static func text(_ markdown: String, _ look: ChatLook) -> NSAttributedString {
+    /// - Parameter hasLinks: Without them, they're words like any other.
+    static func text(_ markdown: String, _ look: ChatLook, hasLinks: Bool = true) -> NSAttributedString {
         let result = NSMutableAttributedString()
         let parts = ChatMarkdown.parts(of: markdown)
         for (index, part) in parts.enumerated() {
@@ -18,6 +19,13 @@ enum ChatTypeset {
             result.append(set(part, look, before: isLast ? nil : parts[index + 1]))
         }
         // The last line's own break would leave room under it.
+        if !hasLinks {
+            result.enumerateAttribute(.link, in: NSRange(location: 0, length: result.length)) { value, range, _ in
+                guard value != nil else { return }
+                result.removeAttribute(.link, range: range)
+                result.addAttribute(.foregroundColor, value: look.ink.nsColor, range: range)
+            }
+        }
         if result.string.hasSuffix("\n"), !(parts.last?.isBoxed ?? false) { result.deleteCharacters(in: NSRange(location: result.length - 1, length: 1)) }
         return result
     }
@@ -232,6 +240,7 @@ private final class RoundedBlock: NSTextBlock {
 struct ChatText: NSViewRepresentable {
     let markdown: String
     let look: ChatLook
+    var hasLinks = true
     /// Called with what's selected, or `nil` once nothing is.
     var onSelect: (String?) -> Void = { _ in }
 
@@ -245,7 +254,7 @@ struct ChatText: NSViewRepresentable {
 
     func updateNSView(_ view: AnswerView, context: Context) {
         context.coordinator.onSelect = onSelect
-        view.show(markdown, look)
+        view.show(markdown, look, hasLinks: hasLinks)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: AnswerView, context: Context) -> CGSize? {
@@ -290,13 +299,13 @@ struct ChatText: NSViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-        func show(_ markdown: String, _ look: ChatLook) {
+        func show(_ markdown: String, _ look: ChatLook, hasLinks: Bool = true) {
             guard shown?.markdown != markdown || shown?.look != look else { return }
             shown = (markdown, look)
             known = nil
             linkTextAttributes = [.foregroundColor: look.link.nsColor, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
             selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]
-            textStorage?.setAttributedString(ChatTypeset.text(markdown, look))
+            textStorage?.setAttributedString(ChatTypeset.text(markdown, look, hasLinks: hasLinks))
             setAccessibilityLabel("Tutor's answer")
         }
 

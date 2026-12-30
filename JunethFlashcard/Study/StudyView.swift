@@ -530,7 +530,8 @@ struct StudyView: View {
                     openSettings: showSettings,
                     close: { showTutor(false) }
                 )
-                .onClickOutside(ignoring: []) { leaveComposer() }
+                // Gives the keys back to the card.
+                .onClickOutside(ignoring: []) { isWritingToTutor = false }
                 .frame(width: frame.width, height: frame.height)
                 .offset(x: frame.minX, y: frame.minY)
                 .transition(.offset(x: frame.width + Spacing.xl).combined(with: .opacity))
@@ -550,19 +551,11 @@ struct StudyView: View {
         if isShown {
             finishEditing()
             tutor.follow(session.activeID ?? stagedID)
-        } else {
-            leaveComposer()
         }
         withAnimation(.smooth(duration: 0.35)) { isTutorShown = isShown }
         isWritingToTutor = isShown
     }
 
-    /// Gives the keys back to the card.
-    private func leaveComposer() {
-        guard isWritingToTutor else { return }
-        isWritingToTutor = false
-        (NSApp.currentEvent?.window ?? NSApp.keyWindow)?.makeFirstResponder(nil)
-    }
 
     /// The buttons in the stage's top corners.
     private func stageControls(_ palette: StudyPalette) -> some View {

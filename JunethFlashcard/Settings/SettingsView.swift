@@ -212,6 +212,58 @@ private struct BackupSettings: View {
     }
 }
 
+/// The learner's notes in Craft, which the tutor can read once they're connected.
+private struct CraftRow: View {
+    let craft: Craft
+
+    @State private var link = ""
+
+    var body: some View {
+        SettingRow(title: "Craft notes", detail: detail) {
+            switch craft.state {
+            case .connected:
+                Button { craft.disconnect() } label: { Text("Disconnect").quietCapsule() }.buttonStyle(.plain)
+            case .connecting:
+                HStack(spacing: Spacing.sm) {
+                    ProgressView().controlSize(.small)
+                    Button { craft.cancel() } label: { Text("Cancel").quietCapsule() }.buttonStyle(.plain)
+                }
+            case .off, .failed:
+                HStack(spacing: Spacing.sm) {
+                    // It can be a secret, as a link may need no signing in.
+                    SecureField("Craft MCP link", text: $link, prompt: Text("Paste your MCP link"))
+                        .textFieldStyle(.plain)
+                        .labelsHidden()
+                        .font(Font(TextStyle.mono.nsFont))
+                        .foregroundStyle(Color.ink)
+                        .padding(.horizontal, 12)
+                        .frame(width: 180, height: 28)
+                        .background(Color.ink.opacity(0.06), in: .capsule)
+                        .onSubmit(connect)
+                        .accessibilityLabel("Craft MCP link")
+                    Button(action: connect) { Text("Connect").quietCapsule() }.buttonStyle(.plain).disabled(TutorPrompt.isBlank(link))
+                }
+                .fixedSize()
+            }
+        }
+    }
+
+    private var detail: String {
+        switch craft.state {
+        case .off: "Lets the tutor read your notes and make cards from them. In Craft, open Imagine and make an MCP connection."
+        case .connecting: "Sign in to Craft in your browser, then come back here."
+        case .connected: "Connected. The tutor can read your notes, but not change them. What it reads goes to Google."
+        case .failed(let problem): problem
+        }
+    }
+
+    private func connect() {
+        guard !TutorPrompt.isBlank(link) else { return }
+        craft.connect(link)
+        link = ""
+    }
+}
+
 private struct TutorSettings: View {
     let key: TutorKey
 
@@ -238,6 +290,7 @@ private struct TutorSettings: View {
             Text(problem ?? "")
         }
 
+        if let tutor { CraftRow(craft: tutor.craft) }
         SettingRow(title: "Model", detail: "\(model.detail) New chats use it.") {
             ChoiceMenu(name: "Model", choices: TutorModel.allCases, choice: $model) { $0.name }
         }

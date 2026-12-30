@@ -53,9 +53,10 @@ struct Composer: NSViewRepresentable {
         field.textColor = look.ink.nsColor
         field.insertionPointColor = look.ink.nsColor
         field.typingAttributes = [.font: Self.style.nsFont, .foregroundColor: look.ink.nsColor]
-        // Only when it's asked for, or it would take the keyboard back from an answer that's being selected.
-        if isFocused, !context.coordinator.wasFocused, let window = field.window, window.firstResponder !== field { window.makeFirstResponder(field) }
+        // Only as it changes, or it would take the keyboard back from an answer that's being selected.
+        guard isFocused != context.coordinator.wasFocused, let window = field.window else { return }
         context.coordinator.wasFocused = isFocused
+        if isFocused != (window.firstResponder === field) { window.makeFirstResponder(isFocused ? field : nil) }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView scroll: NSScrollView, context: Context) -> CGSize? {
@@ -100,6 +101,8 @@ struct Composer: NSViewRepresentable {
 
     final class Field: NSTextView {
         weak var coordinator: Coordinator?
+        /// Tests have one of their own.
+        var board = NSPasteboard.general
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -121,7 +124,9 @@ struct Composer: NSViewRepresentable {
         override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { super.readablePasteboardTypes + [.fileURL, .png, .tiff] }
 
         override func paste(_ sender: Any?) {
-            if !take(.general) { pasteAsPlainText(sender) }
+            if take(board) { return }
+            // Without its styles.
+            if let text = board.string(forType: .string) { insertText(text, replacementRange: selectedRange()) }
         }
 
         override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {

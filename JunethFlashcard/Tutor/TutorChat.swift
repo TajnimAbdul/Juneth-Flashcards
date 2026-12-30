@@ -15,6 +15,30 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
         var pictures: [Picture] = []
         /// What the tutor did in the app.
         var notes: [Note] = []
+        /// What a Google search for it found.
+        var sources: [Source] = []
+        /// Google's own suggestions for searching further, as HTML. Its terms ask for them to be shown.
+        var suggestions: String?
+        /// The cards it would like to make, if they're many.
+        var plan: [PlannedCards] = []
+    }
+
+    struct Source: Codable, Hashable, Sendable {
+        var title: String
+        var url: URL
+    }
+
+    struct PlannedCards: Codable, Hashable, Sendable {
+        var topic: String
+        var count: Int
+    }
+
+    /// A new card that asks the same as another.
+    struct Duplicate: Codable, Identifiable, Hashable, Sendable {
+        var card: Card.ID
+        var other: Card.ID
+
+        var id: Card.ID { card }
     }
 
     struct Note: Codable, Hashable, Sendable {
@@ -38,6 +62,10 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
     var steps: [Value] = []
     /// What the steps already say about the card, so that only changes are added.
     var told: Told?
+    /// Waiting for the learner to say which to keep.
+    var duplicates: [Duplicate]?
+    /// Whether the learner has seen a plan for many cards, and written something since.
+    var isPlanSeen: Bool?
 
     struct Told: Codable, Hashable, Sendable {
         var hasSeenAnswer: Bool
@@ -57,5 +85,8 @@ nonisolated extension TutorChat.Message {
         quote = try container.decodeIfPresent(String.self, forKey: .quote)
         pictures = try container.decodeIfPresent([Picture].self, forKey: .pictures) ?? []
         notes = try container.decodeIfPresent([TutorChat.Note].self, forKey: .notes) ?? []
+        sources = try container.decodeIfPresent([TutorChat.Source].self, forKey: .sources) ?? []
+        suggestions = try container.decodeIfPresent(String.self, forKey: .suggestions)
+        plan = try container.decodeIfPresent([TutorChat.PlannedCards].self, forKey: .plan) ?? []
     }
 }

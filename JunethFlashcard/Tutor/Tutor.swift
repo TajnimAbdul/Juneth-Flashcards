@@ -11,19 +11,42 @@ final class Tutor {
     @ObservationIgnored let settings: UserDefaults
     @ObservationIgnored let gemini: Gemini
     @ObservationIgnored let now: () -> Date
+    let craft: Craft
+    @ObservationIgnored let duplicates: DuplicateFinder
+    /// Asks YouTube whether there's such a video.
+    @ObservationIgnored let videoExists: (Video) async -> Bool
 
     /// The chat in the panel.
     private(set) var conversation: Conversation
     /// Those that have been open since the app was, so that an answer can be finished in one that's been left.
     @ObservationIgnored private var open: [TutorChat.ID: Conversation] = [:]
 
-    init(store: LibraryStore, key: TutorKey, settings: UserDefaults = .standard, gemini: Gemini = Gemini(), now: @escaping () -> Date = { .now }) {
+    init(
+        store: LibraryStore, key: TutorKey, settings: UserDefaults = .standard, gemini: Gemini = Gemini(), craft: Craft? = nil,
+        duplicates: DuplicateFinder = .onDevice, videoExists: @escaping (Video) async -> Bool = { await YouTube.shared.details(of: $0) != nil },
+        now: @escaping () -> Date = { .now }
+    ) {
         (self.store, self.key, self.settings, self.gemini, self.now) = (store, key, settings, gemini, now)
+        (self.duplicates, self.videoExists) = (duplicates, videoExists)
+        self.craft = craft ?? Craft(keychain: Craft.standardKeychain, settings: settings)
         spending = TutorSpending(settings: settings)
         conversation = Conversation(TutorChat(title: "", model: "", startedOn: now()))
         conversation.tutor = self
         store.chats.trim { !isToday($0) }
+        // Google's terms allow what it found to be kept for two years.
+        for chat in store.chats.all where now().timeIntervalSince(chat.lastOn) > 2 * 365 * 86_400 && chat.messages.contains(where: { !$0.sources.isEmpty }) {
+            store.chats.delete(chat.id)
+        }
     }
+
+    // MARK: Google Search
+
+    private static let searchOffKey = "tutorSearchOffUntil"
+
+    /// Off for a day after Gemini has refused it, as it does on the free tier.
+    var canSearch: Bool { (settings.object(forKey: Self.searchOffKey) as? Date).map { now() >= $0 } ?? true }
+
+    func stopSearching() { settings.set(now() + 86_400, forKey: Self.searchOffKey) }
 
     // MARK: Which chat
 
@@ -87,6 +110,13 @@ final class Conversation: Identifiable {
     /// The answer so far, and what was done in the app for it.
     private(set) var reply = ""
     private(set) var notes: [TutorChat.Note] = []
+    private(set) var plan: [TutorChat.PlannedCards] = []
+    @ObservationIgnored private var sources: [TutorChat.Source] = []
+    @ObservationIgnored private var suggestions: String?
+    /// The cards it has made in this answer.
+    @ObservationIgnored private var newCards: [Card.ID] = []
+    /// True while new cards are compared with the rest of their deck.
+    private(set) var isLookingForDuplicates = false
     /// What the tutor is doing in the app right now.
     private(set) var activity: String?
     /// What the learner has to decide on before the tutor goes on.
@@ -108,6 +138,8 @@ final class Conversation: Identifiable {
     @ObservationIgnored private var decision: CheckedContinuation<Bool, Never>?
     /// How often the tutor can use its tools for one answer.
     private static let mostRounds = 30
+    /// Gemini takes no more in one request.
+    private static let mostVideos = 10
 
     var id: TutorChat.ID { chat.id }
     var isAnswering: Bool { state == .thinking || state == .writing }
@@ -143,10 +175,13 @@ final class Conversation: Identifiable {
         // Once seen, always seen.
         chat.told = card.map { .init(hasSeenAnswer: hasSeenAnswer || (chat.told?.hasSeenAnswer ?? false), revision: $0.revision) }
         content += message.pictures.map(Self.image)
+        content += LinkCheck.videos(in: message.text).prefix(Self.mostVideos).map(Self.video)
         let quote = message.quote.map { "About this part of your answer:\n> \($0.replacingOccurrences(of: "\n", with: "\n> "))\n\n" } ?? ""
         content.append(Gemini.text(quote + (message.text.isEmpty ? "(Only a picture.)" : message.text)))
 
         if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
+        // They've read the plan, whatever they say to it.
+        if chat.messages.last?.plan.isEmpty == false { chat.isPlanSeen = true }
         chat.messages.append(message)
         chat.steps.append(Gemini.input(content))
         save()
@@ -212,7 +247,9 @@ final class Conversation: Identifiable {
             guard !calls.isEmpty else {
                 chat.steps += turn.steps
                 if turn.isCutShort { reply += "\n\n*The answer was too long, and stops here.*" }
-                guard !reply.isEmpty || !notes.isEmpty else { throw Gemini.Failure.other("Gemini didn't say anything. Try again.") }
+                guard !reply.isEmpty || !notes.isEmpty || !plan.isEmpty else { throw Gemini.Failure.other("Gemini didn't say anything. Try again.") }
+                reply = await LinkCheck.clean(reply, isGrounded: !sources.isEmpty, known: known(tutor.store), videoExists: tutor.videoExists)
+                try Task.checkCancellation()
                 return finish()
             }
             let results = await use(tutor, calls)
@@ -236,8 +273,34 @@ final class Conversation: Identifiable {
             model: model.rawValue,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings)),
             steps: Self.withImages(chat.steps, from: tutor.store.pictures),
-            tools: TutorTools.all
+            tools: TutorTools.all + tutor.craft.tools
         )
+        do {
+            return try await run(request, tutor, key, model, date)
+        } catch let failure as Gemini.Failure where failure.isRefusal && hasVideo {
+            // Left in, every later message would be refused too.
+            chat.steps = chat.steps.map(Self.withoutVideos)
+            save()
+            throw Gemini.Failure.other("Gemini can't open this video. Only public ones work, so paste its transcript instead.")
+        }
+    }
+
+    /// With Google Search if Gemini allows it, which it doesn't on the free tier.
+    private func run(_ request: Gemini.Request, _ tutor: Tutor, _ key: String, _ model: TutorModel, _ date: Date) async throws -> Gemini.Turn {
+        guard tutor.canSearch else { return try await receive(request, tutor, key, model, date) }
+        let before = reply
+        do {
+            var request = request
+            request.tools.append(TutorTools.search)
+            return try await receive(request, tutor, key, model, date)
+        } catch let failure as Gemini.Failure where failure.isRefusal && reply == before {
+            let turn = try await receive(request, tutor, key, model, date)
+            tutor.stopSearching()
+            return turn
+        }
+    }
+
+    private func receive(_ request: Gemini.Request, _ tutor: Tutor, _ key: String, _ model: TutorModel, _ date: Date) async throws -> Gemini.Turn {
         // What it says after using a tool is a paragraph of its own.
         var isApart = reply.isEmpty, result: Gemini.Turn?
         for try await event in tutor.gemini.answer(request, key: key) {
@@ -256,13 +319,14 @@ final class Conversation: Identifiable {
         }
         try Task.checkCancellation()
         guard let result else { throw Gemini.Failure.cutOff }
+        takeSources(from: result)
         return result
     }
 
     // MARK: Using the app
 
     private func use(_ tutor: Tutor, _ calls: [[String: Value]]) async -> [Value] {
-        let tools = TutorTools(store: tutor.store)
+        let tools = TutorTools(store: tutor.store, craft: tutor.craft)
         let wanted = calls.map { ToolCall(tool: $0["name"]?.stringValue ?? "", arguments: $0["arguments"]?.objectValue ?? [:]) }
         // Asked about all at once. One that isn't there is left to the tool to refuse.
         let things = wanted.filter(TutorTools.isDeletion).compactMap(tools.target)
@@ -271,8 +335,14 @@ final class Conversation: Identifiable {
         for (call, step) in zip(wanted, calls) {
             if Task.isCancelled { break }
             activity = TutorTools.activity(call.tool)
-            let result = TutorTools.isDeletion(call) && !mayDelete
-                ? TutorTools.Result(text: "The learner said no, so nothing was deleted.", isError: true) : tools.run(call)
+            let result = if TutorTools.isDeletion(call) && !mayDelete {
+                TutorTools.Result(text: "The learner said no, so nothing was deleted.", isError: true)
+            } else if let answer = planning(call) {
+                answer
+            } else {
+                await tools.run(call)
+            }
+            if call.tool == "add_cards", !result.isError { newCards += Self.cards(in: result.text) }
             if let note = result.note { notes.append(note) }
             results.append([
                 "type": "function_result", "name": .string(call.tool), "call_id": step["id"] ?? "", "is_error": .bool(result.isError),
@@ -285,6 +355,25 @@ final class Conversation: Identifiable {
         return results
     }
 
+    /// Looks after plans, and keeps many cards from being made without one. `nil` for anything else.
+    private func planning(_ call: ToolCall) -> TutorTools.Result? {
+        if call.tool == "propose_cards" {
+            plan = (call.arguments["topics"]?.arrayValue ?? []).compactMap { item in
+                guard let topic = item.objectValue?["topic"]?.stringValue, let count = item.objectValue?["cards"]?.intValue, count > 0 else { return nil }
+                return .init(topic: topic, count: count)
+            }
+            return plan.isEmpty ? .init(text: "Give each topic a name and how many cards it would have.", isError: true) : .init(text: "The learner sees it now. Stop here, and wait for their answer.")
+        }
+        guard call.tool == "add_cards", chat.isPlanSeen != true,
+              newCards.count + (call.arguments["cards"]?.arrayValue?.count ?? 0) > TutorTools.mostWithoutPlan else { return nil }
+        return .init(text: "That's more than \(TutorTools.mostWithoutPlan) cards, so none were added. Call propose_cards first, and wait for the learner to agree.", isError: true)
+    }
+
+    private static func cards(in reply: String) -> [Card.ID] {
+        let fields = (try? JSONDecoder().decode(Value.self, from: Data(reply.utf8)))?.objectValue
+        return (fields?["card_ids"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(UUID.init) }
+    }
+
     /// Waits for the learner to decide.
     private func ask(_ things: [String]) async -> Bool {
         question = Question(things: things)
@@ -295,9 +384,17 @@ final class Conversation: Identifiable {
 
     /// Puts the answer among the messages.
     private func finish() {
-        if !reply.isEmpty || !notes.isEmpty { chat.messages.append(.init(sender: .tutor, text: reply, date: tutor?.now() ?? .now, notes: notes)) }
+        if !reply.isEmpty || !notes.isEmpty || !plan.isEmpty {
+            chat.messages.append(.init(
+                sender: .tutor, text: reply, date: tutor?.now() ?? .now, notes: notes, sources: sources, suggestions: suggestions, plan: plan
+            ))
+        }
+        if !plan.isEmpty { chat.isPlanSeen = nil }
+        let made = newCards
         (state, reply, notes, activity) = (.idle, "", [], nil)
+        (plan, sources, suggestions, newCards) = ([], [], nil, [])
         save()
+        if !made.isEmpty { Task { await lookForDuplicates(among: made) } }
     }
 
     private func fail(_ error: any Error) {
@@ -308,7 +405,74 @@ final class Conversation: Identifiable {
 
     private func save() { tutor?.store.chats.save(chat) }
 
-    // MARK: Images
+    // MARK: Duplicates
+
+    /// Compares each new card with the rest of its deck. The learner decides what to do about those that match.
+    private func lookForDuplicates(among ids: [Card.ID]) async {
+        guard let tutor, let last = chat.messages.indices.last else { return }
+        guard tutor.duplicates.isAvailable() else {
+            chat.messages[last].notes.append(.init(symbol: "square.on.square.dashed", text: "Not checked for duplicates, as Apple Intelligence is off"))
+            return save()
+        }
+        isLookingForDuplicates = true
+        defer { isLookingForDuplicates = false }
+        for (index, id) in ids.enumerated() {
+            guard let card = tutor.store.card(id), let deck = tutor.store.deck(containing: id) else { continue }
+            // Of two new ones, only the second is a duplicate.
+            let later = Set(ids[index...]), others = deck.cards.filter { !later.contains($0.id) && !$0.isBlank }
+            guard let other = await tutor.duplicates.match(for: card, in: others), tutor.store.card(id) != nil, tutor.store.card(other) != nil else { continue }
+            chat.duplicates = (chat.duplicates ?? []) + [.init(card: id, other: other)]
+            save()
+        }
+    }
+
+    /// Those that are still there to choose from.
+    var duplicates: [(id: Card.ID, new: Card, old: Card)] {
+        (chat.duplicates ?? []).compactMap { pair in
+            guard let new = tutor?.store.card(pair.card), let old = tutor?.store.card(pair.other) else { return nil }
+            return (pair.id, new, old)
+        }
+    }
+
+    func settle(duplicate id: Card.ID, deleting isDeleted: Bool) {
+        chat.duplicates?.removeAll { $0.id == id }
+        if isDeleted { tutor?.store.deleteCard(id) }
+        save()
+    }
+
+    // MARK: Sources
+
+    private func takeSources(from turn: Gemini.Turn) {
+        for step in turn.steps.compactMap(\.objectValue) {
+            if step["type"] == "google_search_result" {
+                suggestions = (step["result"]?.arrayValue ?? []).compactMap { $0.objectValue?["search_suggestions"]?.stringValue }.last ?? suggestions
+            }
+            for note in (step["content"]?.arrayValue ?? []).flatMap({ $0.objectValue?["annotations"]?.arrayValue ?? [] }).compactMap(\.objectValue) {
+                guard note["type"] == "url_citation", let url = note["url"]?.stringValue.flatMap(URL.init), ["http", "https"].contains(url.scheme) else { continue }
+                if !sources.contains(where: { $0.url == url }) { sources.append(.init(title: note["title"]?.stringValue ?? url.host() ?? "", url: url)) }
+            }
+        }
+    }
+
+    /// Where a real link can come from: what the learner has written, and the card.
+    private func known(_ store: LibraryStore) -> String {
+        let card = chat.cardID.flatMap(store.card).map { $0.front + $0.back } ?? []
+        return (chat.messages.filter { $0.sender == .you }.map(\.text) + card.map(\.text.string) + card.compactMap(\.video).map(\.link.absoluteString)).joined(separator: "\n")
+    }
+
+    // MARK: Images and videos
+
+    private static func video(_ video: Video) -> Value { ["type": "video", "uri": .string("https://www.youtube.com/watch?v=\(video.id)")] }
+
+    private static func isVideo(_ part: Value) -> Bool { part.objectValue?["type"] == "video" }
+
+    private var hasVideo: Bool { chat.steps.contains { ($0.objectValue?["content"]?.arrayValue ?? []).contains(where: Self.isVideo) } }
+
+    private static func withoutVideos(_ step: Value) -> Value {
+        guard var fields = step.objectValue, let content = fields["content"]?.arrayValue, content.contains(where: isVideo) else { return step }
+        fields["content"] = .array(content.map { isVideo($0) ? Gemini.text("<app>\nThe video couldn't be opened.\n</app>") : $0 })
+        return .object(fields)
+    }
 
     /// Only the file's name is kept in the steps.
     private static func image(_ picture: Picture) -> Value { ["type": "image", "file": .string(picture.file)] }

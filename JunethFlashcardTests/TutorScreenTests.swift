@@ -3,134 +3,6 @@ import SwiftUI
 import Testing
 @testable import JunethFlashcard
 
-extension StudyScreenTests {
-    /// Uses the tutor's chat on the study screen.
-    @MainActor
-    @Suite(.serialized, .timeLimit(.minutes(1)))
-    struct TutorChats {
-        private func library() -> (LibraryStore, Deck.ID) {
-            let store = LibraryStore(fileURL: nil), deck = store.createDeck("Graphs")
-            _ = store.addCards([
-                CardText(front: [Block(.title, "How long does BFS take?")], back: [Block(.title, "O(n + m)")]),
-                CardText(front: [Block(.title, "What is a tree?")], back: [Block(.title, "Connected, no cycles")])
-            ], toDeck: deck.id)
-            return (store, deck.id)
-        }
-
-        private func type(_ text: String, on screen: StudyScreen) async throws {
-            for letter in text { try await screen.press(String(letter), code: letter == " " ? 49 : 0) }
-        }
-
-        @Test func theChatOpensTypesAndFollowsTheCard() async throws {
-            let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Do you want a hint?")), store: store)
-            let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
-            defer { screen.window.close() }
-            let first = try #require(screen.session.activeID)
-            try await screen.click("Ask the tutor")
-            #expect(await screen.becomes { screen.find("Message to the tutor") != nil && screen.find("Ask the tutor") == nil })
-            try await screen.settle(400)
-
-            // Space, J and L are letters here, and don't turn the card or rate it.
-            try await type("j l", on: screen)
-            #expect(kit.tutor.conversation.draft == "j l" && !screen.session.isFlipped)
-            try await screen.press("\r", code: 36)
-            #expect(await screen.becomes { kit.answers == ["Do you want a hint?"] })
-            #expect(kit.server.requests.first?.said.first?.contains("BFS") == true)
-            #expect(kit.tutor.conversation.chat.cardID == first && kit.tutor.conversation.draft.isEmpty)
-
-            // A click beside the chat gives the keys back to the card.
-            try await screen.click(at: CGPoint(x: 400, y: 860))
-            try await screen.press(" ", code: 49)
-            #expect(await screen.becomes { screen.session.isFlipped })
-            try await screen.settle(700)
-            try await screen.press("l")
-            #expect(await screen.becomes { screen.session.activeID != first })
-            #expect(await screen.becomes { kit.tutor.conversation.chat.cardID == screen.session.activeID && kit.tutor.conversation.chat.messages.isEmpty })
-
-            // Undoing the rating brings the chat back.
-            try await screen.click("Good. Next review")
-            #expect(await screen.becomes { screen.session.activeID == first && kit.answers == ["Do you want a hint?"] })
-
-            try await screen.click("Close")
-            #expect(await screen.becomes { screen.find("Message to the tutor") == nil && screen.find("Ask the tutor") != nil })
-        }
-
-        @Test func theShortcutOpensItAndEscapeClosesIt() async throws {
-            let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
-            let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
-            defer { screen.window.close() }
-            try await screen.press("j", code: 38, .command)
-            #expect(await screen.becomes { screen.find("Message to the tutor") != nil })
-            try await screen.settle(400)
-            try await screen.press("\u{1B}", code: 53)
-            #expect(await screen.becomes { screen.find("Message to the tutor") == nil })
-            #expect(!screen.hasLeft)
-        }
-
-        /// The dock and the card move over, so the chat covers neither.
-        @Test func theCardMakesRoom() async throws {
-            let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
-            let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
-            defer { screen.window.close() }
-            let before = try #require(screen.find("Show answer")).frame.midX
-            try await screen.press("j", code: 38, .command)
-            try await screen.settle(700)
-            let chat = try #require(screen.find("Message to the tutor")).frame, dock = try #require(screen.find("Show answer")).frame
-            #expect(dock.midX < before - 100 && dock.maxX < chat.minX)
-            #expect(try #require(screen.find("How long does BFS take?")).frame.maxX < chat.minX)
-        }
-
-        /// What a right-click at a point offers.
-        private func menu(at point: CGPoint, on screen: StudyScreen) throws -> NSMenu? {
-            let frame = try #require(screen.window.contentView?.superview), place = CGPoint(x: point.x, y: frame.bounds.height - point.y)
-            let event = try #require(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: screen.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
-            ))
-            var view = frame.hitTest(place)
-            while let here = view {
-                if let menu = here.menu(for: event) {
-                    menu.delegate?.menuNeedsUpdate?(menu)
-                    return menu
-                }
-                view = here.superview
-            }
-            return nil
-        }
-
-        @Test func aRightClickOnACardShowsItsProperties() async throws {
-            let (store, deck) = library(), screen = try await StudyScreen(store: store, deck: deck)
-            defer { screen.window.close() }
-            // The card on the stage, then the second one in the queue.
-            for (point, title) in [(CGPoint(x: 700, y: 450), "How long does BFS take?"), (CGPoint(x: 100, y: 200), "What is a tree?")] {
-                let menu = try #require(try menu(at: point, on: screen))
-                #expect(menu.items.map(\.title) == ["Properties"])
-                menu.performActionForItem(at: 0)
-                #expect(await screen.becomes { screen.window.attachedSheet?.control("Prerequisites") != nil })
-                let sheet = try #require(screen.window.attachedSheet)
-                #expect(sheet.control(title) != nil && sheet.control("The tutor works these out") != nil)
-                let escape = try #require(NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
-                    context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
-                ))
-                if !sheet.performKeyEquivalent(with: escape) { sheet.sendEvent(escape) }
-                #expect(await screen.becomes { screen.window.attachedSheet == nil })
-                try await screen.settle(300)
-            }
-            // On the stage it's gone while the card is written on, where the text has a menu of its own.
-            try await screen.press("e", code: 14, .command)
-            try await screen.settle(300)
-            #expect(try menu(at: CGPoint(x: 700, y: 450), on: screen)?.items.contains { $0.title == "Properties" } != true)
-        }
-
-        @Test func withoutATutorThereIsNoButton() async throws {
-            let screen = try await StudyScreen()
-            defer { screen.window.close() }
-            #expect(screen.find("Ask the tutor") == nil)
-        }
-    }
-}
-
 /// Draws the chat to images. They're looked at while it's being built, and here it's enough that there's something on them.
 @MainActor
 @Suite(.serialized)
@@ -199,6 +71,26 @@ struct TutorPictureTests {
         #expect(try await Snapshot.draw(panel(kit, ChatLook(scheme)), CGSize(width: 440, height: 520), scheme, name: "nokey").colors > 4)
     }
 
+    @Test(arguments: [ColorScheme.light, .dark]) func earlierChats(scheme: ColorScheme) async throws {
+        let (kit, card) = try kit(.says("One."), .says("Two."), .says("Three."))
+        await kit.ask("Why?")
+        kit.clock.now += 2 * 86_400
+        kit.tutor.follow(card.id)
+        await kit.ask("Why, again?")
+        kit.tutor.follow(nil)
+        await kit.ask("What should I study first, with the exam in two weeks?")
+        let look = ChatLook(scheme)
+        func panel(isListShown: Bool) -> some View {
+            TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {}, isListShown: isListShown)
+                .padding(12).background(look.back.mixed(with: look.ink, 0.12).color())
+        }
+        #expect(kit.store.chats.all.count == 3)
+        #expect(try await Snapshot.draw(panel(isListShown: true), CGSize(width: 440, height: 420), scheme, name: "list").colors > 4)
+        // One from another day can be read, but not written in.
+        kit.tutor.show(try #require(kit.store.chats.all.last))
+        #expect(try await Snapshot.draw(panel(isListShown: false), CGSize(width: 440, height: 420), scheme, name: "earlier").colors > 3)
+    }
+
     @Test(arguments: [ColorScheme.light, .dark]) func theSettings(scheme: ColorScheme) async throws {
         let (kit, _) = try kit()
         kit.tutor.spending.add(1.37, on: .now)
@@ -232,5 +124,186 @@ struct TutorPictureTests {
         await kit.ask("What is the answer?")
         try await screen.settle(900)
         #expect(try Snapshot.draw(screen.window, name: "study-\(name)").colors > 4)
+    }
+}
+
+/// Uses the tutor's chat on the study screen, with real clicks and keys. With the typing tests, which run one at a time: all
+/// tests share the app's queue of events, so clicks get in the way of another suite's drags, and a sheet takes the keyboard
+/// from every other window.
+extension TypingTests {
+    private func library() -> (LibraryStore, Deck.ID) {
+        let store = LibraryStore(fileURL: nil), deck = store.createDeck("Graphs")
+        _ = store.addCards([
+            CardText(front: [Block(.title, "How long does BFS take?")], back: [Block(.title, "O(n + m)")]),
+            CardText(front: [Block(.title, "What is a tree?")], back: [Block(.title, "Connected, no cycles")])
+        ], toDeck: deck.id)
+        return (store, deck.id)
+    }
+
+    private func type(_ text: String, on screen: StudyScreen) async throws {
+        for letter in text { try await screen.press(String(letter), code: letter == " " ? 49 : 0) }
+    }
+
+    @Test func theChatOpensTypesAndFollowsTheCard() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Do you want a hint?")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let first = try #require(screen.session.activeID)
+        try await screen.click("Ask the tutor")
+        #expect(await screen.becomes { screen.find("Message to the tutor") != nil && screen.find("Ask the tutor") == nil })
+        try await screen.settle(400)
+
+        // Space, J and L are letters here, and don't turn the card or rate it.
+        try await type("j l", on: screen)
+        #expect(kit.tutor.conversation.draft == "j l" && !screen.session.isFlipped)
+        try await screen.press("\r", code: 36)
+        #expect(await screen.becomes { kit.answers == ["Do you want a hint?"] })
+        #expect(kit.server.requests.first?.said.first?.contains("BFS") == true)
+        #expect(kit.tutor.conversation.chat.cardID == first && kit.tutor.conversation.draft.isEmpty)
+
+        // A click beside the chat gives the keys back to the card.
+        try await screen.click(at: CGPoint(x: 400, y: 860))
+        try await screen.press(" ", code: 49)
+        #expect(await screen.becomes { screen.session.isFlipped })
+        try await screen.settle(700)
+        try await screen.press("l")
+        #expect(await screen.becomes { screen.session.activeID != first })
+        #expect(await screen.becomes { kit.tutor.conversation.chat.cardID == screen.session.activeID && kit.tutor.conversation.chat.messages.isEmpty })
+
+        // Undoing the rating brings the chat back.
+        try await screen.click("Good. Next review")
+        #expect(await screen.becomes { screen.session.activeID == first && kit.answers == ["Do you want a hint?"] })
+
+        try await screen.click("Close")
+        #expect(await screen.becomes { screen.find("Message to the tutor") == nil && screen.find("Ask the tutor") != nil })
+    }
+
+    @Test func theShortcutOpensItAndEscapeClosesIt() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        #expect(await screen.becomes { screen.find("Message to the tutor") != nil })
+        try await screen.settle(400)
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("Message to the tutor") == nil })
+        #expect(!screen.hasLeft)
+    }
+
+    private func views<View: NSView>(_ type: View.Type, in view: NSView) -> [View] {
+        (view as? View).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
+    }
+
+    @Test func aSelectedPartCanBeAskedAbout() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("BFS takes $O(n + m)$ time."), .says("Each edge is looked at twice.")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        await kit.ask("How long?", hasSeenAnswer: true)
+        #expect(await screen.becomes { !views(ChatText.AnswerView.self, in: screen.window.contentView!).isEmpty })
+        #expect(screen.find("Ask about the selected part") == nil)
+        // The finished answer takes the place of the one that was being written.
+        try await screen.settle(400)
+        let answer = try #require(views(ChatText.AnswerView.self, in: screen.window.contentView!).first)
+        answer.setSelectedRange(NSRange(location: 4, length: answer.string.utf16.count - 4))
+        try await screen.click("Ask about the selected part")
+        #expect(kit.tutor.conversation.draftQuote == "takes $O(n + m)$ time.")
+        try await type("why", on: screen)
+        try await screen.press("\r", code: 36)
+        #expect(await screen.becomes { kit.answers.count == 2 })
+        #expect(kit.server.requests.last?.said.last == "About this part of your answer:\n> takes $O(n + m)$ time.\n\nwhy")
+    }
+
+    @Test func aPictureCanBePasted() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store), board = NSPasteboard(name: .init(UUID().uuidString))
+        defer { board.releaseGlobally() }
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(400)
+        let field = try #require(screen.window.firstResponder as? Composer.Field)
+        field.board = board
+        board.clearContents()
+        board.setData(TestImage.data(60, 30), forType: .png)
+        field.paste(nil)
+        #expect(kit.tutor.conversation.draftPictures.map(\.width) == [60] && kit.tutor.conversation.canSend)
+        // Text goes in as text, without its styles.
+        board.clearContents()
+        board.setString("d - t = 1", forType: .string)
+        field.paste(nil)
+        #expect(await screen.becomes { kit.tutor.conversation.draft == "d - t = 1" })
+        try await screen.click("Remove picture")
+        #expect(kit.tutor.conversation.draftPictures.isEmpty)
+    }
+
+    /// The dock and the card move over, so the chat covers neither.
+    @Test func theCardMakesRoom() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let before = try #require(screen.find("Show answer")).frame.midX
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        let chat = try #require(screen.find("Message to the tutor")).frame, dock = try #require(screen.find("Show answer")).frame
+        #expect(dock.midX < before - 100 && dock.maxX < chat.minX)
+        #expect(try #require(screen.find("How long does BFS take?")).frame.maxX < chat.minX)
+    }
+
+    @Test func withoutATutorThereIsNoButton() async throws {
+        defer { window.close() }
+        let screen = try await StudyScreen()
+        defer { screen.window.close() }
+        #expect(screen.find("Ask the tutor") == nil)
+    }
+
+    /// What a right-click at a point offers.
+    private func menu(at point: CGPoint, on screen: StudyScreen) throws -> NSMenu? {
+        let frame = try #require(screen.window.contentView?.superview), place = CGPoint(x: point.x, y: frame.bounds.height - point.y)
+        let event = try #require(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: screen.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        var view = frame.hitTest(place)
+        while let here = view {
+            if let menu = here.menu(for: event) {
+                menu.delegate?.menuNeedsUpdate?(menu)
+                return menu
+            }
+            view = here.superview
+        }
+        return nil
+    }
+
+    @Test func aRightClickOnACardShowsItsProperties() async throws {
+        defer { window.close() }
+        let store = LibraryStore(fileURL: nil), deck = store.createDeck("Graphs").id
+        _ = store.addCards(["How long does BFS take?", "What is a tree?"].map { CardText(front: [Block(.title, $0)], back: [Block(.title, "A")]) }, toDeck: deck)
+        let screen = try await StudyScreen(store: store, deck: deck)
+        defer { screen.window.close() }
+        // The card on the stage, then the second one in the queue.
+        for (point, title) in [(CGPoint(x: 700, y: 450), "How long does BFS take?"), (CGPoint(x: 100, y: 200), "What is a tree?")] {
+            let menu = try #require(try menu(at: point, on: screen))
+            #expect(menu.items.map(\.title) == ["Properties"])
+            menu.performActionForItem(at: 0)
+            #expect(await screen.becomes { screen.window.attachedSheet?.control("Prerequisites") != nil })
+            let sheet = try #require(screen.window.attachedSheet)
+            #expect(sheet.control(title) != nil && sheet.control("The tutor works these out") != nil)
+            let escape = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: sheet.windowNumber,
+                context: nil, characters: "\u{1B}", charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53
+            ))
+            if !sheet.performKeyEquivalent(with: escape) { sheet.sendEvent(escape) }
+            #expect(await screen.becomes { screen.window.attachedSheet == nil })
+            try await screen.settle(300)
+        }
+        // On the stage it's gone while the card is written on, where the text has a menu of its own.
+        try await screen.press("e", code: 14, .command)
+        try await screen.settle(300)
+        #expect(try menu(at: CGPoint(x: 700, y: 450), on: screen)?.items.contains { $0.title == "Properties" } != true)
     }
 }

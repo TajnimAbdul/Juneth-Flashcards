@@ -310,7 +310,9 @@ final class BackupTests {
         window.contentView = NSHostingView(rootView: BackupPicker().environment(LibraryStore(fileURL: nil, settings: settings)))
         window.orderBack(nil)
         defer { window.close() }
-        try await Task.sleep(for: .milliseconds(500))
+        // It's there once the backups have been looked for, which takes longer while other tests start.
+        for _ in 0..<100 where window.control("No backups yet") == nil { try await Task.sleep(for: .milliseconds(50)) }
+        try await Task.sleep(for: .milliseconds(100))
         let message = try #require(window.control("No backups yet")).frame
         #expect(message.height < 1.5 * TextStyle.titleLarge.lineHeight)
         #expect(abs(message.midX - window.frame.midX) < 1)

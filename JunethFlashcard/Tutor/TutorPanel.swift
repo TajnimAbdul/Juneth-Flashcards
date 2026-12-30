@@ -12,7 +12,7 @@ struct TutorPanel: View {
     let openSettings: () -> Void
     let close: () -> Void
 
-    @State private var isListShown = false
+    @State var isListShown = false
     /// What's selected in one of the answers.
     @State private var selection: Selection?
     @State private var isChoosingPicture = false
@@ -108,16 +108,27 @@ struct TutorPanel: View {
                     case .tutor:
                         if !message.notes.isEmpty { DoneList(notes: message.notes, look: look) }
                         if !message.text.isEmpty { answer(message.text, id: message.id) }
+                        if !message.plan.isEmpty {
+                            let isOpen = message.id == conversation.chat.messages.last?.id && !conversation.isAnswering && tutor.canCarryOn(conversation.chat)
+                            PlanBox(plan: message.plan, look: look, agree: isOpen ? { ask("Make them") } : nil)
+                        }
+                        if !message.sources.isEmpty || message.suggestions != nil { SourceList(message: message, look: look) }
                     }
                 }
                 if !conversation.notes.isEmpty { DoneList(notes: conversation.notes, look: look) }
-                if !conversation.reply.isEmpty { ChatText(markdown: conversation.reply, look: look) }
+                // Its links haven't been checked yet.
+                if !conversation.reply.isEmpty { ChatText(markdown: conversation.reply, look: look, hasLinks: false) }
+                if !conversation.plan.isEmpty { PlanBox(plan: conversation.plan, look: look, agree: nil) }
                 if let question = conversation.question { DeleteQuestion(question: question, look: look) { conversation.decide($0) } }
                 switch conversation.state {
                 case .thinking: if conversation.question == nil { ThinkingDots(look: look, activity: conversation.activity) }
                 case .failed(let problem): failure(problem)
                 case .idle, .writing: EmptyView()
                 }
+                ForEach(conversation.duplicates, id: \.id) { pair in
+                    DuplicateBox(new: pair.new, old: pair.old, look: look) { conversation.settle(duplicate: pair.id, deleting: $0) }
+                }
+                if conversation.isLookingForDuplicates { ThinkingDots(look: look, activity: "Looking for duplicates") }
             }
             .padding(.horizontal, Self.margin)
             .padding(.top, Spacing.xs)
@@ -496,17 +507,15 @@ private struct TutorWelcome: View {
                     .foregroundStyle(look.muted)
                 Button(action: openSettings) { ChatCapsule(text: "Open settings", look: look) }.buttonStyle(.plain)
             } else {
-                Text(tutor.conversation.chat.cardID == nil ? "What do you want to learn?" : "Ask about this card, or write a command.")
+                Text(tutor.conversation.chat.cardID == nil ? "Ask anything, or make cards from a topic, a YouTube link or your Craft notes." : "Ask about this card, or write a command.")
                     .textStyle(.bodySmall)
                     .foregroundStyle(look.muted)
-                if tutor.conversation.chat.cardID != nil {
-                    VStack(alignment: .leading, spacing: Spacing.sm) {
-                        ForEach(suggestions, id: \.self) { text in
-                            Button { ask(text) } label: { ChatCapsule(text: text, look: look) }
-                        }
+                VStack(alignment: .leading, spacing: Spacing.sm) {
+                    ForEach(suggestions, id: \.self) { text in
+                        Button { ask(text) } label: { ChatCapsule(text: text, look: look) }
                     }
-                    .buttonStyle(.plain)
                 }
+                .buttonStyle(.plain)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -514,7 +523,10 @@ private struct TutorWelcome: View {
     }
 
     private var suggestions: [String] {
-        hasSeenAnswer ? ["Explain the answer", "Show me an example"] : ["Give me a hint", "Explain what the question is asking"]
+        if tutor.conversation.chat.cardID == nil {
+            return ["How is my studying going?"] + (tutor.craft.state == .connected ? ["Make cards from my Craft notes"] : [])
+        }
+        return hasSeenAnswer ? ["Explain the answer", "Show me an example"] : ["Give me a hint", "Explain what the question is asking"]
     }
 }
 

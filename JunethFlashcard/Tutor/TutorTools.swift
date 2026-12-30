@@ -5,13 +5,27 @@ import MCP
 /// bank.
 struct TutorTools {
     let store: LibraryStore
+    var craft: Craft?
 
     private var library: LibraryTools { LibraryTools(store: store, author: .tutor) }
 
     /// How they're described to Gemini. Always in the same order, as they come first in what it reads again.
     static let all: [Value] = LibraryTools.all.map { tool in
         ["type": "function", "name": .string(tool.name), "description": .string(tool.description ?? ""), "parameters": tool.inputSchema]
-    } + MemoryTools.all
+    } + MemoryTools.all + [[
+        "type": "function", "name": "propose_cards",
+        "description": "Shows the learner which cards you'd make, before making more than 20. Then stop, and wait for them to answer.",
+        "parameters": ["type": "object", "required": ["topics"], "properties": ["topics": [
+            "type": "array", "minItems": 1, "maxItems": 40,
+            "items": ["type": "object", "required": ["topic", "cards"], "properties": ["topic": ["type": "string"], "cards": ["type": "integer", "minimum": 1]]]
+        ]]]
+    ]]
+
+    /// Google's own, which Gemini uses by itself.
+    static let search: Value = ["type": "google_search"]
+
+    /// The most cards for one answer without the learner having seen a plan.
+    static let mostWithoutPlan = 20
 
     struct Result {
         var text: String
@@ -20,7 +34,8 @@ struct TutorTools {
         var note: TutorChat.Note?
     }
 
-    func run(_ call: ToolCall) -> Result {
+    func run(_ call: ToolCall) async -> Result {
+        if let craft, craft.has(call.tool) { return await craft.run(call) }
         if MemoryTools.has(call.tool) { return MemoryTools(store: store).run(call) }
         // Found first, as something that's been deleted has no name.
         let name = target(of: call)
@@ -67,6 +82,7 @@ struct TutorTools {
         case "study_progress": "Looking at your progress"
         case "create_deck", "create_folder": "Tidying up"
         case let tool where MemoryTools.has(tool): "Checking what you know"
+        case let tool where tool.hasPrefix("craft_"): "Reading your Craft notes"
         default: "Looking through your cards"
         }
     }

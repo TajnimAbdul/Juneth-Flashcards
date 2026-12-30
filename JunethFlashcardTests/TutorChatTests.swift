@@ -210,6 +210,8 @@ struct TutorChatTests {
 
     @Test func aFailureCanBeTriedAgain() async throws {
         let kit = try TutorKit(FakeGemini(.failing(429, "Quota"), .says("Hello.")))
+        // Or it would be asked again without that first.
+        kit.tutor.stopSearching()
         kit.tutor.follow(nil)
         await kit.ask("Hi")
         #expect(kit.tutor.conversation.state == .failed(try #require(Gemini.Failure.limitReached.errorDescription)))
@@ -247,6 +249,8 @@ struct TutorChatTests {
         let store = LibraryStore(fileURL: folder.appending(path: "library.json"))
         store.finishReview()
         let kit = try TutorKit(FakeGemini(.failing(400, "\(TutorKit.secret) is wrong"), .says("Hi.")), store: store)
+        // Or it would be asked again without that first.
+        kit.tutor.stopSearching()
         kit.tutor.follow(nil)
         await kit.ask("Hi")
         #expect(kit.tutor.conversation.state == .failed("… is wrong"))

@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import Security
 
-/// The learner's own Gemini API key. It's kept in the Keychain and nowhere else: not in the settings, the library, a
+/// A secret of the learner's, such as their own Gemini API key. It's kept in the Keychain and nowhere else: not in the settings, the library, a
 /// backup or a log.
 ///
 /// The app is signed without a developer account, so to the Keychain each new version is another app. macOS then asks
@@ -16,6 +16,7 @@ final class TutorKey {
     private(set) var ending: String?
 
     @ObservationIgnored private let service: String
+    @ObservationIgnored private let label: String
     /// Once it's been read, until the app quits.
     @ObservationIgnored private var inUse: String?
     private static let endingLength = 4
@@ -26,8 +27,10 @@ final class TutorKey {
     }
 
     /// Tests give a service of their own.
-    init(service: String) {
+    /// - Parameter label: What macOS calls it when it asks for a password.
+    init(service: String, label: String = "Gemini API key") {
         self.service = service
+        self.label = label
         ending = storedEnding()
     }
 
@@ -82,7 +85,7 @@ final class TutorKey {
         let status = SecItemDelete(item as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { return try update(key, ending) }
         let new = item.merging([
-            kSecAttrLabel: "\(AppInfo.name): Gemini API key", kSecAttrComment: ending, kSecValueData: Data(key.utf8)
+            kSecAttrLabel: "\(AppInfo.name): \(label)", kSecAttrComment: ending, kSecValueData: Data(key.utf8)
         ]) { $1 }
         try check(SecItemAdd(new as CFDictionary, nil))
     }

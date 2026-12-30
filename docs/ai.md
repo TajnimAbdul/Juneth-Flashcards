@@ -2,7 +2,7 @@
 
 An AI agent inside the app, run by the Gemini API. It can do what the Claude connector (MCP) does, sees the card being studied, makes cards from notes and videos, and teaches according to what the learner already knows.
 
-Sections 1 to 7 are settled with the user. Section 8 is what the code and outside services mean for them. So far, only the settings page is built, without the model and cost.
+Sections 1 to 7 are settled with the user. Section 8 is what the code and outside services mean for them, and section 9 is what was decided while building it. All of it is built, and tested with stand-ins for Gemini and Craft. It hasn't been tried with a real key or a real Craft account yet.
 
 ## 1. The chat
 
@@ -167,21 +167,22 @@ One scrolling list, without a sidebar, as the user asked. Its sections are Gener
 - **Gemini API key.** Each learner enters their own. It must never reach GitHub.
 - **System prompt.** The learner can edit the tutoring part, and reset it. The rules for card format, deleting and hidden answers are fixed.
 - **Model and cost.** A choice of Gemini model, the cost of each chat, and an optional monthly limit.
+- **Craft.** The learner's MCP link, and signing in.
 
 ## 8. What this means for the app
 
 ### New data
 
-| Data | Today |
+| Data | Where it is |
 |---|---|
-| Mastery, FSRS memory, every rating with its date | Stored on each `Card` |
-| A card's prerequisites, and what it implies | Missing |
-| The memory bank | Missing |
-| Whether the answer has been seen for 2 seconds | Missing |
-| Chats, by card and date | Missing |
+| Mastery, FSRS memory, every rating with its date | On each `Card` |
+| A card's prerequisites | `Card.prerequisites`. What a card implies is worked out from them |
+| The memory bank | `Library.topics` |
+| Whether the answer has been seen for 2 seconds | `StudySession.hasSeenAnswer`, only while the session lasts |
+| Chats, by card and date | A file each in `chats/`, beside the library |
 
-- All but the 2 seconds is saved, so it goes in the backups. So does the system prompt, in `BackedUpSettings`.
-- `read_card` and `read_deck` don't return mastery or ratings. The AI needs both.
+- All but the 2 seconds is saved, so it goes in the backups. So do the system prompt, the model and the monthly limit, in `BackedUpSettings`.
+- `read_card` and `read_deck` return mastery and ratings, to the tutor and to Claude.
 
 ### The API key
 
@@ -250,4 +251,20 @@ Tried on 12 new cards and a sample deck of 30, on the user's Mac:
 
 ### The screen
 
-- `RatingNoteView` comes up in the study screen's bottom right corner after each rating. It moves up, above the chat button.
+- `RatingNoteView` comes up in the study screen's bottom right corner after each rating. It's now above the chat button, or beside the chat while that's open.
+
+## 9. Decided while building
+
+The user was asleep, so these were chosen without asking. Change any of them.
+
+1. **The chat is on the home screen too**, for making cards. It isn't about a card there, so it has a button for a new chat.
+2. **⌘J** opens and closes it. The card moves over to make room, unless the window is too narrow.
+3. **Google keeps nothing.** Every request has `store` off, so the whole chat is sent each time.
+4. **Google Search is tried first, and left out for a day if Gemini refuses it**, as it does on the free tier. So there's no setting for it.
+5. **Links are checked.** YouTube is asked whether a video is there. Any other link only stays if it comes from a search, the card or the learner. It isn't opened to check, as a page could be made to carry off what's on the cards.
+6. **More than 20 cards are refused by the app** until the learner has seen a plan, so it doesn't depend on the AI keeping to the rule.
+7. **A wrong answer always means "not known"** until there's a better one. FSRS alone says 100% just after any answer.
+8. **Only tools that read are taken from Craft.** One that doesn't say whether it changes anything is left out, unless its name makes it clear.
+9. **Signing in to Craft comes back to a page on this Mac.** That needs the sandbox to allow incoming connections, which it now does. The page is only there while signing in, and only this Mac can reach it.
+10. **An earlier day's chat can be read but not carried on**, and Gemini's own steps are deleted from it.
+11. **Costs leave out Google searches**, as Google gives 5,000 a month before charging, and doesn't say how many are left.

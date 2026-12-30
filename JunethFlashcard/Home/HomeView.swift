@@ -115,11 +115,7 @@ struct HomeView: View {
                 )
                 .frame(width: TutorPanel.idealWidth)
                 .frame(maxHeight: 720)
-                .onClickOutside(ignoring: []) {
-                    guard isWritingToTutor else { return }
-                    isWritingToTutor = false
-                    (NSApp.currentEvent?.window ?? NSApp.keyWindow)?.makeFirstResponder(nil)
-                }
+                .onClickOutside(ignoring: []) { isWritingToTutor = false }
                 .padding(.top, TitleBar.height)
                 .transition(.offset(y: Spacing.xl).combined(with: .opacity))
             } else {

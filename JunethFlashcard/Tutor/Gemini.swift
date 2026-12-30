@@ -39,6 +39,14 @@ nonisolated struct Gemini: Sendable {
         case keyRefused, limitReached, modelGone, offline, busy, cutOff
         case other(String)
 
+        /// Gemini won't take the request as it is. Trying again wouldn't help, but leaving something out might.
+        var isRefusal: Bool {
+            switch self {
+            case .limitReached, .modelGone, .other: true
+            case .keyRefused, .offline, .busy, .cutOff: false
+            }
+        }
+
         var errorDescription: String? {
             switch self {
             case .keyRefused: "Gemini didn't accept your API key. Check it in the settings."

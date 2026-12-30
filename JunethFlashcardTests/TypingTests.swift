@@ -57,7 +57,8 @@ struct TypingTests {
     }
 
     private let editor: PageEditor
-    private let window: NSWindow
+    /// Those in other files close it too.
+    let window: NSWindow
 
     init() async throws {
         FontLibrary.registerBundledFonts()
@@ -526,6 +527,13 @@ struct TypingTests {
         try await Task.sleep(for: .seconds(1))
         let before = try caret()
         #expect(before.glides == 0)
+        // The app's last event may be a click from another test, and a caret that a click has moved doesn't glide.
+        while [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(NSApp.currentEvent?.type) {
+            NSApp.postEvent(try #require(NSEvent.otherEvent(
+                with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
+            )), atStart: false)
+            try await Task.sleep(for: .milliseconds(20))
+        }
         type(" ")
         let after = try caret()
         #expect(after.glides == 1)
