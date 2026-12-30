@@ -297,9 +297,9 @@ struct StudyView: View {
     private func cards(_ card: Card, _ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
         Group {
             if session.isEmpty {
-                EmptyDeckCard()
+                EmptyDeckCard(style: deck.style)
             } else if session.isComplete {
-                QueueCompleteCard(restart: restart).revealOnAppear()
+                QueueCompleteCard(style: deck.style, restart: restart).revealOnAppear()
             } else {
                 Flashcard(
                     card: card,

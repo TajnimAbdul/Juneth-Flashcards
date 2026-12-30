@@ -187,71 +187,76 @@ private struct BlockBand: ViewModifier {
     }
 }
 
-/// Shown when every card in the session is done.
+/// Shown when every card in the session is done, in the look of the card that was last on the stage.
 struct QueueCompleteCard: View {
+    let style: CardStyle
     let restart: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            MessageBadge(title: "Queue complete", symbol: "checkmark.circle")
-            Text("All cards in this study queue are reviewed").textStyle(.headline).foregroundStyle(Color.ink)
-            Text("Select any card from the Reviewed list on the left to revisit it, or restart the study queue.")
-                .textStyle(.body)
-                .foregroundStyle(Color.inkMuted)
+        MessageCard(
+            style: style,
+            badge: "Queue complete", symbol: "checkmark.circle",
+            title: "All cards in this study queue are reviewed",
+            text: "Select any card from the Reviewed list on the left to revisit it, or restart the study queue."
+        ) { palette, face in
             Button(action: restart) {
                 Label("Restart study queue", systemImage: "arrow.counterclockwise")
-                    .textStyle(.label)
-                    .foregroundStyle(Color.onInk)
+                    .textStyle(.label.face(face))
+                    .foregroundStyle(palette.background)
                     .padding(.horizontal, Spacing.lg)
                     .frame(height: 36)
-                    .lightsUp(in: .capsule, .onInk.opacity(0.16))
-                    .background(Color.ink, in: .capsule)
+                    .lightsUp(in: .capsule, palette.background.opacity(0.16))
+                    .background(palette.ink, in: .capsule)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.xs)
         }
-        .modifier(MessageCard())
     }
 }
 
 /// Takes the card's place in a deck that has none.
 struct EmptyDeckCard: View {
+    let style: CardStyle
+
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
-            MessageBadge(title: "Empty deck", symbol: "rectangle.on.rectangle.slash")
-            Text("This deck has no cards yet").textStyle(.headline).foregroundStyle(Color.ink)
-            Text("Click the + in the bottom left corner to write the first one.")
-                .textStyle(.body)
-                .foregroundStyle(Color.inkMuted)
-        }
-        .modifier(MessageCard())
+        MessageCard(
+            style: style,
+            badge: "Empty deck", symbol: "rectangle.on.rectangle.slash",
+            title: "This deck has no cards yet",
+            text: "Click the + in the bottom left corner to write the first one."
+        ) { _, _ in }
     }
 }
 
-private struct MessageBadge: View {
-    let title: String
+/// Says something in place of a card, in the deck's colours and font.
+private struct MessageCard<Actions: View>: View {
+    let style: CardStyle
+    let badge: String
     let symbol: String
+    let title: String
+    let text: String
+    @ViewBuilder let actions: (CardPalette, Typeface) -> Actions
 
-    var body: some View {
-        Label(title, systemImage: symbol)
-            .textStyle(.labelSmall)
-            .foregroundStyle(Color.inkMuted)
-            .padding(.horizontal, Spacing.md)
-            .padding(.vertical, Spacing.xs)
-            .background(Color.surfaceLow, in: .capsule)
-    }
-}
-
-private struct MessageCard: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
-    func body(content: Content) -> some View {
-        content
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(Spacing.card)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.surfaceCard, in: .rect(cornerRadius: Radius.card))
-            .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.hairline))
-            .floatingShadow(dark: colorScheme == .dark)
+    var body: some View {
+        let palette = CardPalette(style, colorScheme), face = style.typeface ?? .cardDefault
+        VStack(alignment: .leading, spacing: Spacing.md) {
+            Label(badge, systemImage: symbol)
+                .textStyle(.labelSmall.face(face))
+                .foregroundStyle(palette.muted)
+                .padding(.horizontal, Spacing.md)
+                .padding(.vertical, Spacing.xs)
+                .background(palette.inset, in: .capsule)
+            Text(title).textStyle(.headline.face(face)).foregroundStyle(palette.ink)
+            Text(text).textStyle(.body.face(face)).foregroundStyle(palette.muted)
+            actions(palette, face)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(Spacing.card)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.background, in: .rect(cornerRadius: Radius.card))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(palette.border))
+        .floatingShadow(dark: colorScheme == .dark)
     }
 }
