@@ -284,14 +284,29 @@ struct TutorChatTests {
         #expect(kit.server.requests[1].steps.contains(["type": "thought", "signature": "SIGNED"]))
         #expect(abs(kit.tutor.conversation.chat.cost - 5.5) < 1e-9)
 
-        // The next card's chat uses it too, and only has what it cost itself. The month has both.
+        // The next card's chat goes by the settings, and only has what it cost itself. The month has both.
         kit.tutor.follow(cards[1].id)
-        #expect(kit.tutor.conversation.chat.model == "gemini-4-carbon" && kit.tutor.conversation.chat.cost == 0)
+        #expect(kit.tutor.conversation.chat.model == "gemini-helium" && kit.tutor.conversation.chat.cost == 0)
         await kit.ask("What is it?")
-        #expect(abs(kit.tutor.conversation.chat.cost - 4) < 1e-9 && abs(kit.tutor.spending.spent(in: kit.clock.now) - 9.5) < 1e-9)
+        #expect(abs(kit.tutor.conversation.chat.cost - 1.5) < 1e-9 && abs(kit.tutor.spending.spent(in: kit.clock.now) - 7) < 1e-9)
         kit.reopen()
         kit.tutor.follow(cards[0].id)
         #expect(kit.tutor.conversation.chat.model == "gemini-4-carbon" && abs(kit.tutor.conversation.chat.cost - 5.5) < 1e-9)
+    }
+
+    /// Also before anything is written in it, but only that chat.
+    @Test func aModelPickedInAnEmptyChatStaysThere() throws {
+        let (store, cards) = library(), kit = try TutorKit(FakeGemini(), store: store), tutor = kit.tutor
+        tutor.follow(cards[0].id)
+        tutor.conversation.use(.neon)
+        // As when the panel is closed and opened again.
+        tutor.follow(cards[0].id)
+        #expect(tutor.conversation.chat.model == "gemini-4-neon" && tutor.currentModel == .helium)
+        #expect(tutor.model(for: cards[0].id, or: .helium) == .neon && tutor.model(for: cards[1].id, or: .helium) == .helium)
+        tutor.follow(cards[1].id)
+        #expect(tutor.conversation.chat.model == "gemini-helium")
+        tutor.follow(cards[0].id)
+        #expect(tutor.conversation.chat.model == "gemini-helium")
     }
 
     /// Until something is written in it, a chat goes by the settings.

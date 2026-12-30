@@ -294,14 +294,17 @@ private struct TutorSettings: View {
         // Without the script, there's no trace of Claude.
         if let tutor, tutor.canHaveClaude {
             @Bindable var tutor = tutor
-            SettingRow(title: "Use your Claude plan", detail: "Claude answers new chats and works out what to know before a card, so you don't pay for Gemini. It's limited by your plan. Your cards and what you ask go to Anthropic. Only Gemini can watch videos.") {
+            SettingRow(title: "Use your Claude plan", detail: "Lets you chat with Claude, and has it work out what to know before a card, so you don't pay for Gemini. It's limited by your plan. Your cards and what you ask go to Anthropic. Only Gemini can watch videos.") {
                 Toggle("Use your Claude plan", isOn: $tutor.isClaudeOn).toggleStyle(.switch).labelsHidden()
             }
         }
         if let tutor { CraftRow(craft: tutor.craft, hasClaude: tutor.hasClaude) }
-        let models = tutor?.models ?? TutorModel.gemini, chosen = TutorModel.chosen(model, from: models)
-        SettingRow(title: "Model", detail: "\(chosen.detail) New chats use it.") {
-            ChoiceMenu(name: "Model", choices: models, choice: Binding { chosen } set: { model = $0 }) { $0.name }
+        let models = tutor?.models ?? [], chosen = TutorModel.chosen(model, from: models)
+        SettingRow(
+            title: "Default model",
+            detail: models.isEmpty ? "Add a Gemini API key to choose one." : "New chats start with it, and you can write / in a chat to change only that one. \(chosen.detail)"
+        ) {
+            if !models.isEmpty { ChoiceMenu(name: "Default model", choices: models, choice: Binding { chosen } set: { model = $0 }) { $0.name } }
         }
         SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. The free tier is free.") {
             ChoiceMenu(name: "Monthly limit", choices: TutorSpending.limits, choice: $limit, title: TutorSpending.text)

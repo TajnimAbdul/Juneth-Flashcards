@@ -210,11 +210,11 @@ struct TutorPanel: View {
             HStack(spacing: Spacing.sm) {
                 switch conversation.offer {
                 case .geminiForVideo:
-                    Button { conversation.askGemini() } label: { small("Use Gemini") }
+                    if tutor.hasGemini { Button { conversation.askGemini() } label: { small("Use Gemini") } }
                     Button { conversation.tryAgain() } label: { small("Ask Claude anyway") }
                 case .gemini:
                     Button { conversation.tryAgain() } label: { small("Try again") }
-                    Button { conversation.askGemini() } label: { small("Use Gemini") }
+                    if tutor.hasGemini { Button { conversation.askGemini() } label: { small("Use Gemini") } }
                 case nil:
                     Button { conversation.tryAgain() } label: { small("Try again") }
                 }
@@ -385,7 +385,7 @@ struct TutorPanel: View {
                 .background(look.field, in: .capsule)
         }
         .buttonStyle(.plain)
-        .help("Write / to switch models, or choose one in the settings. " + (chatModel.isClaude
+        .help("Write / to switch the model of this chat, or choose the one for new chats in the settings. " + (chatModel.isClaude
             ? "Claude's answers count towards the limits of your Claude plan."
             : "The cost is what this chat costs on Gemini's paid tier; on the free tier, it's free."))
     }

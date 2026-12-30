@@ -65,7 +65,7 @@ struct TutorButton: View {
     var body: some View {
         Button(action: open) {
             ShortcutLabel(shortcut: "⌘J", color: muted) {
-                ModelLogo(model: tutor.todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? TutorModel.chosen(model, from: tutor.models), size: 17)
+                ModelLogo(model: tutor.model(for: card, or: TutorModel.chosen(model, from: tutor.models)), size: 17)
                     .foregroundStyle(text)
                     .frame(width: Self.size, height: Self.size)
             }

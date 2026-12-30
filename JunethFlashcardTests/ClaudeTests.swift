@@ -74,6 +74,33 @@ struct ClaudeTests {
         }
     }
 
+    @Test func onlyModelsThatCanBeUsedAreOffered() async throws {
+        let claude = FakeClaude(), kit = try kit(claude, model: .sonnet), tutor = kit.tutor
+        func rows() async throws -> (menu: Bool, note: Bool) {
+            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 680, height: 1400), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false).environment(store).environment(\.tutor, tutor).defaultAppStorage(kit.settings))
+            window.orderBack(nil)
+            defer { window.close() }
+            for _ in 0..<50 where window.control("Instructions") == nil { try await Task.sleep(for: .milliseconds(50)) }
+            return (window.control(tutor.currentModel.name) != nil, window.control("Add a Gemini API key to choose one") != nil)
+        }
+        #expect(tutor.models == TutorModel.gemini + TutorModel.claude && tutor.currentModel == .sonnet)
+        #expect(try await rows() == (true, false))
+        tutor.isClaudeOn = false
+        #expect(tutor.models == TutorModel.gemini && tutor.currentModel == .helium)
+        try kit.key.remove()
+        #expect(tutor.models.isEmpty && ChatCommand.matching("", models: tutor.models) == [.usage, .file])
+        #expect(try await rows() == (false, true))
+        // What was chosen is still there once it can be used again.
+        tutor.isClaudeOn = true
+        #expect(tutor.models == TutorModel.claude && tutor.currentModel == .sonnet)
+        #expect(try await rows() == (true, false))
+        // Without a key, Gemini's never the standard one, nor offered in a chat.
+        kit.settings.set("gemini-4-neon", forKey: TutorModel.storageKey)
+        #expect(tutor.currentModel == .haiku && !tutor.hasGemini)
+    }
+
     @Test func itCanBeTurnedOff() async throws {
         let claude = FakeClaude([.says(["Hi."])]), kit = try kit(claude, FakeGemini(.says("Hello."), .says("Hey.")))
         await kit.ask("Hint?")

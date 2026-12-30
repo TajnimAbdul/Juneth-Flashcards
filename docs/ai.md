@@ -211,7 +211,7 @@ One scrolling list, without a sidebar, as the user asked. Its sections are Gener
 
 - **Gemini API key.** Each learner enters their own. It must never reach GitHub.
 - **System prompt.** The learner can edit the tutoring part, and reset it. The rules for card format, deleting and hidden answers are fixed.
-- **Model and cost.** A choice of Gemini model, the cost of each chat, and an optional monthly limit.
+- **Default model and cost.** Which model new chats start with, as the user asked. Only those that can be used are listed: Gemini's with a key, and Claude's while it's on (section 10). The same goes for the `/` menu. Until the learner chooses, it's Claude Haiku, or Gemini Helium without Claude. Also the cost of each chat, and an optional monthly limit.
 - **Craft.** The learner's MCP link, and signing in.
 
 ## 8. What this means for the app
@@ -315,7 +315,7 @@ The user was asleep, so these were chosen without asking. Change any of them.
 10. **An earlier day's chat can be read but not carried on**, and Gemini's own steps are deleted from it.
 11. **Costs leave out Google searches**, as Google gives 5,000 a month before charging, and doesn't say how many are left.
 
-The user asked for this afterwards: a `/` in the box opens the card editor's menu with only Usage, File and the models. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, and in new chats. File adds a picture, as the + does.
+The user asked for this afterwards: a `/` in the box opens the card editor's menu with only Usage, File and the models. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
 
 ## 10. Claude, by the learner's own plan
 
@@ -351,7 +351,7 @@ The user was away, so these were chosen without asking. Change any of them.
 
 1. **Claude takes over all that Helium does**, as the user asked, except watching videos. New chats have Haiku unless the learner chooses another model, and prerequisites cost nothing and need no Gemini key. If Claude can't work them out, as when the plan is used up, it says so instead of quietly paying for Gemini, and the tutor of the chat does it with its tools.
 2. **Videos.** For a message with a YouTube link, Claude isn't asked until the learner has chosen between Gemini and going on without the video.
-3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium, while the `/` menu also changes the model for new chats.
+3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium. Without a Gemini key, it isn't offered.
 4. **The logos** in the menu and on the button show what Claude's models are named after, as the user asked afterwards: three short lines for a haiku, a single note for a sonnet, which is Italian for a little song, and three notes for an opus, a great work. Gemini's keep their element's symbol.
 5. **Links** only stay if they were in what a search gave, or come from the card or the learner. There's no list of sources under the answer, as Claude puts them in it.
 6. **Effort** is left at what Claude Code has for each model.

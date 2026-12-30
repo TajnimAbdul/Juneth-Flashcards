@@ -59,11 +59,20 @@ final class Tutor {
     var canHaveClaude: Bool { claude.isInPlace() }
     var hasClaude: Bool { isClaudeOn && canHaveClaude }
 
-    /// Those the learner can choose.
-    var models: [TutorModel] { TutorModel.gemini + (hasClaude ? TutorModel.claude : []) }
+    var hasGemini: Bool { key.ending != nil }
+
+    /// Those the learner can use: Gemini's with a key, and Claude's while it's on.
+    var models: [TutorModel] { (hasGemini ? TutorModel.gemini : []) + (hasClaude ? TutorModel.claude : []) }
 
     /// The one that new chats have.
     var currentModel: TutorModel { TutorModel.current(in: settings, from: models) }
+
+    /// The one that a card's chat would answer with.
+    /// - Parameter standard: What new chats have.
+    func model(for card: Card.ID?, or standard: TutorModel) -> TutorModel {
+        if conversation.chat.cardID == card, conversation.isModelPicked, let model = TutorModel(rawValue: conversation.chat.model) { return model }
+        return todaysChat(of: card).flatMap { TutorModel(rawValue: $0.model) } ?? standard
+    }
 
     // MARK: Google Search
 
@@ -205,17 +214,21 @@ final class Conversation: Identifiable {
 
     init(_ chat: TutorChat) { self.chat = chat }
 
-    /// Switches this chat to another model, and new ones too. It reads what the others said before.
+    /// Whether the learner has switched this chat to another model than new ones have.
+    private(set) var isModelPicked = false
+
+    /// Switches only this chat to another model, which reads what the others said before.
     func use(_ model: TutorModel) {
-        chat.model = model.rawValue
-        tutor?.settings.set(model.rawValue, forKey: TutorModel.storageKey)
+        (chat.model, isModelPicked) = (model.rawValue, true)
         // One that nothing was written in isn't kept.
         if !chat.messages.isEmpty { save() }
     }
 
-    /// Takes the model from the settings, until something is written.
+    /// Takes the model from the settings, until something is written or another is picked.
     func catchUp() {
         guard let tutor, chat.messages.isEmpty else { return }
+        if isModelPicked, TutorModel(rawValue: chat.model).map(tutor.models.contains) == true { return }
+        isModelPicked = false
         let model = tutor.currentModel.rawValue
         if chat.model != model { chat.model = model }
     }
