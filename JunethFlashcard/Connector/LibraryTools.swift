@@ -1,9 +1,11 @@
 import Foundation
 import MCP
 
-/// What Claude can do with the library. It can't rate a card, change when one is due, or delete anything for good.
+/// What Claude and the tutor can do with the library. They can't rate a card, change when one is due, or delete anything for good.
 struct LibraryTools {
     let store: LibraryStore
+    /// Who a card's history says wrote on it.
+    var author = CardHistory.Author.claude
 
     static let mostCardsAtOnce = 100
     /// Cards on a page of a deck, unless Claude asks for another number.
@@ -11,6 +13,8 @@ struct LibraryTools {
     /// A page of a deck stops growing here, as Claude can't take in much more at once.
     static let longestPage = 40_000
     static let mostResults = 50
+    /// The latest ones.
+    static let mostRatings = 30
 
     // MARK: Running
 
@@ -75,8 +79,26 @@ struct LibraryTools {
     private func value(_ card: Card) -> [String: Value] {
         [
             "id": .id(card.id), "revision": .int(card.revision),
-            "front": CardFormat.value(card.front), "back": CardFormat.value(card.back)
+            "front": CardFormat.value(card.front), "back": CardFormat.value(card.back),
+            "study": .object(standing(card))
         ]
+    }
+
+    /// How well the user knows a card.
+    private func standing(_ card: Card) -> [String: Value] {
+        guard !card.isNew else { return ["never_rated": true] }
+        var fields: [String: Value] = [
+            "mastery_percent": .int(Int((card.mastery.progress * 100).rounded())), "times_rated": .int(card.reviews.count), "due_on": .day(card.dueOn)
+        ]
+        if let last = card.reviews.last {
+            fields["last_rating"] = .string(last.rating.label)
+            fields["last_rated_on"] = .day(last.date)
+            if let memory = card.memory {
+                let recall = FSRS.recall(after: store.days(since: last.date), of: memory)
+                fields["chance_of_remembering_percent"] = .int(Int((recall * 100).rounded()))
+            }
+        }
+        return fields
     }
 
     private func readDeck(_ input: ToolInput) throws -> Value {
@@ -105,6 +127,11 @@ struct LibraryTools {
         fields["deck_id"] = .id(deck.id)
         fields["deck"] = .string(deck.title)
         if store.cardBeingWritten == card.id { fields["being_written"] = true }
+        if !card.isNew {
+            var study = standing(card)
+            study["ratings"] = .array(card.reviews.suffix(Self.mostRatings).map { ["on": .day($0.date), "rating": .string($0.rating.label)] })
+            fields["study"] = .object(study)
+        }
         return .object(fields)
     }
 
@@ -209,7 +236,7 @@ struct LibraryTools {
                 throw ToolError("Card \(index + 1) is wrong, so none were added. \(error.localizedDescription)")
             }
         }
-        let ids = store.addCards(texts, toDeck: deck.id)
+        let ids = store.addCards(texts, toDeck: deck.id, by: author)
         return ["added": .int(ids.count), "card_ids": .array(ids.map(Value.id))]
     }
 
@@ -238,7 +265,7 @@ struct LibraryTools {
         var text = card.text
         if let front = input["front"] { text.front = try self.front(front).matched(to: card.front) }
         if let back = input["back"] { text.back = try blocks(back, "back").matched(to: card.back) }
-        store.write(text, of: card.id, by: .claude)
+        store.write(text, of: card.id, by: author)
         let new = store.card(card.id)?.revision ?? card.revision
         return ["id": .id(card.id), "revision": .int(new), "changed": .bool(new != card.revision)]
     }
@@ -342,4 +369,5 @@ private struct ToolInput {
 
 private nonisolated extension Value {
     static func id(_ id: UUID) -> Value { .string(id.uuidString) }
+    static func day(_ date: Date) -> Value { .string(date.formatted(.iso8601.year().month().day())) }
 }

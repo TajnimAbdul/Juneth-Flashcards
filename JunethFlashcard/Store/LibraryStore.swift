@@ -203,6 +203,9 @@ final class LibraryStore {
         save()
     }
 
+    /// How long ago something was, in days.
+    func days(since date: Date) -> Double { max(0, now().timeIntervalSince(date) / 86_400) }
+
     /// How many days until a card is due. Zero or less if it already is.
     func daysUntilDue(_ id: Card.ID) -> Int? {
         card(id).flatMap { calendar.dateComponents([.day], from: today, to: $0.dueOn).day }
@@ -392,8 +395,8 @@ final class LibraryStore {
         return card.id
     }
 
-    /// Adds cards that Claude has written to the end of a deck.
-    func addCards(_ texts: [CardText], toDeck id: Deck.ID) -> [Card.ID] {
+    /// Adds cards that Claude or the tutor has written to the end of a deck.
+    func addCards(_ texts: [CardText], toDeck id: Deck.ID, by author: CardHistory.Author = .claude) -> [Card.ID] {
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return [] }
         let blanks = texts.map { _ in Card(dueOn: today, createdOn: now()) }
         let cards = zip(blanks, texts).map { blank, text in
@@ -404,7 +407,7 @@ final class LibraryStore {
         }
         library.decks[index].cards += cards
         save()
-        for (blank, card) in zip(blanks, cards) { record(card.text, on: blank, by: .claude) }
+        for (blank, card) in zip(blanks, cards) { record(card.text, on: blank, by: author) }
         return cards.map(\.id)
     }
 

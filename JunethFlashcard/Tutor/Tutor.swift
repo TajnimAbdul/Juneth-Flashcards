@@ -84,8 +84,19 @@ final class Conversation: Identifiable {
 
     private(set) var chat: TutorChat
     private(set) var state = State.idle
-    /// The answer so far.
+    /// The answer so far, and what was done in the app for it.
     private(set) var reply = ""
+    private(set) var notes: [TutorChat.Note] = []
+    /// What the tutor is doing in the app right now.
+    private(set) var activity: String?
+    /// What the learner has to decide on before the tutor goes on.
+    private(set) var question: Question?
+
+    struct Question: Identifiable, Equatable {
+        let id = UUID()
+        /// What would be deleted.
+        let things: [String]
+    }
 
     // What the learner hasn't sent yet.
     var draft = ""
@@ -94,6 +105,9 @@ final class Conversation: Identifiable {
 
     @ObservationIgnored weak var tutor: Tutor?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var decision: CheckedContinuation<Bool, Never>?
+    /// How often the tutor can use its tools for one answer.
+    private static let mostRounds = 30
 
     var id: TutorChat.ID { chat.id }
     var isAnswering: Bool { state == .thinking || state == .writing }
@@ -116,6 +130,8 @@ final class Conversation: Identifiable {
 
     private func ask(_ message: TutorChat.Message, hasSeenAnswer: Bool) {
         guard let tutor else { return }
+        // What was done before something went wrong still has to be there to see.
+        if !notes.isEmpty { finish() }
         let card = chat.cardID.flatMap(tutor.store.card)
         var content: [Value] = []
         if chat.steps.isEmpty {
@@ -147,12 +163,21 @@ final class Conversation: Identifiable {
     func stop() {
         task?.cancel()
         task = nil
+        decide(false)
         guard isAnswering else { return }
-        if !reply.isEmpty {
+        if !reply.isEmpty || !notes.isEmpty {
             // Gemini only takes back its own steps whole, so it's told in words.
-            chat.steps.append(Gemini.input([Gemini.text("<app>\nThe learner stopped your answer here:\n\(reply)\n</app>")]))
+            let done = notes.isEmpty ? "" : "\nBefore that, you did this: \(notes.map(\.text).joined(separator: ", "))."
+            chat.steps.append(Gemini.input([Gemini.text("<app>\nThe learner stopped your answer here:\n\(reply)\(done)\n</app>")]))
         }
         finish()
+    }
+
+    /// The learner's answer to what would be deleted.
+    func decide(_ isYes: Bool) {
+        question = nil
+        decision?.resume(returning: isYes)
+        decision = nil
     }
 
     private static func title(_ text: String) -> String {
@@ -175,50 +200,109 @@ final class Conversation: Identifiable {
         }
     }
 
+    /// Asks Gemini, and does what it asks for in the app, until it has nothing more to ask for.
     private func answer() async throws {
         guard let tutor else { return }
+        guard let key = try await tutor.key.readForUse() else {
+            throw Gemini.Failure.other("Add your Gemini API key in the settings first.")
+        }
+        for _ in 0..<Self.mostRounds {
+            let turn = try await round(tutor, key)
+            let calls = turn.steps.compactMap(\.objectValue).filter { $0["type"] == "function_call" }
+            guard !calls.isEmpty else {
+                chat.steps += turn.steps
+                if turn.isCutShort { reply += "\n\n*The answer was too long, and stops here.*" }
+                guard !reply.isEmpty || !notes.isEmpty else { throw Gemini.Failure.other("Gemini didn't say anything. Try again.") }
+                return finish()
+            }
+            let results = await use(tutor, calls)
+            // `stop` has told Gemini about them in words.
+            try Task.checkCancellation()
+            // Together, as Gemini refuses a call that has no result.
+            chat.steps += turn.steps + results
+            save()
+        }
+        throw Gemini.Failure.other("The tutor couldn't finish this. Try asking for less at once.")
+    }
+
+    /// One request and what comes back.
+    private func round(_ tutor: Tutor, _ key: String) async throws -> Gemini.Turn {
         let date = tutor.now()
         if let limit = tutor.spending.reachedLimit(on: date) {
             throw Gemini.Failure.other("You've reached your limit of $\(Int(limit)) for \(date.formatted(.dateTime.month(.wide))). You can change it in the settings.")
-        }
-        guard let key = try await tutor.key.readForUse() else {
-            throw Gemini.Failure.other("Add your Gemini API key in the settings first.")
         }
         let model = TutorModel(rawValue: chat.model) ?? .standard
         let request = Gemini.Request(
             model: model.rawValue,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings)),
-            steps: Self.withImages(chat.steps, from: tutor.store.pictures)
+            steps: Self.withImages(chat.steps, from: tutor.store.pictures),
+            tools: TutorTools.all
         )
+        // What it says after using a tool is a paragraph of its own.
+        var isApart = reply.isEmpty, result: Gemini.Turn?
         for try await event in tutor.gemini.answer(request, key: key) {
             try Task.checkCancellation()
             switch event {
             case .text(let text):
-                state = .writing
-                reply += text
+                (state, activity) = (.writing, nil)
+                reply += (isApart ? "" : "\n\n") + text
+                isApart = true
             case .finished(let turn):
                 let cost = model.cost(of: turn.usage, on: date)
                 chat.cost += cost
                 tutor.spending.add(cost, on: date)
-                chat.steps += turn.steps
-                if turn.isCutShort { reply += "\n\n*The answer was too long, and stops here.*" }
+                result = turn
             }
         }
         try Task.checkCancellation()
-        guard !reply.isEmpty else { throw Gemini.Failure.other("Gemini didn't say anything. Try again.") }
-        finish()
+        guard let result else { throw Gemini.Failure.cutOff }
+        return result
     }
+
+    // MARK: Using the app
+
+    private func use(_ tutor: Tutor, _ calls: [[String: Value]]) async -> [Value] {
+        let tools = TutorTools(store: tutor.store)
+        let wanted = calls.map { ToolCall(tool: $0["name"]?.stringValue ?? "", arguments: $0["arguments"]?.objectValue ?? [:]) }
+        // Asked about all at once. One that isn't there is left to the tool to refuse.
+        let things = wanted.filter(TutorTools.isDeletion).compactMap(tools.target)
+        let mayDelete = things.isEmpty ? true : await ask(things)
+        var results: [Value] = []
+        for (call, step) in zip(wanted, calls) {
+            if Task.isCancelled { break }
+            activity = TutorTools.activity(call.tool)
+            let result = TutorTools.isDeletion(call) && !mayDelete
+                ? TutorTools.Result(text: "The learner said no, so nothing was deleted.", isError: true) : tools.run(call)
+            if let note = result.note { notes.append(note) }
+            results.append([
+                "type": "function_result", "name": .string(call.tool), "call_id": step["id"] ?? "", "is_error": .bool(result.isError),
+                "result": [Gemini.text(result.text)]
+            ])
+        }
+        // It knows what it has just written on the card.
+        if let card = chat.cardID.flatMap(tutor.store.card) { chat.told?.revision = card.revision }
+        if state == .writing { state = .thinking }
+        return results
+    }
+
+    /// Waits for the learner to decide.
+    private func ask(_ things: [String]) async -> Bool {
+        question = Question(things: things)
+        return await withCheckedContinuation { decision = $0 }
+    }
+
+    // MARK: Done
 
     /// Puts the answer among the messages.
     private func finish() {
-        if !reply.isEmpty { chat.messages.append(.init(sender: .tutor, text: reply, date: tutor?.now() ?? .now)) }
-        (state, reply) = (.idle, "")
+        if !reply.isEmpty || !notes.isEmpty { chat.messages.append(.init(sender: .tutor, text: reply, date: tutor?.now() ?? .now, notes: notes)) }
+        (state, reply, notes, activity) = (.idle, "", [], nil)
         save()
     }
 
     private func fail(_ error: any Error) {
-        // What came before it isn't lost, but it's written again.
-        (state, reply) = (.failed(error.localizedDescription), "")
+        // What was said before it is written again, but what was done isn't done again.
+        (state, reply, activity) = (.failed(error.localizedDescription), "", nil)
         save()
     }
 

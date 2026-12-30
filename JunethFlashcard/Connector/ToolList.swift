@@ -20,13 +20,13 @@ nonisolated extension LibraryTools {
         ),
         Tool(
             name: "read_deck",
-            description: "Reads a deck's cards in full, both sides. If there's a next_offset, there are more: call it again with that offset.",
+            description: "Reads a deck's cards in full, both sides, and how well the user knows each. If there's a next_offset, there are more: call it again with that offset.",
             inputSchema: input(["deck_id": id("deck"), "offset": number("How many cards to skip.", from: 0), "limit": number("The most cards to read. 50 unless it's given.", from: 1, to: 100)], required: ["deck_id"]),
             title: "Read deck", annotations: [.readOnly, .closedWorld]
         ),
         Tool(
             name: "read_card",
-            description: "Reads one card in full, with the revision that edit_card needs.",
+            description: "Reads one card in full, with the revision that edit_card needs, how well the user knows it, and its latest ratings.",
             inputSchema: input(["card_id": id("card")], required: ["card_id"]),
             title: "Read card", annotations: [.readOnly, .closedWorld]
         ),

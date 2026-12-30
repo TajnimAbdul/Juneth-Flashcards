@@ -13,6 +13,13 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
         /// The part of an answer that the learner is asking about.
         var quote: String?
         var pictures: [Picture] = []
+        /// What the tutor did in the app.
+        var notes: [Note] = []
+    }
+
+    struct Note: Codable, Hashable, Sendable {
+        var symbol: String
+        var text: String
     }
 
     var id = UUID()
@@ -49,5 +56,6 @@ nonisolated extension TutorChat.Message {
         date = try container.decode(Date.self, forKey: .date)
         quote = try container.decodeIfPresent(String.self, forKey: .quote)
         pictures = try container.decodeIfPresent([Picture].self, forKey: .pictures) ?? []
+        notes = try container.decodeIfPresent([TutorChat.Note].self, forKey: .notes) ?? []
     }
 }

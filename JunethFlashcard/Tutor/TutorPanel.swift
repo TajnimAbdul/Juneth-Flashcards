@@ -105,12 +105,16 @@ struct TutorPanel: View {
                 ForEach(conversation.chat.messages) { message in
                     switch message.sender {
                     case .you: LearnersMessage(message: message, look: look)
-                    case .tutor: answer(message.text, id: message.id)
+                    case .tutor:
+                        if !message.notes.isEmpty { DoneList(notes: message.notes, look: look) }
+                        if !message.text.isEmpty { answer(message.text, id: message.id) }
                     }
                 }
+                if !conversation.notes.isEmpty { DoneList(notes: conversation.notes, look: look) }
                 if !conversation.reply.isEmpty { ChatText(markdown: conversation.reply, look: look) }
+                if let question = conversation.question { DeleteQuestion(question: question, look: look) { conversation.decide($0) } }
                 switch conversation.state {
-                case .thinking: ThinkingDots(look: look)
+                case .thinking: if conversation.question == nil { ThinkingDots(look: look, activity: conversation.activity) }
                 case .failed(let problem): failure(problem)
                 case .idle, .writing: EmptyView()
                 }
@@ -392,19 +396,86 @@ private struct ChatPicture: View {
 
 private struct ThinkingDots: View {
     let look: ChatLook
+    let activity: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
-            HStack(spacing: 5) {
-                ForEach(0..<3) { index in
-                    let phase = timeline.date.timeIntervalSinceReferenceDate * 1.4 - Double(index) * 0.18
-                    Circle().fill(look.text).frame(width: 6, height: 6).opacity(reduceMotion ? 0.5 : 0.25 + 0.55 * pow(max(0, sin(phase * .pi)), 2))
+        HStack(spacing: Spacing.sm) {
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
+                HStack(spacing: 5) {
+                    ForEach(0..<3) { index in
+                        let phase = timeline.date.timeIntervalSinceReferenceDate * 1.4 - Double(index) * 0.18
+                        Circle().fill(look.text).frame(width: 6, height: 6).opacity(reduceMotion ? 0.5 : 0.25 + 0.55 * pow(max(0, sin(phase * .pi)), 2))
+                    }
+                }
+            }
+            if let activity { Text(activity).textStyle(.bodySmall).foregroundStyle(look.muted) }
+        }
+        .frame(height: 22)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(activity ?? "The tutor is thinking")
+    }
+}
+
+/// What the tutor did in the app.
+private struct DoneList: View {
+    let notes: [TutorChat.Note]
+    let look: ChatLook
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
+                HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+                    Image(systemName: note.symbol).font(.system(size: 11, weight: .semibold)).frame(width: 14)
+                    Text(note.text).textStyle(.labelSmall).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
-        .frame(height: 22)
-        .accessibilityLabel("The tutor is thinking")
+        .foregroundStyle(look.muted)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Nothing is deleted before the learner has said yes.
+private struct DeleteQuestion: View {
+    let question: Conversation.Question
+    let look: ChatLook
+    let decide: (Bool) -> Void
+
+    private static let mostShown = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            if question.things.count == 1 {
+                Text("Delete \(question.things[0])?").textStyle(.labelLarge)
+            } else {
+                Text("Delete these?").textStyle(.labelLarge)
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(question.things.prefix(Self.mostShown).enumerated()), id: \.offset) { Text($1.prefix(1).uppercased() + $1.dropFirst()) }
+                    if question.things.count > Self.mostShown { Text("And \(question.things.count - Self.mostShown) more") }
+                }
+                .textStyle(.bodySmall)
+            }
+            Text("You can restore \(question.things.count == 1 ? "it" : "them") from Recently deleted for \(BinnedItem.daysKept) days.").textStyle(.labelSmall).foregroundStyle(look.muted)
+            HStack(spacing: Spacing.sm) {
+                Button { decide(true) } label: {
+                    Text("Delete")
+                        .textStyle(.label)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .lightsUp(in: .capsule, .white.opacity(0.18))
+                        .background(Color.trash, in: .capsule)
+                }
+                Button { decide(false) } label: { ChatCapsule(text: "Keep", look: look) }
+            }
+            .buttonStyle(.plain)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(look.field, in: .rect(cornerRadius: Radius.field))
+        .accessibilityElement(children: .contain)
     }
 }
 

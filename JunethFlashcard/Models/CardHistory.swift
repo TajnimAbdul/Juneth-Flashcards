@@ -174,7 +174,7 @@ nonisolated extension CardText {
 
 /// Everything that's been written on a card, as a log of changes. Any version is found by replaying them.
 nonisolated struct CardHistory: Codable, Hashable, Sendable {
-    enum Author: String, Codable, Sendable { case you, claude }
+    enum Author: String, Codable, Sendable { case you, claude, tutor }
 
     /// The version that another was restored from.
     struct Origin: Codable, Hashable, Sendable {

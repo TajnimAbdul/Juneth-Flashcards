@@ -84,7 +84,11 @@ struct HistoryList: View {
 nonisolated extension CardHistory.Entry {
     /// Who wrote it, and where.
     var summary: String {
-        let author = author == .claude ? "Claude" : "You"
+        let author = switch author {
+        case .you: "You"
+        case .claude: "Claude"
+        case .tutor: "Tutor"
+        }
         let place: String? = switch sides {
         case [.front]: "Question"
         case [.back]: "Answer"
