@@ -43,6 +43,8 @@ nonisolated struct Topic: Codable, Identifiable, Hashable, Sendable {
 
     var id = UUID()
     var name: String
+    /// What else it's called, to find it by.
+    var otherNames: [String]?
     /// Every time it was asked about, oldest first.
     var results: [Result] = []
     /// `nil` until the first of them.
@@ -101,6 +103,17 @@ nonisolated struct Prerequisite: Codable, Hashable, Sendable {
     static func card(_ id: Card.ID) -> Prerequisite { .init(kind: .card, id: id) }
 }
 
+nonisolated extension Prerequisite {
+    /// Where the learner finds it.
+    enum Place: CaseIterable, Sendable {
+        case card
+        /// There's something in the memory bank to go by.
+        case inBank
+        /// Nothing is known about it yet.
+        case notInBank
+    }
+}
+
 nonisolated extension Card {
     /// Known well enough to build on, and to take what it needs as known too.
     var isKnown: Bool { !isNew && mastery.progress >= Self.knownFrom && reviews.last?.rating != .again }
@@ -140,6 +153,16 @@ nonisolated struct MemoryBank {
         switch prerequisite.kind {
         case .topic: topics.first { $0.id == prerequisite.id }.map(standing)
         case .card: cards.first { $0.id == prerequisite.id }.map(standing)
+        }
+    }
+
+    /// A topic that a card was made for counts as that card.
+    func place(of prerequisite: Prerequisite) -> Prerequisite.Place? {
+        guard let reason = standing(of: prerequisite)?.reason else { return nil }
+        return switch reason {
+        case .card, .newCard: .card
+        case .never: .notInBank
+        case .said, .tested, .implied, .doubt: .inBank
         }
     }
 

@@ -70,6 +70,8 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
     struct Told: Codable, Hashable, Sendable {
         var hasSeenAnswer: Bool
         var revision: Int
+        /// Whether it says what the learner should know first.
+        var hasPrerequisites: Bool?
     }
 
     var lastOn: Date { messages.last?.date ?? startedOn }

@@ -461,10 +461,13 @@ final class LibraryStore {
     }
 
     /// The topic with this name. One is made if there's none, but never a second one for the same thing.
-    func topic(named name: String) -> Topic {
+    func topic(named name: String) -> Topic { topic(named: name, or: nil) }
+
+    /// - Parameter otherNames: What a new one is called too.
+    func topic(named name: String, or otherNames: [String]?) -> Topic {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if let known = library.topics.first(where: { $0.isSame(as: name) }) { return known }
-        let topic = Topic(name: name)
+        let topic = Topic(name: name, otherNames: otherNames)
         library.topics.append(topic)
         return topic
     }

@@ -92,8 +92,10 @@ Before explaining something, it looks at the card's mastery and at what it knows
 
 Example: a card about graphs has the answer O(n + m). Its prerequisites include what a graph is, what big O is, what n means and what m means.
 
-- The AI fills in a card's prerequisites the first time the learner asks about it.
-- Right-clicking a card gives a menu with **Properties**, which shows them. The learner can correct them.
+- The AI works out a card's prerequisites the first time the learner asks about it or opens its info panel, and they're then saved. It goes on in the background if the panel is closed.
+- **The info button** shows under the pointer on each card in the study queue. Its panel has the prerequisites in three groups: flashcards, those in the memory bank, and those that aren't. A topic is in the memory bank once there's something to go by, such as a test, the learner's word or a known card that needs it.
+- Right-clicking a card gives a menu with **Properties**, which shows the same list. The learner can correct it, or have it worked out again.
+- Without an API key, it asks for one and doesn't fall back on a weaker list. On four cards that were tried, Apple's on-device model left out things they needed, such as big O notation, and named things that the card itself teaches.
 - **A prerequisite can be implied.** If the learner knows a card that uses proof by contradiction, the AI assumes they know proof by contradiction, unless they say otherwise.
 - A card counts as known when its mastery is 48% or more and its last rating wasn't Again.
 - If the learner fails a card that implied something, the AI becomes unsure of it and tests them. They may have failed the card for another reason.
@@ -149,6 +151,27 @@ Asking when a topic drops below 80% gives the few weeks' rest the user wants.
 - A topic is a short name, its FSRS memory and its dated results.
 - A card's prerequisites point to topics and to other cards. So the AI is sent only the topics this card needs, never the whole bank.
 - Before adding a topic, the AI searches the bank, so that "big O" and "big-O notation" don't become two.
+
+### Working out the prerequisites
+
+It costs about 1 cent a card (an estimate, not measured with a real key), and as much with 2,000 cards as with 20:
+
+1. Gemini Helium gets only this card, and lists what's needed, each with 3 to 6 other names.
+2. The Mac looks for each of them among all topics and cards, and makes a list of at most 60 (`KnowledgeSearch`). Nothing is sent.
+3. Gemini picks the real matches from that list. The rest become new topics.
+
+If this fails when the learner asks something, the tutor is asked to do it itself with its tools.
+
+**Why step 2 goes by words.** 32 ideas were each looked for in other words among 77 topics and cards. This is how often the right one was among the first five:
+
+| Way of searching | Found |
+|---|---|
+| `NLEmbedding`, which turns sentences into numbers | 10 of 32 |
+| `NLContextualEmbedding`, the newer one | 7 to 10 of 32 |
+| Words, by one name | 11 of 32 |
+| Words, by several names | 23 of 32 |
+
+Apple's on-device model made up the other names for this test. Gemini's should be better.
 
 ## 6. Making cards
 

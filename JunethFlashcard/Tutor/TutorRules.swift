@@ -106,6 +106,11 @@ nonisolated enum TutorRules {
         """
     }
 
+    /// For a chat that started before they had been worked out.
+    static func update(prerequisites: Value) -> String {
+        "<app>\nWhat they should know before this card: \(json(prerequisites))\n</app>"
+    }
+
     /// What has changed since the last message. `nil` if nothing has.
     static func news(_ card: Card?, since told: TutorChat.Told?, hasSeenAnswer: Bool) -> String? {
         guard let card, let told else { return nil }

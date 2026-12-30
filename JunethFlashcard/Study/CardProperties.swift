@@ -17,7 +17,7 @@ struct CardProperties: View {
                     VStack(alignment: .leading, spacing: Spacing.lg) {
                         CardTitle(card: card, style: .titleLarge).foregroundStyle(Color.ink).lineLimit(3)
                         facts(card, deck)
-                        prerequisites(card)
+                        prerequisites
                     }
                     .padding(.horizontal, Spacing.lg)
                     .padding(.vertical, Spacing.sm)
@@ -78,62 +78,16 @@ struct CardProperties: View {
 
     // MARK: Prerequisites
 
-    private func prerequisites(_ card: Card) -> some View {
-        let list = card.prerequisites ?? [], bank = store.memoryBank
-        return VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text("Prerequisites").textStyle(.title).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-            if list.isEmpty {
-                Text(card.prerequisites == nil
-                    ? "The tutor works these out the first time you ask about this card. You can add them too."
-                    : "This card needs nothing before it.")
-                    .textStyle(.bodySmall)
-                    .foregroundStyle(Color.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var prerequisites: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            HStack {
+                Text("Prerequisites").textStyle(.title).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                RedoPrerequisitesButton(id: id)
             }
-            ForEach(list, id: \.self) { item in
-                if let standing = bank.standing(of: item), let name = name(of: item) { row(item, name, standing) }
-            }
+            .frame(height: 26)
+            PrerequisiteList(id: id)
         }
-    }
-
-    private func name(of item: Prerequisite) -> String? {
-        guard item.kind == .topic else { return store.card(item.id)?.title }
-        guard let name = store.topic(item.id)?.name else { return nil }
-        // "n in a graph" has to stay a small n.
-        return name.dropFirst().first?.isLetter == true ? name.prefix(1).uppercased() + name.dropFirst() : name
-    }
-
-    private func row(_ item: Prerequisite, _ name: String, _ standing: Standing) -> some View {
-        HStack(spacing: Spacing.sm) {
-            Image(systemName: standing.isKnown ? "checkmark.circle.fill" : "circle.dashed")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(standing.isKnown ? Color.good : .inkMuted)
-                .frame(width: 20)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(name).textStyle(.labelLarge).foregroundStyle(Color.ink).fixedSize(horizontal: false, vertical: true)
-                Text(standing.text).textStyle(.bodySmall).foregroundStyle(Color.inkMuted).fixedSize(horizontal: false, vertical: true)
-            }
-            .accessibilityElement(children: .combine)
-            Spacer(minLength: 0)
-            Menu {
-                // How well a card is known goes by its ratings.
-                if item.kind == .topic, store.topic(item.id)?.cardID.flatMap({ store.card($0) }) == nil {
-                    Button("I know this", systemImage: "checkmark") { store.setKnown(true, topic: item.id) }
-                    Button("I don't know this", systemImage: "questionmark") { store.setKnown(false, topic: item.id) }
-                    Divider()
-                }
-                Button("Remove", systemImage: "minus.circle") { remove(item) }
-            } label: {
-                Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Color.ink).frame(width: 28, height: 28).lightsUp(in: .circle)
-            }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("Change “\(name)”")
-        }
-        .padding(.vertical, 6)
     }
 
     private var addField: some View {
@@ -158,10 +112,5 @@ struct CardProperties: View {
         guard !TutorPrompt.isBlank(newName), let card = store.card(id) else { return }
         store.setPrerequisites((card.prerequisites ?? []) + [.topic(store.topic(named: newName).id)], of: id)
         newName = ""
-    }
-
-    private func remove(_ item: Prerequisite) {
-        guard let card = store.card(id) else { return }
-        store.setPrerequisites((card.prerequisites ?? []).filter { $0 != item }, of: id)
     }
 }

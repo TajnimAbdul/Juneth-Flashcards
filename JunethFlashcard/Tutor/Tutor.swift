@@ -12,6 +12,7 @@ final class Tutor {
     @ObservationIgnored let gemini: Gemini
     @ObservationIgnored let now: () -> Date
     let craft: Craft
+    let prerequisites: PrerequisiteFinder
     @ObservationIgnored let duplicates: DuplicateFinder
     /// Asks YouTube whether there's such a video.
     @ObservationIgnored let videoExists: (Video) async -> Bool
@@ -30,6 +31,7 @@ final class Tutor {
         (self.duplicates, self.videoExists) = (duplicates, videoExists)
         self.craft = craft ?? Craft(keychain: Craft.standardKeychain, settings: settings)
         spending = TutorSpending(settings: settings)
+        prerequisites = PrerequisiteFinder(store: store, key: key, spending: spending, gemini: gemini, now: now)
         conversation = Conversation(TutorChat(title: "", model: "", startedOn: now()))
         conversation.tutor = self
         store.chats.trim { !isToday($0) }
@@ -193,7 +195,7 @@ final class Conversation: Identifiable {
             content.append(Gemini.text(news))
         }
         // Once seen, always seen.
-        chat.told = card.map { .init(hasSeenAnswer: hasSeenAnswer || (chat.told?.hasSeenAnswer ?? false), revision: $0.revision) }
+        chat.told = card.map { .init(hasSeenAnswer: hasSeenAnswer || (chat.told?.hasSeenAnswer ?? false), revision: $0.revision, hasPrerequisites: chat.told?.hasPrerequisites) }
         content += message.pictures.map(Self.image)
         content += LinkCheck.videos(in: message.text).prefix(Self.mostVideos).map(Self.video)
         let quote = message.quote.map { "About this part of your answer:\n> \($0.replacingOccurrences(of: "\n", with: "\n> "))\n\n" } ?? ""
@@ -261,6 +263,7 @@ final class Conversation: Identifiable {
         guard let key = try await tutor.key.readForUse() else {
             throw Gemini.Failure.other("Add your Gemini API key in the settings first.")
         }
+        try await tellPrerequisites(tutor)
         for _ in 0..<Self.mostRounds {
             let turn = try await round(tutor, key)
             let calls = turn.steps.compactMap(\.objectValue).filter { $0["type"] == "function_call" }
@@ -280,6 +283,31 @@ final class Conversation: Identifiable {
             save()
         }
         throw Gemini.Failure.other("The tutor couldn't finish this. Try asking for less at once.")
+    }
+
+    /// Works out what the learner should know before the card, unless that's been done, and says so in the message that's
+    /// about to be sent. If it can't be done, the tutor is asked to do it instead.
+    private func tellPrerequisites(_ tutor: Tutor) async throws {
+        guard let id = chat.cardID, let told = chat.told, told.hasPrerequisites != true, chat.steps.last?.objectValue?["type"] == "user_input" else { return }
+        if let card = tutor.store.card(id), card.prerequisites == nil, !card.isBlank {
+            activity = "Working out what to know first"
+            defer { activity = nil }
+            try? await tutor.prerequisites.find(id) { [weak self] in self?.chat.cost += $0 }
+            try Task.checkCancellation()
+        }
+        guard let card = tutor.store.card(id), let last = chat.steps.indices.last,
+              var step = chat.steps[last].objectValue, var content = step["content"]?.arrayValue, !content.isEmpty else { return }
+        let known = MemoryTools.prerequisites(of: card, in: tutor.store)
+        if last == 0 {
+            content[0] = Gemini.text(TutorRules.opening(card, tutor.store.deck(containing: id), prerequisites: known, hasSeenAnswer: told.hasSeenAnswer, on: tutor.now()))
+            chat.told?.revision = card.revision
+        } else if let known {
+            content.insert(Gemini.text(TutorRules.update(prerequisites: known)), at: 0)
+        }
+        step["content"] = .array(content)
+        chat.steps[last] = .object(step)
+        chat.told?.hasPrerequisites = known != nil
+        save()
     }
 
     /// One request and what comes back.
@@ -362,6 +390,7 @@ final class Conversation: Identifiable {
             } else {
                 await tools.run(call)
             }
+            if call.tool == "set_prerequisites", !result.isError { chat.told?.hasPrerequisites = true }
             if call.tool == "add_cards", !result.isError { newCards += Self.cards(in: result.text) }
             if let note = result.note { notes.append(note) }
             results.append([
@@ -495,7 +524,7 @@ final class Conversation: Identifiable {
     }
 
     /// Only the file's name is kept in the steps.
-    private static func image(_ picture: Picture) -> Value { ["type": "image", "file": .string(picture.file)] }
+    static func image(_ picture: Picture) -> Value { ["type": "image", "file": .string(picture.file)] }
 
     /// The steps as they're sent, with the images in them. One whose file is gone is left out.
     static func withImages(_ steps: [Value], from pictures: PictureStore) -> [Value] {

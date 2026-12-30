@@ -37,6 +37,9 @@ struct StudyView: View {
     /// The card whose properties are up.
     @State private var properties: Shown?
 
+    /// The card in the queue whose prerequisites are up.
+    @State private var info: CardInfoPanel.Source?
+
     private struct Shown: Identifiable { let id: Card.ID }
 
     /// Holds what's being written on the side of the card that's showing. `nil` when not editing.
@@ -190,8 +193,11 @@ struct StudyView: View {
                 .disabled(session.isComplete || preview != nil)
             // Reached before the text gets to see the key, so the menu's turn comes first, or an open equation's.
             Button("Finish editing") { if editor?.closePopup() != true { finishEditing() } }
-                .keyboardShortcut(editor == nil ? nil : .cancelAction)
-            if preview != nil, enlarged == nil {
+                .keyboardShortcut(editor == nil || info != nil ? nil : .cancelAction)
+            if info != nil {
+                Button("Close prerequisites") { showInfo(nil) }.keyboardShortcut(.cancelAction)
+            }
+            if preview != nil, enlarged == nil, info == nil {
                 Button("Cancel") { cancelPreview() }.keyboardShortcut(.cancelAction)
             }
             Button("Focus mode") { setFocused(!isFocused) }
@@ -232,6 +238,16 @@ struct StudyView: View {
             controls(card, deck, palette, stage: stage, area: area)
                 .contentTransition(.identity)
             tutorControls(palette, stage: stage)
+
+            if let info, !isFocused, store.card(info.id) != nil {
+                CardInfoPanel(
+                    source: info, palette: palette,
+                    room: CGRect(x: stage.minX + Self.stageInset, y: stage.minY + Self.stageInset, width: CardInfoPanel.width, height: stage.height - 2 * Self.stageInset),
+                    showProperties: { showInfo(nil); properties = Shown(id: info.id) }, close: { showInfo(nil) }
+                )
+                .id(info.id)
+                .transition(.opacity)
+            }
 
             if let editor, let menu = editor.shownMenu {
                 SlashMenuView(menu: menu, editor: editor, palette: palette, window: window).id(menu.id)
@@ -447,7 +463,9 @@ struct StudyView: View {
                     trashFrame: $trashFrame,
                     undoRating: { undoRating(of: $0) },
                     delete: { delete($0) },
-                    showProperties: { properties = Shown(id: $0) }
+                    showProperties: { properties = Shown(id: $0) },
+                    infoID: info?.id,
+                    showInfo: { showInfo($0.id == info?.id ? nil : $0) }
                 )
                     .frame(width: Self.panelWidth)
                     // A card dragged out of the queue passes over the rest.
@@ -898,8 +916,13 @@ struct StudyView: View {
         exit()
     }
 
+    private func showInfo(_ source: CardInfoPanel.Source?) {
+        withAnimation(Motion.state) { info = source }
+    }
+
     private func setFocused(_ isFocused: Bool) {
         enlarged = nil
+        info = nil
         if isFocused {
             showTutor(false)
             wantsInspector = false

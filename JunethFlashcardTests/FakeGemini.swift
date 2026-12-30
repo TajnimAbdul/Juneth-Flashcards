@@ -84,6 +84,9 @@ nonisolated final class FakeGemini: @unchecked Sendable {
     private let lock = NSLock()
     private var replies: [Reply]
     private var received: [Request] = []
+    // Requests that ask for a form are for prerequisites. They have replies of their own, as they come before the tutor's.
+    private var forms: [Reply] = []
+    private var formsReceived: [Request] = []
     private let host = "\(UUID().uuidString.lowercased()).test"
 
     /// - Parameter replies: One for each request, in order. After the last, it's busy.
@@ -96,6 +99,9 @@ nonisolated final class FakeGemini: @unchecked Sendable {
 
     var requests: [Request] { lock.withLock { received } }
     func add(_ reply: Reply) { lock.withLock { replies.append(reply) } }
+    /// Those for prerequisites. Without a reply for them, it's busy, and the tutor does it itself.
+    var formRequests: [Request] { lock.withLock { formsReceived } }
+    func addForm(_ reply: Reply) { lock.withLock { forms.append(reply) } }
 
     var gemini: Gemini {
         let configuration = URLSessionConfiguration.ephemeral
@@ -105,6 +111,10 @@ nonisolated final class FakeGemini: @unchecked Sendable {
 
     fileprivate func answer(_ request: Request) -> Reply {
         lock.withLock {
+            if request.body.objectValue?["response_format"] != nil {
+                formsReceived.append(request)
+                return forms.isEmpty ? .failing(503, "Busy") : forms.removeFirst()
+            }
             received.append(request)
             return replies.isEmpty ? .failing(503, "Busy") : replies.removeFirst()
         }

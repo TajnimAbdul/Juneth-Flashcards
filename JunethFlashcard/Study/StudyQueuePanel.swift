@@ -16,6 +16,9 @@ struct StudyQueuePanel: View {
     let undoRating: (Card.ID) -> Void
     let delete: (Card.ID) -> Void
     let showProperties: (Card.ID) -> Void
+    /// The card whose prerequisites are up.
+    let infoID: Card.ID?
+    let showInfo: (CardInfoPanel.Source) -> Void
 
     @Environment(LibraryStore.self) private var store
     @Environment(\.hasTrafficLights) private var hasTrafficLights
@@ -342,7 +345,9 @@ struct StudyQueuePanel: View {
                         id: id,
                         isActive: id == session.activeID,
                         palette: palette,
-                        undoRating: session.canUndo(id) ? { undoRating(id) } : nil
+                        undoRating: session.canUndo(id) ? { undoRating(id) } : nil,
+                        isInfoOpen: id == infoID,
+                        showInfo: { showInfo(.init(id: id, row: rows.frames[id] ?? .zero)) }
                     ) {
                         withAnimation(Motion.flip(reduced: false)) { session.select(id) }
                     }
@@ -516,13 +521,16 @@ private struct QueueRow: View {
     let palette: StudyPalette
     /// Offered under the pointer on a card that's been rated in this session, whether it's done or coming back.
     let undoRating: (() -> Void)?
+    /// Whether its prerequisites are up, which keeps the button there.
+    let isInfoOpen: Bool
+    let showInfo: () -> Void
     let select: () -> Void
 
     @State private var isHovered = false
 
     var body: some View {
         Button(action: select) {
-            QueueRowLabel(id: id, palette: palette, hasButton: isUndoShown)
+            QueueRowLabel(id: id, palette: palette, buttons: isUndoShown ? .both : isInfoShown ? .info : .none)
                 .lightsUp(in: .rect(cornerRadius: Radius.tile), palette.hoverLight)
                 .background(palette.row(isActive: isActive), in: .rect(cornerRadius: Radius.tile))
                 .overlay(RoundedRectangle(cornerRadius: Radius.tile).strokeBorder(palette.rowBorder(isActive: isActive)))
@@ -532,41 +540,75 @@ private struct QueueRow: View {
         .accessibilityAddTraits(isActive ? .isSelected : [])
         // Beside the row's own button, as one inside another can't be clicked.
         .overlay(alignment: .bottomTrailing) {
-            if isUndoShown, let undoRating {
-                Button(action: undoRating) {
-                    Label("Undo rating", systemImage: "arrow.uturn.backward")
-                        .textStyle(.labelSmall)
-                        .foregroundStyle(palette.text)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .lightsUp(in: .capsule, palette.hoverLight)
-                        .background(palette.fontButton(isActive: true), in: .capsule)
-                        .overlay(Capsule().strokeBorder(palette.rowBorder(isActive: true)))
+            HStack(spacing: 6) {
+                if isUndoShown, let undoRating {
+                    Button(action: undoRating) {
+                        Label("Undo rating", systemImage: "arrow.uturn.backward")
+                            .textStyle(.labelSmall)
+                            .foregroundStyle(palette.text)
+                            .padding(.horizontal, 10)
+                            .frame(height: Self.buttonHeight)
+                            .lightsUp(in: .capsule, palette.hoverLight)
+                            .background(palette.fontButton(isActive: true), in: .capsule)
+                            .overlay(Capsule().strokeBorder(palette.rowBorder(isActive: true)))
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.opacity)
                 }
-                .buttonStyle(.plain)
-                .padding(10)
-                .transition(.opacity)
+                if isInfoShown {
+                    Button(action: showInfo) {
+                        Image(systemName: "info")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(palette.text)
+                            .frame(width: Self.buttonHeight, height: Self.buttonHeight)
+                            .lightsUp(in: .circle, palette.hoverLight)
+                            .background(palette.fontButton(isActive: true), in: .circle)
+                            .overlay(Circle().strokeBorder(palette.rowBorder(isActive: true)))
+                    }
+                    .buttonStyle(.plain)
+                    .help("What to know before this card")
+                    .accessibilityLabel(isInfoOpen ? "Hide prerequisites" : "Show prerequisites")
+                    .transition(.opacity)
+                }
             }
+            .padding(CardInfoPanel.Source.buttonInset)
         }
         .onHover { hovering in withAnimation(Motion.state) { isHovered = hovering } }
         .accessibilityActions {
             if let undoRating { Button("Undo rating", action: undoRating) }
+            Button("Show prerequisites", action: showInfo)
         }
     }
 
+    private static let buttonHeight = CardInfoPanel.Source.buttonSize
     private var isUndoShown: Bool { isHovered && undoRating != nil }
+    private var isInfoShown: Bool { isHovered || isInfoOpen }
+}
+
+/// What's in a row's bottom corner, where the percentage is.
+private enum RowButtons {
+    case none, info, both
+
+    /// How much room they take from the edge of the text.
+    var width: CGFloat {
+        switch self {
+        case .none: 0
+        case .info: 28
+        case .both: 144
+        }
+    }
 }
 
 private struct QueueRowLabel: View {
     let id: Card.ID
     let palette: StudyPalette
-    var hasButton = false
+    var buttons = RowButtons.none
 
     @Environment(LibraryStore.self) private var store
 
     var body: some View {
         if let card = store.card(id) {
-            QueueRowText(card: card, deckTitle: store.deck(containing: id)?.title ?? "", palette: palette, hasButton: hasButton)
+            QueueRowText(card: card, deckTitle: store.deck(containing: id)?.title ?? "", palette: palette, buttons: buttons)
         }
     }
 }
@@ -575,8 +617,7 @@ private struct QueueRowText: View {
     let card: Card
     let deckTitle: String
     let palette: StudyPalette
-    /// Makes room for a button in the bottom corner, where the percentage is.
-    var hasButton = false
+    var buttons = RowButtons.none
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -590,8 +631,11 @@ private struct QueueRowText: View {
                 Spacer()
                 Text(card.mastery.progress.percentText)
                     .textStyle(.mono)
-                    .opacity(hasButton ? 0 : 1)
-                    .frame(minWidth: hasButton ? 112 : nil, alignment: .trailing)
+                    // It moves aside for one button, and there's no room for it beside two.
+                    .opacity(buttons == .both ? 0 : 1)
+                    .frame(width: buttons == .both ? 0 : nil)
+                    .fixedSize()
+                    .padding(.trailing, buttons.width)
             }
             .foregroundStyle(palette.muted)
         }

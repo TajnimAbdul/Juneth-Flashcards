@@ -9,6 +9,10 @@ nonisolated struct Gemini: Sendable {
         var instructions: String
         var steps: [Value]
         var tools: [Value] = []
+        /// The form its answer has to have, as a JSON schema.
+        var form: Value?
+        /// How much it thinks first: minimal, low, medium, high or xhigh. `nil` for what's usual for the model.
+        var thinking: String?
     }
 
     /// Everything the model did in answer to one request.
@@ -105,6 +109,8 @@ nonisolated struct Gemini: Sendable {
             "input": .array(request.steps), "stream": true, "store": false
         ]
         if !request.tools.isEmpty { body["tools"] = .array(request.tools) }
+        if let form = request.form { body["response_format"] = ["type": "text", "mime_type": "application/json", "schema": form] }
+        if let thinking = request.thinking { body["generation_config"] = ["thinking_level": .string(thinking)] }
         var result = URLRequest(url: address.appending(queryItems: [URLQueryItem(name: "alt", value: "sse")]))
         result.httpMethod = "POST"
         result.timeoutInterval = Self.patience
