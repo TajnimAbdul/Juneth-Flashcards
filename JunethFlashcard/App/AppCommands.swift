@@ -47,11 +47,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(home?.addFolder == nil)
             Divider()
+            // Finishing one early is hidden in the settings.
             if store.isReviewFinished {
                 Button("Restore Review", action: store.restoreReview)
                     .disabled(home == nil || !store.canRestoreReview)
-            } else {
-                Button("Finish Review", action: store.finishReview).disabled(home == nil)
             }
             NewCardLimitPicker(store: store).labelStyle(.titleOnly)
             Divider()

@@ -158,22 +158,27 @@ private struct StudySettings: View {
     let close: () -> Void
 
     @Environment(LibraryStore.self) private var store
+    /// Finishing the review early is only for trying things out, so it's hidden until the Option key is held.
+    @State private var isOptionHeld = false
 
     var body: some View {
         @Bindable var store = store
         SettingRow(title: "New cards a day", detail: "How many cards you've never rated today's review can bring up, across all decks.", isFirst: true) {
             ChoiceMenu(name: "New cards a day", choices: NewCardLimit.choices, choice: $store.newCardLimit) { $0.name }
         }
-        SettingRow(title: "Today's review", detail: reviewDetail) {
-            // What it does shows on the home screen.
-            if store.isReviewFinished {
-                Button { store.restoreReview(); close() } label: { Text("Restore").quietCapsule() }
-                    .buttonStyle(.plain)
-                    .disabled(isStudying || !store.canRestoreReview)
-            } else {
-                Button { store.finishReview(); close() } label: { Text("Finish").quietCapsule() }
-                    .buttonStyle(.plain)
-                    .disabled(isStudying)
+        .onModifierKeysChanged(mask: .option) { _, keys in isOptionHeld = keys.contains(.option) }
+        if store.isReviewFinished || isOptionHeld {
+            SettingRow(title: "Today's review", detail: reviewDetail) {
+                // What it does shows on the home screen.
+                if store.isReviewFinished {
+                    Button { store.restoreReview(); close() } label: { Text("Restore").quietCapsule() }
+                        .buttonStyle(.plain)
+                        .disabled(isStudying || !store.canRestoreReview)
+                } else {
+                    Button { store.finishReview(); close() } label: { Text("Finish").quietCapsule() }
+                        .buttonStyle(.plain)
+                        .disabled(isStudying)
+                }
             }
         }
     }

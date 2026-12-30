@@ -189,6 +189,36 @@ struct HomeMenuTests {
         #expect(store.newCardLimit == .cards(5))
     }
 
+    /// Holds the Option key down, or lets go of it.
+    private func holdOption(_ isHeld: Bool) async throws {
+        NSApp.postEvent(try #require(NSEvent.keyEvent(
+            with: .flagsChanged, location: .zero, modifierFlags: isHeld ? .option : [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58
+        )), atStart: false)
+        try await settle()
+    }
+
+    /// It's only for trying things out.
+    @Test func finishingTheReviewIsHiddenBehindTheOptionKey() async throws {
+        defer { window.close() }
+        let suite = UUID().uuidString
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        try await showSettings(TutorKey(service: suite), defaults: UserDefaults(suiteName: suite)!)
+        #expect(!store.isReviewFinished && window.control("Finish") == nil && window.control("New cards a day") != nil)
+        try await holdOption(true)
+        _ = try place("Finish")
+        try await holdOption(false)
+        #expect(window.control("Finish") == nil)
+
+        try await holdOption(true)
+        try await click(place("Finish"))
+        #expect(store.isReviewFinished)
+        // Once it's finished, it can be brought back without the key.
+        try await holdOption(false)
+        #expect(window.control("Finish") == nil)
+        _ = try place("Restore")
+    }
+
     @Test func aKeyIsPastedAndRemovedInTheSettings() async throws {
         defer { window.close() }
         let suite = UUID().uuidString, key = TutorKey(service: suite)
@@ -238,10 +268,14 @@ struct HomeMenuTests {
         let suite = UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
         defer { UserDefaults().removePersistentDomain(forName: suite) }
         try await showSettings(TutorKey(service: suite), isStudying: true, defaults: defaults)
+        try await holdOption(true)
         try await click(place("Finish"))
+        try await holdOption(false)
         #expect(!store.isReviewFinished)
         try await showSettings(TutorKey(service: suite), defaults: defaults)
+        try await holdOption(true)
         try await click(place("Finish"))
+        try await holdOption(false)
         #expect(store.isReviewFinished)
     }
 
