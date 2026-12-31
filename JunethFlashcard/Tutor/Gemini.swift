@@ -34,6 +34,8 @@ nonisolated struct Gemini: Sendable {
         var usage = Usage()
         /// It ran out of room before it was finished.
         var isCutShort = false
+        /// What Google calls the model that answered, if it says.
+        var model: String?
     }
 
     struct Usage: Hashable, Sendable {
@@ -179,6 +181,7 @@ private nonisolated extension Gemini {
         private var steps: [Int: [String: Value]] = [:]
         /// A tool's input comes as pieces of JSON.
         private var arguments: [Int: String] = [:]
+        private var model: String?
         /// Set once it's all there.
         private(set) var turn: Turn?
 
@@ -187,6 +190,8 @@ private nonisolated extension Gemini {
             guard let event = event.objectValue else { return nil }
             let index = event["index"]?.intValue ?? 0
             switch event["event_type"]?.stringValue {
+            case "interaction.created":
+                model = event["interaction"]?.objectValue?["model"]?.stringValue
             case "step.start":
                 guard let step = event["step"]?.objectValue else { return nil }
                 steps[index] = step
@@ -268,7 +273,8 @@ private nonisolated extension Gemini {
                     input: count("input"), cached: count("cached"), toolUse: count("tool_use"),
                     output: count("output"), thought: count("thought")
                 ),
-                isCutShort: status == "incomplete" || status == "requires_continuation"
+                isCutShort: status == "incomplete" || status == "requires_continuation",
+                model: interaction["model"]?.stringValue ?? model
             )
         }
     }

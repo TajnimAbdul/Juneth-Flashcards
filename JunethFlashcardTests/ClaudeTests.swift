@@ -74,6 +74,74 @@ struct ClaudeTests {
         }
     }
 
+    // MARK: Versions and thinking
+
+    @Test func itSaysWhichVersionsAndLevelsThereAre() async throws {
+        let claude = FakeClaude([.says(["Hi."])], [.says(["Hey."])]), kit = try kit(claude, model: .opus), tutor = kit.tutor
+        // Before it's known, there's no number, rather than one that may be wrong.
+        #expect(tutor.name(of: .opus) == "Claude Opus" && tutor.conversation.level == nil && tutor.conversation.levels.isEmpty)
+        claude.models = ["opus": "claude-opus-7-1", "sonnet": "claude-sonnet-6", "haiku": "claude-haiku-5-5"]
+        await tutor.learnModels()
+        #expect(tutor.name(of: .opus) == "Claude Opus 7.1" && tutor.name(of: .sonnet) == "Claude Sonnet 6")
+        // One it says that the app doesn't know is left out.
+        #expect(tutor.conversation.levels == [.low, .medium, .high, .xhigh, .max] && tutor.conversation.level == .medium)
+        #expect(claude.requests.isEmpty)
+
+        tutor.conversation.think(.max)
+        await kit.ask("Hi")
+        #expect(claude.requests.last?.effort == "max" && claude.requests.last?.model == "opus")
+        // It's kept with the chat, and for the next time the app is open.
+        kit.reopen()
+        #expect(kit.tutor.name(of: .opus) == "Claude Opus 7.1")
+        kit.tutor.follow(card.id)
+        #expect(kit.tutor.conversation.level == .max)
+        // Gemini takes the nearest below, and Claude has its own back.
+        kit.tutor.conversation.use(.carbon)
+        #expect(kit.tutor.conversation.level == .high)
+        kit.tutor.conversation.use(.opus)
+        #expect(kit.tutor.conversation.level == .max)
+        // Another chat has the standard one.
+        kit.tutor.follow(nil)
+        #expect(kit.tutor.conversation.level == .medium)
+    }
+
+    /// The learner's copy can be from before there were levels. Then there are none to choose, and nothing more is sent.
+    @Test func anOlderScriptStillWorks() async throws {
+        let claude = FakeClaude(
+            [.writes(#"{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-sonnet-5-6"}},"parent_tool_use_id":null}"#), .says(["Hi."])]
+        ), kit = try kit(claude, model: .sonnet)
+        await kit.tutor.learnModels()
+        #expect(kit.tutor.conversation.level == nil && kit.tutor.name(of: .sonnet) == "Claude Sonnet")
+        await kit.ask("Hi")
+        #expect(kit.answers == ["Hi."] && claude.requests.last?.arguments.count == 3)
+        // Each answer says which model gave it.
+        #expect(kit.tutor.name(of: .sonnet) == "Claude Sonnet 5.6")
+    }
+
+    @Test func versionsAreReadFromWhatTheServicesCallThem() {
+        for (id, version) in [
+            ("claude-opus-5-6", "5.6"), ("claude-sonnet-5", "5"), ("claude-opus-4-5-20251101", "4.5"), ("global.anthropic.claude-opus-5-6", "5.6"),
+            ("gemini-4-neon", "4"), ("gemini-4.1-helium-preview", "4.1"), ("gemini-helium", nil), ("claude-opus", nil)
+        ] as [(String, String?)] { #expect(TutorModel.version(in: id) == version, "\(id)") }
+        #expect(TutorModel.gemini.map { $0.name(as: nil) } == ["Gemini Helium", "Gemini 4 Hydrogen", "Gemini 4 Neon", "Gemini 4 Carbon"])
+        #expect(TutorModel.helium.name(as: "gemini-4.1-helium") == "Gemini 4.1 Helium" && TutorModel.opus.name(as: "claude-opus-5-6") == "Claude Opus 5.6")
+    }
+
+    @Test func geminisLevelIsSentToo() async throws {
+        let kit = try TutorKit(FakeGemini(.says("Hi."), .says("Hey."), .says("Yo.")))
+        func sent() -> Value? { kit.server.requests.last?.body.objectValue?["generation_config"] }
+        #expect(kit.tutor.conversation.level == .high)
+        await kit.ask("Hi")
+        #expect(sent() == ["thinking_level": "high"])
+        kit.tutor.conversation.think(.minimal)
+        await kit.ask("Hi")
+        #expect(sent() == ["thinking_level": "minimal"])
+        // Only Helium takes that one.
+        kit.tutor.conversation.use(.carbon)
+        await kit.ask("Hi")
+        #expect(sent() == ["thinking_level": "low"] && kit.tutor.conversation.levels == [.low, .medium, .high])
+    }
+
     @Test func onlyModelsThatCanBeUsedAreOffered() async throws {
         let claude = FakeClaude(), kit = try kit(claude, model: .sonnet), tutor = kit.tutor
         func rows() async throws -> (menu: Bool, note: Bool) {
@@ -556,9 +624,9 @@ struct ClaudeScriptTests {
         }, home)
     }
 
-    private func answer(_ code: ClaudeCode, model: String = "sonnet") async throws -> String {
+    private func answer(_ code: ClaudeCode, model: String = "sonnet", effort: ThinkingLevel? = nil) async throws -> String {
         var text = ""
-        for try await case .text(let more) in code.answer(.init(model: model, instructions: "-Teach \"well\"\n$HOME", content: [["type": "text", "text": "Hi"]], tools: []), use: { _ in ToolReply(text: "") }) { text += more }
+        for try await case .text(let more) in code.answer(.init(model: model, instructions: "-Teach \"well\"\n$HOME", content: [["type": "text", "text": "Hi"]], tools: [], effort: effort), use: { _ in ToolReply(text: "") }) { text += more }
         return text
     }
 
@@ -584,6 +652,38 @@ struct ClaudeScriptTests {
         #expect(!arguments.contains(ticket))
         for _ in 0..<100 where FileManager.default.fileExists(atPath: try read("folder").trimmingCharacters(in: .newlines)) { try await Task.sleep(for: .milliseconds(20)) }
         #expect(!FileManager.default.fileExists(atPath: try read("folder").trimmingCharacters(in: .newlines)))
+    }
+
+    @Test func itPassesOnHowMuchToThink() async throws {
+        let (code, home) = try code(#"""
+        print -rl -- "$@" > $HOME/arguments; env > $HOME/environment
+        print -r -- '{"type":"result","subtype":"success","is_error":false}'
+        """#)
+        defer { try? FileManager.default.removeItem(at: home) }
+        func arguments() throws -> String { try String(contentsOf: home.appending(path: "arguments"), encoding: .utf8) }
+        _ = try await answer(code)
+        #expect(!(try arguments().contains("--effort")))
+        for level in ThinkingLevel.allCases where level != .minimal {
+            _ = try await answer(code, effort: level)
+            #expect(try arguments().contains("--effort=\(level.rawValue)\n--system-prompt="))
+        }
+        // Not one of Claude's, so Claude Code isn't started.
+        try FileManager.default.removeItem(at: home.appending(path: "arguments"))
+        await #expect(throws: ClaudeCode.Failure.cutOff) { try await answer(code, effort: .minimal) }
+        #expect(!FileManager.default.fileExists(atPath: home.appending(path: "arguments").path))
+    }
+
+    @Test func itSaysWhichModelsThereAre() async throws {
+        let (code, home) = try code(#"""
+        print -rl -- "$@" > $HOME/arguments; env > $HOME/environment; cat > $HOME/message
+        print -r -- '{"type":"control_response","response":{"response":{"models":[{"value":"opus","resolvedModel":"claude-opus-5-6","supportedEffortLevels":["low","max"]},{"value":"x"}]}}}'
+        """#)
+        defer { try? FileManager.default.removeItem(at: home) }
+        #expect(await code.models() == ["opus": .init(id: "claude-opus-5-6", levels: [.low, .max])])
+        func read(_ name: String) throws -> String { try String(contentsOf: home.appending(path: name), encoding: .utf8) }
+        // It only introduces itself, so there's nothing for a model to answer.
+        #expect(try read("message").contains(#""subtype":"initialize""#) && !read("message").contains(#""type":"user""#))
+        #expect(try read("arguments").contains("--tools\n\n") && read("arguments").contains("--restricted") && !read("environment").contains("a-key"))
     }
 
     @Test func closingTheAppsEndStopsClaudeCode() async throws {

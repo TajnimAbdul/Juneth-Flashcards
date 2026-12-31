@@ -293,7 +293,12 @@ struct TutorChatTests {
     // MARK: Commands
 
     @Test func theMenuOffersUsageFilesAndModels() {
-        #expect(ChatCommand.matching("").map(\.name) == ["Usage", "File", "Gemini Helium", "Gemini Hydrogen", "Gemini Neon", "Gemini Carbon"])
+        #expect(ChatCommand.matching("").map(\.name) == ["Usage", "File", "Google"])
+        #expect(ChatCommand.matching("", models: TutorModel.allCases, levels: [.low, .high]).map(\.name) == ["Usage", "File", "Thinking", "Anthropic", "Google"])
+        #expect(ChatCommand.list(of: .google, TutorModel.allCases) == [.back(.google)] + TutorModel.gemini.map(ChatCommand.model))
+        #expect(ChatCommand.list(of: .anthropic, TutorModel.allCases) == [.back(.anthropic), .model(.sonnet), .model(.opus)])
+        #expect(ChatCommand.matching("hi", levels: [.low, .high]) == [.level(.high)] && ChatCommand.matching("eff", levels: [.low]) == [.group(.thinking)])
+        #expect(ChatCommand.matching("gemini 4 c") == [.model(.carbon)] && ChatCommand.matching("goo") == [.group(.google)])
         #expect(ChatCommand.matching("US") == [.usage] && ChatCommand.matching("cost") == [.usage] && ChatCommand.matching("pic") == [.file])
         #expect(ChatCommand.matching("h") == [.model(.helium), .model(.hydrogen)] && ChatCommand.matching("gemini n") == [.model(.neon)])
         #expect(ChatCommand.matching("2").isEmpty)

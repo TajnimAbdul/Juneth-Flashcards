@@ -319,8 +319,9 @@ private struct TutorSettings: View {
             title: "Default model",
             detail: models.isEmpty ? "Add a Gemini API key to choose one." : "New chats start with it, and you can write / in a chat to change only that one. \(chosen.detail)"
         ) {
-            if !models.isEmpty { ChoiceMenu(name: "Default model", choices: models, choice: Binding { chosen } set: { model = $0 }) { $0.name } }
+            if !models.isEmpty { ChoiceMenu(name: "Default model", choices: models, choice: Binding { chosen } set: { model = $0 }) { tutor?.name(of: $0) ?? $0.name } }
         }
+        .task(id: tutor?.hasClaude) { await tutor?.learnModels() }
         SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. Answers you stop are estimated. The free tier is free.") {
             ChoiceMenu(name: "Monthly limit", choices: TutorSpending.limits, choice: $limit, title: TutorSpending.text)
         }

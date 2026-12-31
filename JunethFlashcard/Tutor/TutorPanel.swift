@@ -89,6 +89,7 @@ struct TutorPanel: View {
                 return try? Data(contentsOf: url)
             } ?? [])
         }
+        .task(id: tutor.hasClaude) { await tutor.learnModels() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tutor")
     }
@@ -282,12 +283,18 @@ struct TutorPanel: View {
         ZStack {
             if commands.isOpen {
                 SlashMenuSheet(commands: commands.commands, selected: commands.selected, palette: look.palette, highlight: commands.highlight, choose: run, visibleRows: 9) {
-                    if case .model(let model) = $0 { ModelLogo(model: model, size: 13) } else if let symbol = $0.symbol { Image(systemName: symbol) }
+                    switch $0 {
+                    case .model(let model): ModelLogo(model: model, size: 13)
+                    case .level(let level): LevelSymbol(level: level)
+                    default: Image(systemName: $0.symbol ?? "")
+                    }
                 } name: { command in
                     HStack(spacing: 0) {
-                        Text(command.name).font(.system(size: 14)).foregroundStyle(look.text)
-                        if case .model(let model) = command, model == chatModel {
-                            Spacer(minLength: 0)
+                        Text(name(of: command)).font(.system(size: 14)).foregroundStyle(look.text)
+                        Spacer(minLength: 0)
+                        if case .group = command {
+                            Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(look.muted).accessibilityHidden(true)
+                        } else if command == .model(chatModel) || command == conversation.level.map(ChatCommand.level) {
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(look.muted).accessibilityLabel("In use")
                         }
                     }
@@ -301,19 +308,29 @@ struct TutorPanel: View {
     }
 
     private func run(_ command: ChatCommand) {
-        commands.take()
+        switch command {
+        case .group(let group): return commands.open(group, at: group == .thinking ? conversation.level.map(ChatCommand.level) : .model(chatModel))
+        case .back: return _ = commands.goBack()
+        default: commands.take()
+        }
         switch command {
         case .usage: showUsage(true)
         case .file: isChoosingPicture = true
         case .model(let model): conversation.use(model)
+        case .level(let level): conversation.think(level)
+        case .group, .back: break
         }
+    }
+
+    private func name(of command: ChatCommand) -> String {
+        if case .model(let model) = command { tutor.name(of: model) } else { command.name }
     }
 
     private func showUsage(_ isShown: Bool) { withAnimation(Motion.queue) { isUsageShown = isShown } }
 
     private var composer: some View {
         @Bindable var conversation = conversation
-        commands.models = tutor.models
+        (commands.models, commands.levels, commands.name) = (tutor.models, conversation.levels, tutor.name)
         let shape = RoundedRectangle(cornerRadius: 20)
         return VStack(alignment: .leading, spacing: 10) {
             if let quote = conversation.draftQuote {
@@ -353,6 +370,7 @@ struct TutorPanel: View {
                 .help("Add a picture. You can also paste one.")
                 .accessibilityLabel("Add a picture")
                 modelButton
+                levelButton
                 Spacer(minLength: 0)
                 sendButton
             }
@@ -389,7 +407,7 @@ struct TutorPanel: View {
 
     /// The model, and what the chat has cost. Both the model and the monthly limit are in the settings.
     private var modelButton: some View {
-        let name = chatModel.name, cost = conversation.chat.cost
+        let name = tutor.name(of: chatModel), cost = conversation.chat.cost
         return Button(action: openSettings) {
             Text(chatModel.isClaude ? "\(name) · Claude plan" : cost > 0 ? "\(name) · \(cost.dollarText)" : name)
                 .textStyle(.labelSmall.face(look.typeface))
@@ -404,6 +422,35 @@ struct TutorPanel: View {
         .help("Write / to switch the model of this chat, or choose the one for new chats in the settings. " + (chatModel.isClaude
             ? "Claude's answers count towards the limits of your Claude plan."
             : "The cost is what this chat costs on Gemini's paid tier; on the free tier, it's free."))
+    }
+
+    /// How much the model thinks in this chat. It isn't there for one that has no levels.
+    @ViewBuilder private var levelButton: some View {
+        if let level = conversation.level {
+            Menu {
+                Picker("Thinking", selection: Binding { level } set: { conversation.think($0) }) {
+                    ForEach(conversation.levels) { Text($0.name) }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 5) {
+                    LevelSymbol(level: level).font(.system(size: 11, weight: .medium))
+                    Text(level.name).textStyle(.labelSmall.face(look.typeface)).lineLimit(1)
+                }
+                .foregroundStyle(look.muted)
+                .padding(.horizontal, 11)
+                .frame(height: Self.buttonSize)
+                .lightsUp(in: .capsule, look.hoverLight)
+                .background(look.field, in: .capsule)
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("How much the model thinks before it answers, in this chat. You can also write / to change it.")
+            .accessibilityLabel("Thinking")
+            .accessibilityValue(level.name)
+        }
     }
 
     private func remove(_ name: String, action: @escaping () -> Void) -> some View {
@@ -497,6 +544,13 @@ struct ChatCapsule: View {
             .lightsUp(in: .capsule, look.hoverLight)
             .background(look.ink.color(0.08), in: .capsule)
     }
+}
+
+/// More bars for more thinking.
+private struct LevelSymbol: View {
+    let level: ThinkingLevel
+
+    var body: some View { Image(systemName: "cellularbars", variableValue: level.share).accessibilityHidden(true) }
 }
 
 private struct QuoteBar: View {

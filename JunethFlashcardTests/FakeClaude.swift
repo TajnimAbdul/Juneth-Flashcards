@@ -28,6 +28,7 @@ nonisolated final class FakeClaude: @unchecked Sendable {
         let content: [Value]
 
         var model: String { arguments[0] }
+        var effort: String? { arguments.count > 3 ? arguments[3] : nil }
         var instructions: String { arguments[1] }
         /// Everything written in it, in order.
         var texts: [String] { content.compactMap { $0.objectValue?["text"]?.stringValue } }
@@ -65,11 +66,23 @@ nonisolated final class FakeClaude: @unchecked Sendable {
         set { lock.withLock { isThere = newValue } }
     }
 
+    /// What it says its models are, as IDs. `nil` for a copy of the script from before it could say.
+    var models: [String: String]? {
+        get { lock.withLock { known } }
+        set { lock.withLock { known = newValue } }
+    }
+    private var known: [String: String]?
+
     var code: ClaudeCode {
         ClaudeCode { [self] in isInPlace } run: { [self] arguments, input, output in try await run(arguments, input, output) }
     }
 
     private func run(_ arguments: [String], _ input: FileHandle, _ output: FileHandle) async throws {
+        if arguments == ["models"] {
+            let list = (models ?? [:]).map { #"{"value":"\#($0)","resolvedModel":"\#($1)","supportedEffortLevels":["low","medium","high","xhigh","max","later"]}"# }
+            let reply = models == nil ? #"{"type":"juneth","error":"bad request"}"# : #"{"type":"control_response","response":{"response":{"models":[\#(list.joined(separator: ","))]}}}"#
+            return try output.write(contentsOf: Data((reply + "\n").utf8))
+        }
         var lines = input.jsonLines.makeAsyncIterator()
         guard let ticket = await lines.next(), let line = await lines.next() else { return }
         let message = try JSONDecoder().decode(Value.self, from: line).objectValue

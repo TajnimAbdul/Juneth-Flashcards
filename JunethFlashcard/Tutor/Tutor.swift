@@ -33,6 +33,8 @@ final class Tutor {
         self.craft = craft ?? Craft(keychain: Craft.standardKeychain, settings: settings)
         spending = TutorSpending(settings: settings)
         isClaudeOn = settings.object(forKey: Self.claudeKey) as? Bool ?? true
+        ids = settings.dictionary(forKey: Self.idsKey) as? [String: String] ?? [:]
+        claudes = settings.data(forKey: Self.claudesKey).flatMap { try? JSONDecoder().decode([String: ClaudeCode.Model].self, from: $0) } ?? [:]
         if claude.isInPlace(), settings.object(forKey: Self.claudeKey) == nil {
             // The first time there's a switch for it. Helium was the standard model then, and Claude takes over from it.
             settings.set(true, forKey: Self.claudeKey)
@@ -78,6 +80,39 @@ final class Tutor {
     /// something, so if Claude can't answer for any other reason, the chat says so and asks.
     func usable(_ model: TutorModel, or standard: TutorModel? = nil) -> TutorModel {
         model.isClaude && !isClaudeOn && hasGemini ? standard ?? currentModel : model
+    }
+
+    // MARK: What the services say about their models
+
+    private static let idsKey = "tutorModelIDs"
+    private static let claudesKey = "tutorClaudeModels"
+
+    /// What each model was last called by its service, with the version in it. Names like `opus` move on to newer ones.
+    private var ids: [String: String]
+    /// Which levels Claude's take, as Claude Code said. Empty with an older copy of the script, which can't pass one on.
+    private var claudes: [String: ClaudeCode.Model]
+    @ObservationIgnored private var hasAskedClaude = false
+
+    /// A model's name with its version, which is what to show.
+    func name(of model: TutorModel) -> String { model.name(as: ids[model.rawValue]) }
+
+    /// The thinking levels that a model takes.
+    func levels(of model: TutorModel) -> [ThinkingLevel] { model.levels ?? claudes[model.claudeName]?.levels ?? [] }
+
+    /// Asks Claude Code about its models, once each time the app is open.
+    func learnModels() async {
+        guard hasClaude, !hasAskedClaude else { return }
+        hasAskedClaude = true
+        claudes = await claude.models()
+        if let data = try? JSONEncoder().encode(claudes) { settings.set(data, forKey: Self.claudesKey) }
+        for model in TutorModel.claude { if let id = claudes[model.claudeName]?.id { learn(id, of: model) } }
+    }
+
+    /// Each answer says which model gave it.
+    func learn(_ id: String, of model: TutorModel) {
+        guard TutorModel.version(in: id) != nil, ids[model.rawValue] != id else { return }
+        ids[model.rawValue] = id
+        settings.set(ids, forKey: Self.idsKey)
     }
 
     // MARK: Google Search
@@ -237,6 +272,19 @@ final class Conversation: Identifiable {
     /// Switches only this chat to another model, which reads what the others said before.
     func use(_ model: TutorModel) {
         (chat.model, isModelPicked) = (model.rawValue, true)
+        // One that nothing was written in isn't kept.
+        if !chat.messages.isEmpty { save() }
+    }
+
+    /// The levels to choose from, which are none if the model takes none.
+    var levels: [ThinkingLevel] { tutor?.levels(of: model) ?? [] }
+
+    /// How much the model thinks: what was chosen, or the nearest it takes, as each model has its own.
+    var level: ThinkingLevel? { (chat.level ?? model.standardLevel).nearest(in: levels) }
+
+    /// Only for this chat, from the next answer on.
+    func think(_ level: ThinkingLevel) {
+        chat.level = level
         // One that nothing was written in isn't kept.
         if !chat.messages.isEmpty { save() }
     }
@@ -401,7 +449,8 @@ final class Conversation: Identifiable {
             model: model.claudeName,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings), isClaude: true),
             content: ClaudeSteps.content(chat.steps) { tutor.store.pictures.toSend($0, takesHEIC: false) },
-            tools: TutorTools.all + tutor.craft.tools
+            tools: TutorTools.all + tutor.craft.tools,
+            effort: level
         )
         let answer = tutor.claude.answer(request) { [weak self] call in
             await self?.use(call, for: number) ?? ToolReply(text: "The chat was closed.", isError: true)
@@ -412,6 +461,7 @@ final class Conversation: Identifiable {
             case .text(let text):
                 (state, activity) = (.writing, nil)
                 reply += text
+            case .model(let id): tutor.learn(id, of: model)
             case .started: (deletions, mayDelete, isAsking) = ([], nil, true)
             case .wants(let call): if TutorTools.isDeletion(call) { deletions.append(call) }
             case .asked: isAsking = false
@@ -502,7 +552,8 @@ final class Conversation: Identifiable {
             model: model.rawValue,
             instructions: TutorRules.instructions(TutorPrompt.current(in: tutor.settings)),
             steps: Self.withImages(ClaudeSteps.forGemini(chat.steps), from: tutor.store.pictures),
-            tools: TutorTools.all + tutor.craft.tools
+            tools: TutorTools.all + tutor.craft.tools,
+            thinking: level?.rawValue
         )
         do {
             return try await run(request, tutor, key, model, date)
@@ -545,6 +596,7 @@ final class Conversation: Identifiable {
                 chat.cost += cost
                 tutor.spending.add(cost, on: date)
                 (asked, lastRead) = (nil, turn.usage.input)
+                if let id = turn.model { tutor.learn(id, of: model) }
                 result = turn
             }
         }

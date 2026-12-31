@@ -54,6 +54,8 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
     /// What the learner first wrote, or the card's title when they last wrote something. Show `Tutor.title(of:)` instead.
     var title: String
     var model: String
+    /// How much the model thinks. `nil` until the learner chooses.
+    var level: ThinkingLevel?
     var startedOn: Date
     var messages: [Message] = []
     /// In dollars, on the paid tier.

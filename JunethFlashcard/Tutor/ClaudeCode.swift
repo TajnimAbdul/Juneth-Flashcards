@@ -13,6 +13,16 @@ nonisolated struct ClaudeCode: Sendable {
         var content: [Value]
         /// As they're described to Gemini.
         var tools: [Value]
+        /// `nil` for what's usual for the model.
+        var effort: ThinkingLevel?
+    }
+
+    /// What Claude Code says about a model.
+    struct Model: Codable, Hashable, Sendable {
+        /// The model that its name stands for now, such as `claude-opus-5-6`.
+        var id: String
+        /// The levels of effort it takes.
+        var levels: [ThinkingLevel]
     }
 
     enum Event: Sendable {
@@ -20,6 +30,8 @@ nonisolated struct ClaudeCode: Sendable {
         case text(String)
         /// A new message, which can ask for tools.
         case started
+        /// The model that's really answering.
+        case model(String)
         /// It wants to use one of the app's tools, which comes to the app by another way.
         case wants(ToolCall)
         /// It has asked for everything it wants for now.
@@ -87,6 +99,28 @@ nonisolated struct ClaudeCode: Sendable {
 
     // MARK: Asking
 
+    /// What `sonnet` and `opus` stand for now, by those names. It asks no model anything, so it takes nothing from the plan.
+    /// Empty with a copy of the script from before it could ask.
+    func models() async -> [String: Model] {
+        guard isInPlace() else { return [:] }
+        let input = Pipe(), output = Pipe()
+        try? input.fileHandleForWriting.close()
+        let running = Task.detached { [run] in
+            defer { try? output.fileHandleForWriting.close() }
+            try await run(["models"], input.fileHandleForReading, output.fileHandleForWriting)
+        }
+        var models: [String: Model] = [:]
+        for await line in output.fileHandleForReading.jsonLines {
+            let reply = (try? JSONDecoder().decode(Value.self, from: line))?.objectValue?["response"]?.objectValue?["response"]?.objectValue
+            for model in reply?["models"]?.arrayValue?.compactMap(\.objectValue) ?? [] {
+                guard let name = model["value"]?.stringValue, let id = model["resolvedModel"]?.stringValue else { continue }
+                models[name] = Model(id: id, levels: (model["supportedEffortLevels"]?.arrayValue ?? []).compactMap { $0.stringValue.flatMap(ThinkingLevel.init) })
+            }
+        }
+        _ = try? await running.value
+        return models
+    }
+
     /// Asks, and passes on the answer as it's written. Ending the task that reads it stops Claude Code too.
     /// - Parameter use: Runs one of the app's tools.
     func answer(_ request: Request, use: @escaping @Sendable (ToolCall) async -> ToolReply) -> AsyncThrowingStream<Event, any Error> {
@@ -141,7 +175,7 @@ nonisolated struct ClaudeCode: Sendable {
         let running = Task.detached { [run] in
             // Once the script is done, there's nothing more to read.
             defer { try? output.fileHandleForWriting.close() }
-            try await run([request.model, request.instructions, "\(door.port)"], input.fileHandleForReading, output.fileHandleForWriting)
+            try await run([request.model, request.instructions, "\(door.port)"] + (request.effort.map { [$0.rawValue] } ?? []), input.fileHandleForReading, output.fileHandleForWriting)
         }
         // The script stops Claude Code when this end is closed.
         defer { line.close() }
@@ -234,7 +268,9 @@ nonisolated extension ClaudeCode {
 
         private mutating func take(event: [String: Value], _ pass: (Event) -> Void) {
             switch event["type"]?.stringValue {
-            case "message_start": pass(.started)
+            case "message_start":
+                if let model = event["message"]?.objectValue?["model"]?.stringValue, model.hasPrefix("claude-") { pass(.model(model)) }
+                pass(.started)
             case "message_stop": pass(.asked)
             case "content_block_start":
                 let block = event["content_block"]?.objectValue

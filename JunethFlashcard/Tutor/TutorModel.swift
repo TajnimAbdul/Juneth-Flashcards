@@ -26,6 +26,7 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
     /// What Claude Code calls it.
     var claudeName: String { String(rawValue.dropFirst("claude-".count)) }
 
+    /// Without its version, which `Tutor.name(of:)` has.
     var name: String {
         switch self {
         case .helium: "Gemini Helium"
@@ -34,6 +35,40 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         case .carbon: "Gemini Carbon"
         case .sonnet: "Claude Sonnet"
         case .opus: "Claude Opus"
+        }
+    }
+
+    /// With the version that's in what the service calls it, such as `claude-opus-5-6` for "Claude Opus 5.6". Google puts it
+    /// before the model's own name. Without a number there, it's only the name.
+    func name(as id: String?) -> String {
+        guard let version = Self.version(in: id ?? rawValue) else { return name }
+        let words = name.split(separator: " ", maxSplits: 1)
+        return isClaude ? "\(name) \(version)" : "\(words[0]) \(version) \(words[1])"
+    }
+
+    /// The numbers in it, but not a date, which has eight digits.
+    static func version(in id: String) -> String? {
+        let parts = id.split(separator: "-").drop { $0.wholeMatch(of: /\d{1,2}(\.\d{1,2})?/) == nil }
+        let numbers = parts.prefix { $0.wholeMatch(of: /\d{1,2}(\.\d{1,2})?/) != nil }.prefix(2)
+        return numbers.isEmpty ? nil : numbers.joined(separator: ".")
+    }
+
+    /// What Gemini's take as their thinking level, from aistudio.google.com/docs/thinking, in December 2026. Claude's are
+    /// `nil`, as Claude Code says which they take.
+    var levels: [ThinkingLevel]? {
+        switch self {
+        case .helium: [.minimal, .low, .medium, .high, .xhigh]
+        case .hydrogen, .neon: [.low, .medium, .high, .xhigh]
+        case .carbon: [.low, .medium, .high]
+        case .sonnet, .opus: nil
+        }
+    }
+
+    /// What it has until the learner chooses, which is the service's own standard.
+    var standardLevel: ThinkingLevel {
+        switch self {
+        case .helium, .hydrogen, .neon: .high
+        case .carbon, .sonnet, .opus: .medium
         }
     }
 
@@ -52,7 +87,7 @@ nonisolated enum TutorModel: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .helium: "Fast, and works on the free tier."
         case .hydrogen: "Google's everyday model. Works on the free tier."
-        case .neon: "Better at hard problems. Costs twice as much as Helium, on the paid tier only."
+        case .neon: "Better at hard problems. Costs twice as much as Gemini Helium, on the paid tier only."
         case .carbon: "Google's strongest at reasoning. The dearest, on the paid tier only."
         case .sonnet: "Anthropic's everyday model, and fast. Uses your Claude plan. What you ask goes to Anthropic."
         case .opus: "The strongest Claude. Uses the most of your Claude plan. What you ask goes to Anthropic."

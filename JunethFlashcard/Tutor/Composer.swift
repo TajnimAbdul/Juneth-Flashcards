@@ -94,6 +94,11 @@ struct Composer: NSViewRepresentable {
             switch selector {
             case #selector(NSResponder.moveUp): commands.move(by: -1)
             case #selector(NSResponder.moveDown): commands.move(by: 1)
+            case #selector(NSResponder.moveRight):
+                // Only for what has an arrow. Otherwise the caret moves.
+                guard case .group = commands.commands[commands.selected] else { return false }
+                parent.run(commands.commands[commands.selected])
+            case #selector(NSResponder.moveLeft): return commands.goBack()
             case #selector(NSResponder.insertNewline), #selector(NSResponder.insertTab): parent.run(commands.commands[commands.selected])
             default: return false
             }

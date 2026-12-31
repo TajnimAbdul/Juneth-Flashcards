@@ -378,7 +378,8 @@ extension TypingTests {
         try await type("and/or", on: screen)
         #expect(screen.find("Commands") == nil)
         try await type(" /", on: screen)
-        #expect(await screen.becomes { ["Usage", "File", "Gemini Helium", "Gemini Hydrogen", "Gemini Neon", "Gemini Carbon"].allSatisfy { screen.find($0) != nil } })
+        #expect(await screen.becomes { ["Usage", "File", "Thinking", "Google"].allSatisfy { screen.find($0) != nil } })
+        #expect(screen.find("Gemini 4 Neon") == nil)
 
         // Return takes the command, and doesn't send.
         try await type("neo", on: screen)
@@ -403,13 +404,62 @@ extension TypingTests {
 
         // The pointer does it too, and the keyboard stays where it was.
         try await type("/", on: screen)
-        try await screen.click("Gemini Carbon")
+        try await screen.click("Google")
+        try await screen.click("Gemini 4 Carbon")
         #expect(kit.tutor.conversation.chat.model == "gemini-4-carbon" && kit.tutor.conversation.draft == "and/or ")
         #expect(screen.window.firstResponder is Composer.Field)
         try await type("/us", on: screen)
         try await screen.click("Usage")
         try await screen.click("Close usage")
         #expect(await screen.becomes { screen.find("Close usage") == nil && screen.find("Message to the tutor") != nil })
+    }
+
+    /// Each company and the thinking levels have a list behind an arrow, and the keyboard goes in and out of it.
+    @Test func theMenusListsOpenAndCloseWithTheKeyboard() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), claude = FakeClaude(), kit = try TutorKit(FakeGemini(), store: store, claude: claude.code)
+        claude.models = ["opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6"]
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let (up, down, left, right) = (("\u{F700}", UInt16(126)), ("\u{F701}", UInt16(125)), ("\u{F702}", UInt16(123)), ("\u{F703}", UInt16(124)))
+        func press(_ keys: (String, UInt16)...) async throws { for key in keys { try await screen.press(key.0, code: key.1) } }
+        let enter = ("\r", UInt16(36))
+        try await screen.press("j", code: 38, .command)
+        #expect(await screen.becomes { kit.tutor.name(of: .opus) == "Claude Opus 5.6" })
+        try await screen.settle(400)
+        try await type("/", on: screen)
+        #expect(await screen.becomes { ["Usage", "File", "Thinking", "Anthropic", "Google"].allSatisfy { screen.find($0) != nil } })
+
+        // Right opens Anthropic's, Left goes back, and it's still on Anthropic.
+        try await press(down, down, down, right)
+        #expect(await screen.becomes { screen.find("Claude Opus 5.6") != nil && screen.find("Claude Sonnet 5.6") != nil && screen.find("Usage") == nil })
+        try await press(left)
+        #expect(await screen.becomes { screen.find("Usage") != nil && screen.find("Claude Opus 5.6") == nil })
+        // Return opens it too. It starts on the one in use, which is Sonnet, or goes back from the first row.
+        try await press(enter)
+        #expect(await screen.becomes { screen.find("Claude Opus 5.6") != nil })
+        try await press(up, enter)
+        #expect(await screen.becomes { screen.find("Usage") != nil })
+        try await press(enter, down, enter)
+        #expect(await screen.becomes { screen.find("Commands") == nil })
+        #expect(kit.tutor.conversation.model == .opus && kit.tutor.conversation.draft.isEmpty && claude.requests.isEmpty)
+        #expect(screen.find("Claude Opus 5.6 · Claude plan") != nil && screen.find("Medium") != nil)
+
+        // The thinking level, from its list and by its name.
+        try await type("/", on: screen)
+        try await press(down, down, enter, down, enter)
+        #expect(await screen.becomes { kit.tutor.conversation.level == .high && screen.find("High") != nil })
+        try await type("/max", on: screen)
+        try await press(enter)
+        #expect(await screen.becomes { kit.tutor.conversation.level == .max && kit.tutor.conversation.draft.isEmpty })
+
+        // A model by its name, from the menu or from another's list.
+        try await type("/", on: screen)
+        try await press(down, down, down, enter)
+        try await type("neo", on: screen)
+        try await press(enter)
+        #expect(await screen.becomes { kit.tutor.conversation.model == .neon && kit.tutor.conversation.draft.isEmpty })
+        #expect(kit.tutor.conversation.level == .xhigh)
     }
 
     @Test func returnStartsALineAndCommandReturnSends() async throws {
