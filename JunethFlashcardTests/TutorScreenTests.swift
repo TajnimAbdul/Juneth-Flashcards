@@ -310,6 +310,37 @@ extension TypingTests {
         #expect(button.maxX < menu.minX && button.maxX > menu.minX - 60 && abs(button.midY - menu.midY) < 24)
     }
 
+    /// The buttons in a row of the queue end where the New tag does, on the line with the percentage.
+    @Test func theQueuesButtonsLineUp() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), screen = try await StudyScreen(store: store, deck: deck, hovers: true)
+        defer { screen.window.close() }
+        let first = "How long does BFS take?"
+        /// Checks the row under the pointer, whose own frame is the space around both of its lines.
+        func check(_ button: String, _ row: CGRect) throws {
+            let frame = try #require(screen.find(button)).frame
+            #expect(abs(frame.maxX - (row.maxX - Spacing.md)) < 1 || button == "Undo rating", "\(button)")
+            #expect(abs(frame.midY - (row.minY + Spacing.md + TextStyle.bodySmall.lineHeight / 2)) < 1, "\(button)")
+        }
+        func row(at y: CGFloat) throws -> CGRect {
+            try #require(screen.rows.first { $0.contains(screen.window.convertPoint(toScreen: CGPoint(x: 100, y: 900 - y))) })
+        }
+        // A new card, then one that's been rated, which has no tag and can have its rating undone.
+        try await screen.hover(at: CGPoint(x: 100, y: 200))
+        #expect(await screen.becomes { screen.find("Show prerequisites") != nil })
+        try await screen.settle(400)
+        try check("Show prerequisites", try row(at: 200))
+        #expect(screen.find("Undo rating") == nil && screen.find(first) != nil)
+        try await screen.press(" ", code: 49)
+        try await screen.settle(700)
+        try await screen.press("j")
+        try await screen.settle(700)
+        try await screen.hover(at: CGPoint(x: 100, y: 205))
+        #expect(await screen.becomes { screen.find("Undo rating") != nil })
+        try await screen.settle(400)
+        for button in ["Undo rating", "Show prerequisites"] { try check(button, try row(at: 205)) }
+    }
+
     @Test func theChatIsWide() {
         // The app's own window in focus mode, and the smallest one.
         let wide = TutorLayout(stage: CGRect(x: 0, y: 0, width: 1440, height: 960), isOpen: true)

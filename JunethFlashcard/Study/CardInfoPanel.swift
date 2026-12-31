@@ -10,10 +10,12 @@ struct CardInfoPanel: View {
         /// The info button, in the row's bottom corner.
         var button: CGRect {
             let size = Self.buttonSize, inset = Self.buttonInset
-            return CGRect(x: row.maxX - inset - size, y: row.maxY - inset - size, width: size, height: size)
+            return CGRect(x: row.maxX - inset.trailing - size, y: row.maxY - inset.bottom - size, width: size, height: size)
         }
 
-        static let buttonSize: CGFloat = 26, buttonInset: CGFloat = 10
+        static let buttonSize: CGFloat = 26
+        /// It ends where the New tag does, and its middle is on the line with the percentage.
+        static let buttonInset = EdgeInsets(top: 0, leading: 0, bottom: Spacing.md + (TextStyle.bodySmall.lineHeight - buttonSize) / 2, trailing: Spacing.md)
     }
 
     let source: Source

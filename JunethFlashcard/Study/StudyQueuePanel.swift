@@ -593,8 +593,8 @@ private enum RowButtons {
     var width: CGFloat {
         switch self {
         case .none: 0
-        case .info: 28
-        case .both: 144
+        case .info: CardInfoPanel.Source.buttonSize + Spacing.sm
+        case .both: 150
         }
     }
 }

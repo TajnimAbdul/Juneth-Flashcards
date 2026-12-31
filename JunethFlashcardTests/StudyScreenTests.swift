@@ -534,6 +534,18 @@ extension StudyScreen {
 
     func find(_ label: String) -> NSWindow.Control? { window.control(label) }
 
+    /// The rows of the queue, on screen.
+    var rows: [CGRect] {
+        func search(_ element: Any) -> [CGRect] {
+            guard let element = element as? NSObject else { return [] }
+            let children = element.responds(to: Selector(("accessibilityChildren"))) ? element.value(forKey: "accessibilityChildren") as? [Any] : nil
+            let frame = element.responds(to: Selector(("accessibilityFrame"))) ? (element.value(forKey: "accessibilityFrame") as? NSValue)?.rectValue : nil
+            let isRow = frame.map { $0.width > 200 && $0.width < 288 && $0.height > 60 && $0.height < 100 } ?? false
+            return (isRow ? [frame!] : []) + (children ?? []).flatMap(search)
+        }
+        return window.contentView.map(search) ?? []
+    }
+
     func click(_ label: String, _ location: SourceLocation = #_sourceLocation) async throws {
         #expect(await becomes { self.find(label) != nil }, "\(label) isn't there", sourceLocation: location)
         // It may still be sliding into place.
