@@ -109,7 +109,7 @@ struct HomeView: View {
                 .accessibilityHidden(true)
             // Wherever the pointer and the caret are, but not while a tile is being named.
             if isTutorShown, naming == nil {
-                Button("Close tutor") { showTutor(false) }
+                Button("Close tutor") { if !tutor.closePopup() { showTutor(false) } }
                     .keyboardShortcut(.cancelAction)
                     .opacity(0)
                     .accessibilityHidden(true)

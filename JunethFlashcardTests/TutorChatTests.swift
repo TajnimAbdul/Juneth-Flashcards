@@ -293,8 +293,10 @@ struct TutorChatTests {
     // MARK: Commands
 
     @Test func theMenuOffersUsageFilesAndModels() {
-        #expect(ChatCommand.matching("").map(\.name) == ["Usage", "File", "Google"])
-        #expect(ChatCommand.matching("", models: TutorModel.allCases, levels: [.low, .high]).map(\.name) == ["Usage", "File", "Thinking", "Anthropic", "Google"])
+        let writing = ["Code block", "Equation block", "Inline code", "Inline equation"]
+        #expect(ChatCommand.matching("").map(\.name) == ["Usage", "File", "Google"] + writing)
+        #expect(ChatCommand.matching("", models: TutorModel.allCases, levels: [.low, .high]).map(\.name) == ["Usage", "File", "Thinking", "Anthropic", "Google"] + writing)
+        #expect(ChatCommand.matching("latex") == [.write(.equation), .write(.inlineEquation)] && ChatCommand.matching("code") == [.write(.code), .write(.inlineCode)])
         #expect(ChatCommand.list(of: .google, TutorModel.allCases) == [.back(.google)] + TutorModel.gemini.map(ChatCommand.model))
         #expect(ChatCommand.list(of: .anthropic, TutorModel.allCases) == [.back(.anthropic), .model(.sonnet), .model(.opus)])
         #expect(ChatCommand.matching("hi", levels: [.low, .high]) == [.level(.high)] && ChatCommand.matching("eff", levels: [.low]) == [.group(.thinking)])

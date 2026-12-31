@@ -128,16 +128,17 @@ final class InlineEquation: NSTextAttachment {
     /// Kept clear on both sides, or a comma would touch a fraction before it.
     static let side: CGFloat = 1.5
 
-    init(_ latex: String, _ look: TextLook, ink: RGB) {
+    /// - Parameter isBlock: Sets it as an equation block, for one that has a line to itself.
+    init(_ latex: String, _ look: TextLook, ink: RGB, isBlock: Bool = false) {
         self.latex = latex
-        let size = look.equationSize
+        let size = isBlock ? PageStyle.equationSize : look.equationSize
         if latex.allSatisfy(\.isWhitespace) {
             art = .blank(size: size, ink: look.faded)
         } else {
-            art = .drawn(latex, size: size, ink: ink, isInline: true) ?? .source(latex, size: size, ink: look.faded)
+            art = .drawn(latex, size: size, ink: ink, isInline: !isBlock) ?? .source(latex, size: size, ink: look.faded)
         }
         lift = look.lift
-        isTall = art.ascent > look.baseline || art.descent > look.style.lineHeight - look.baseline
+        isTall = isBlock || art.ascent > look.baseline || art.descent > look.style.lineHeight - look.baseline
         super.init(data: nil, ofType: nil)
         // Without one, the system draws an icon of a document.
         let image = NSImage(size: CGSize(width: 1, height: 1))

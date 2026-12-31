@@ -225,8 +225,9 @@ struct StudyView: View {
 
     /// What Escape does now, which is one thing at a time. `nil` leaves the key to whatever is being typed in.
     private var escape: (() -> Void)? {
-        // The chat goes before everything but writing on a card, wherever the pointer and the caret are.
-        if isTutorShown, editor == nil, naming == nil { return { showTutor(false) } }
+        // The chat goes before everything but writing on a card, wherever the pointer and the caret are. A menu or an equation
+        // that's open in it goes first.
+        if isTutorShown, editor == nil, naming == nil { return { if tutor?.closePopup() != true { showTutor(false) } } }
         if info != nil { return { showInfo(nil) } }
         if naming != nil { return nil }
         // The menu's turn comes first, or an open equation's.

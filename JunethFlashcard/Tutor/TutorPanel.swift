@@ -22,6 +22,7 @@ struct TutorPanel: View {
     @State private var bottomHeight: CGFloat = 0
     @State private var isUsageShown: Bool
     @State private var commands = ChatCommands()
+    @State private var equations = ChatEquation()
     /// When the learner last chose between two cards.
     @State private var settledAt = Date.distantPast
 
@@ -71,6 +72,7 @@ struct TutorPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .modifier(TutorGlass(look: look))
+        .overlay { equationPanel }
         // Keeps drags from reaching a card underneath.
         .gesture(DragGesture(minimumDistance: 0), including: .gesture)
         .environment(\.colorScheme, look.scheme)
@@ -81,6 +83,7 @@ struct TutorPanel: View {
             selection = nil
             isListShown = false
             commands.close()
+            equations.close()
         }
         .fileImporter(isPresented: $isChoosingPicture, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             add((try? result.get() ?? [])?.compactMap { url in
@@ -89,9 +92,33 @@ struct TutorPanel: View {
                 return try? Data(contentsOf: url)
             } ?? [])
         }
+        .onAppear { tutor.closePopup = { [commands, equations] in Self.closePopup(commands, equations) } }
+        .onDisappear { equations.close() }
         .task(id: tutor.hasClaude) { await tutor.learnModels() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tutor")
+    }
+
+    /// Closes the `/` menu or an equation, if one is open.
+    private static func closePopup(_ commands: ChatCommands, _ equations: ChatEquation) -> Bool {
+        let isOpen = commands.isOpen || equations.open != nil
+        commands.close()
+        equations.close()
+        return isOpen
+    }
+
+    /// Where the LaTeX of an equation in the box is written. It's over the whole panel, which cuts off what's in it.
+    private var equationPanel: some View {
+        GeometryReader { panel in
+            if let open = equations.open {
+                let origin = panel.frame(in: .global).origin
+                EquationPanel(
+                    latex: open.latex, place: open.anchor.offsetBy(dx: -origin.x, dy: -origin.y), palette: look.palette, window: panel.size,
+                    write: equations.write, close: { equations.close(isBefore: $0) }
+                )
+                .id(open.id)
+            }
+        }
     }
 
     private var chatModel: TutorModel { conversation.model }
@@ -318,6 +345,7 @@ struct TutorPanel: View {
         case .file: isChoosingPicture = true
         case .model(let model): conversation.use(model)
         case .level(let level): conversation.think(level)
+        case .write(let command): equations.field?.write(command)
         case .group, .back: break
         }
     }
@@ -351,9 +379,10 @@ struct TutorPanel: View {
                     }
                 }
             }
-            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: close, addImages: add, commands: commands, run: run)
+            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: { if !Self.closePopup(commands, equations) { close() } }, addImages: add, commands: commands, run: run, equations: equations)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in equations.field?.aimEquation() }
                 .overlay(alignment: .topLeading) {
-                    if conversation.draft.isEmpty {
+                    if conversation.draft.isEmpty, equations.open == nil {
                         Text("Ask the tutor").font(Font(look.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
@@ -472,6 +501,7 @@ struct TutorPanel: View {
 
     private func send() {
         commands.close()
+        equations.close()
         conversation.send(hasSeenAnswer: hasSeenAnswer())
     }
 

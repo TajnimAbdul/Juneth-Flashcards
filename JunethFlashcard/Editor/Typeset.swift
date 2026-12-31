@@ -104,6 +104,9 @@ extension NSAttributedString.Key {
     static let pill = NSAttributedString.Key("JunethPill")
     /// The colour drawn behind words that were added or changed.
     static let wash = NSAttributedString.Key("JunethWash")
+    /// The colour of a box behind a whole paragraph, as wide as the page. Only the tutor's box to write in has them, as
+    /// code on a card is a view of its own.
+    static let box = NSAttributedString.Key("JunethBox")
 }
 
 extension NSAttributedString {
@@ -139,9 +142,36 @@ private final class PillFragment: NSTextLayoutFragment {
     /// How far the pill reaches past its text at the sides.
     private static let outset: CGFloat = 3
 
-    override var renderingSurfaceBounds: CGRect { super.renderingSurfaceBounds.insetBy(dx: -6, dy: -12) }
+    override var renderingSurfaceBounds: CGRect {
+        let bounds = super.renderingSurfaceBounds.insetBy(dx: -6, dy: -12)
+        return box == nil ? bounds : bounds.union(boxFrame)
+    }
+
+    /// Between a box and what's above and below it, and then the text in it.
+    private static let boxGap: CGFloat = 4, boxPadding: CGFloat = 9
+
+    private var box: NSColor? {
+        guard let text = (textElement as? NSTextParagraph)?.attributedString, text.length > 0 else { return nil }
+        return text.attribute(.box, at: 0, effectiveRange: nil) as? NSColor
+    }
+
+    override var topMargin: CGFloat { box == nil ? super.topMargin : Self.boxGap + Self.boxPadding }
+    override var bottomMargin: CGFloat { box == nil ? super.bottomMargin : Self.boxGap + Self.boxPadding }
+
+    /// From where the fragment is drawn.
+    private var boxFrame: CGRect {
+        let frame = layoutFragmentFrame, width = textLayoutManager?.textContainer?.size.width ?? frame.width
+        return CGRect(x: -frame.minX, y: Self.boxGap, width: width, height: max(0, frame.height - 2 * Self.boxGap))
+    }
 
     override func draw(at point: CGPoint, in context: CGContext) {
+        if let box {
+            context.saveGState()
+            context.setFillColor(box.cgColor)
+            context.addPath(CGPath(roundedRect: boxFrame.offsetBy(dx: point.x, dy: point.y), cornerWidth: 8, cornerHeight: 8, transform: nil))
+            context.fillPath()
+            context.restoreGState()
+        }
         var point = point
         if let text = textLineFragments.first?.attributedString, text.length > 0 {
             point.y -= text.attribute(.lift, at: 0, effectiveRange: nil) as? CGFloat ?? 0

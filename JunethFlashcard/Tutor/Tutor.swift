@@ -18,6 +18,8 @@ final class Tutor {
     /// Asks YouTube whether there's such a video.
     @ObservationIgnored let videoExists: (Video) async -> Bool
 
+    /// Closes the menu or the equation that's open in the panel, and says whether there was one. Escape does that first.
+    @ObservationIgnored var closePopup: () -> Bool = { false }
     /// The chat in the panel.
     private(set) var conversation: Conversation
     /// Those that have been open since the app was, so that an answer can be finished in one that's been left.
@@ -260,7 +262,9 @@ final class Conversation: Identifiable {
 
     var id: TutorChat.ID { chat.id }
     var isAnswering: Bool { state == .thinking || state == .writing }
-    var canSend: Bool { !isAnswering && !(TutorPrompt.isBlank(draft) && draftPictures.isEmpty) }
+    var canSend: Bool { !isAnswering && !(isDraftBlank && draftPictures.isEmpty) }
+    /// Also for a code block that nothing has been written in.
+    private var isDraftBlank: Bool { draft.allSatisfy { $0.isWhitespace || "`~$".contains($0) } }
 
     init(_ chat: TutorChat) { self.chat = chat }
 

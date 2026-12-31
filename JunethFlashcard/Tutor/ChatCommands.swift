@@ -22,11 +22,16 @@ nonisolated enum ChatCommand: Hashable, Sendable {
     case back(Group)
     case model(TutorModel)
     case level(ThinkingLevel)
+    /// Goes in the message, as in the menu on a card.
+    case write(EditorCommand)
+
+    private static let writing: [EditorCommand] = [.code, .equation, .inlineCode, .inlineEquation]
 
     /// Before anything is typed. A group with nothing in it isn't there.
     static func start(_ models: [TutorModel], _ levels: [ThinkingLevel] = []) -> [ChatCommand] {
         [.usage, .file] + (levels.isEmpty ? [] : [.group(.thinking)])
             + (models.contains(where: \.isClaude) ? [.group(.anthropic)] : []) + (models.contains { !$0.isClaude } ? [.group(.google)] : [])
+            + writing.map(ChatCommand.write)
     }
 
     static func list(of group: Group, _ models: [TutorModel], _ levels: [ThinkingLevel] = []) -> [ChatCommand] {
@@ -41,6 +46,7 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         case .group(let group), .back(let group): group.name
         case .model(let model): model.name
         case .level(let level): level.name
+        case .write(let command): command.name
         }
     }
 
@@ -54,6 +60,7 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         case .group(.anthropic): "music.note"
         case .group(.google): "atom"
         case .back: "chevron.left"
+        case .write(let command): command.symbol
         case .model, .level: nil
         }
     }
@@ -68,6 +75,8 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         // Without the "Gemini" or "Claude" that they start with.
         case .model(let model): ["model"] + model.name.lowercased().split(separator: " ").dropFirst().map(String.init)
         case .level: []
+        // `EditorCommand` has its own.
+        case .write: []
         }
     }
 
@@ -79,12 +88,13 @@ nonisolated enum ChatCommand: Hashable, Sendable {
     ) -> [ChatCommand] {
         let query = query.lowercased(), start = start(models, levels)
         guard !query.isEmpty else { return start }
-        let all = start + models.map(ChatCommand.model) + levels.map(ChatCommand.level)
+        let all = start.filter { if case .write = $0 { false } else { true } } + models.map(ChatCommand.model) + levels.map(ChatCommand.level)
         let named = all.filter { command in
             if case .model(let model) = command, name(model).lowercased().hasPrefix(query) { return true }
             return command.name.lowercased().hasPrefix(query)
         }
         return named + all.filter { command in !named.contains(command) && command.aliases.contains { $0.hasPrefix(query) } }
+            + EditorCommand.matching(query, among: writing).map(ChatCommand.write)
     }
 }
 
@@ -110,6 +120,8 @@ final class ChatCommands {
     /// After something was typed or deleted. A `/` only opens it at the start of a word, as in "and/or" it's just a letter.
     func textChanged() {
         guard let field else { return }
+        // There, it's only a sign.
+        if (field as? Composer.Field)?.isInCode == true { return close() }
         let text = field.string as NSString, caret = field.selectedRange().location
         if caret > 0, caret <= text.length, text.character(at: caret - 1) == 0x2F, caret == 1 || Self.isBlank(text.character(at: caret - 2)) { start = caret - 1 }
         follow()

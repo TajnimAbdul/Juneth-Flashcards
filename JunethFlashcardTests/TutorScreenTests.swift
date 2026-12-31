@@ -194,8 +194,8 @@ extension TypingTests {
         #expect(!screen.hasLeft)
     }
 
-    /// Escape closes the chat whatever else is open, and does nothing more.
-    @Test(arguments: ["menu", "usage", "answer", "card"]) func escapeClosesItFromAnywhere(place: String) async throws {
+    /// Escape closes the chat from anywhere, and does nothing more. Only the `/` menu and an equation go first.
+    @Test(arguments: ["usage", "answer", "card"]) func escapeClosesItFromAnywhere(place: String) async throws {
         defer { window.close() }
         let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Do you want a hint?")), store: store)
         let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
@@ -207,9 +207,6 @@ extension TypingTests {
         await kit.ask("How long?")
         try await screen.settle(500)
         switch place {
-        case "menu":
-            try await type("/", on: screen)
-            #expect(await screen.becomes { screen.find("Commands") != nil })
         case "usage":
             try await type("/us", on: screen)
             try await screen.press("\r", code: 36)

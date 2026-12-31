@@ -158,7 +158,7 @@ struct ClaudeTests {
         tutor.isClaudeOn = false
         #expect(tutor.models == TutorModel.gemini && tutor.currentModel == .helium)
         try kit.key.remove()
-        #expect(tutor.models.isEmpty && ChatCommand.matching("", models: tutor.models) == [.usage, .file])
+        #expect(tutor.models.isEmpty && ChatCommand.start(tutor.models) == [.usage, .file] + [.code, .equation, .inlineCode, .inlineEquation].map(ChatCommand.write))
         #expect(try await rows() == (false, true))
         // What was chosen is still there once it can be used again.
         tutor.isClaudeOn = true

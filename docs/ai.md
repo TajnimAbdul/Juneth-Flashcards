@@ -311,7 +311,7 @@ Tried on 12 new cards and a sample deck of 30, on the user's Mac:
 The user was asleep, so these were chosen without asking. Change any of them.
 
 1. **The chat is on the home screen too**, for making cards. It isn't about a card there, so it has a button for a new chat.
-2. **⌘J** opens and closes it. It comes with focus mode, and the card moves over to make room, unless the window is too narrow. Escape closes it whatever else is open, unless a card is being written on. ⌘Return sends.
+2. **⌘J** opens and closes it. It comes with focus mode, and the card moves over to make room, unless the window is too narrow. Escape closes it from anywhere, unless a card is being written on, but the `/` menu or an open equation first. ⌘Return sends.
 3. **Google keeps nothing.** Every request has `store` off, so the whole chat is sent each time.
 4. **Google Search is tried first, and left out for a day if Gemini refuses it**, as it does on the free tier. So there's no setting for it.
 5. **Links are checked.** YouTube is asked whether a video is there. Any other link only stays if it comes from a search, the card or the learner. It isn't opened to check, as a page could be made to carry off what's on the cards.
@@ -322,7 +322,7 @@ The user was asleep, so these were chosen without asking. Change any of them.
 10. **An earlier day's chat can be read but not carried on**, and Gemini's own steps are deleted from it.
 11. **Costs leave out Google searches**, as Google gives 5,000 a month before charging, and doesn't say how many are left.
 
-The user asked for this afterwards: a `/` in the box opens the card editor's menu with Usage, File, and a list behind an arrow for Thinking, Anthropic and Google. Models show their version: Gemini's is in the name that Google's API has for it, except for Gemini Helium, which has none, and Claude Code says what `sonnet` and `opus` stand for now. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
+The user asked for this afterwards: a `/` in the box opens the card editor's menu with Usage, File, a list behind an arrow for Thinking, Anthropic and Google, and code and equations to put in the message. Those are drawn in the box as they're written, and a click on an equation opens its LaTeX, as on a card. Models show their version: Gemini's is in the name that Google's API has for it, except for Gemini Helium, which has none, and Claude Code says what `sonnet` and `opus` stand for now. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
 
 ## 10. Claude, by the learner's own plan
 
