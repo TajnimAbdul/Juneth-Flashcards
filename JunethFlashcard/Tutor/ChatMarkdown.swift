@@ -80,6 +80,32 @@ nonisolated enum ChatMarkdown {
         return parts
     }
 
+    /// Reads what the learner wrote, where only code and equations stand for something else. The rest stays as they typed it.
+    static func saidParts(of text: String) -> [Part] {
+        var lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")[...]
+        var parts: [Part] = []
+        var open: [String] = []
+        func close() {
+            let said = open.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            if !said.isEmpty { parts.append(.paragraph(spans(in: said, isSaid: true))) }
+            open = []
+        }
+        while let line = lines.popFirst() {
+            let text = line.trimmingCharacters(in: .whitespaces)
+            if text.hasPrefix("```") || text.hasPrefix("~~~"), !text.dropFirst(3).contains(text.prefix(1)) {
+                close()
+                parts.append(.code(code(&lines, fence: String(text.prefix(3)), indent: line.prefix(while: \.isWhitespace).count)))
+            } else if let latex = equation(text, &lines) {
+                close()
+                parts.append(.equation(latex))
+            } else {
+                open.append(line)
+            }
+        }
+        close()
+        return parts
+    }
+
     private static func level(of line: String) -> Int {
         let indent = line.prefix(while: \.isWhitespace).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
         return min(3, indent < 2 ? 0 : indent < 5 ? 1 : indent < 8 ? 2 : 3)
@@ -162,8 +188,9 @@ nonisolated enum ChatMarkdown {
 
     // MARK: Words
 
-    static func spans(in text: String) -> [Span] {
-        var reader = SpanReader(text)
+    /// - Parameter isSaid: For what the learner wrote, where only code and equations are read.
+    static func spans(in text: String, isSaid: Bool = false) -> [Span] {
+        var reader = SpanReader(text, isSaid: isSaid)
         return reader.read()
     }
 
@@ -174,7 +201,9 @@ nonisolated enum ChatMarkdown {
         var plain = ""
         var isBold = false, isItalic = false
 
-        init(_ text: String) { letters = Array(text) }
+        let isSaid: Bool
+
+        init(_ text: String, isSaid: Bool) { (letters, self.isSaid) = (Array(text), isSaid) }
 
         mutating func read() -> [Span] {
             while place < letters.count { step() }
@@ -213,7 +242,7 @@ nonisolated enum ChatMarkdown {
                 if isAt("\\(", place), let end = find("\\)", from: place + 2) {
                     add(String(letters[place + 2..<end]).trimmingCharacters(in: .whitespaces), .equation)
                     place = end + 2
-                } else if let next = letter(place + 1), "\\`*_{}[]()#+-.!|$~>".contains(next) {
+                } else if !isSaid, let next = letter(place + 1), "\\`*_{}[]()#+-.!|$~>".contains(next) {
                     plain.append(next)
                     place += 2
                 } else {
@@ -229,6 +258,8 @@ nonisolated enum ChatMarkdown {
                 guard let (latex, end) = maths() else { return keep() }
                 add(latex, .equation)
                 place = end
+            case _ where isSaid:
+                keep()
             case "*", "_":
                 emphasis(here)
             case "[":

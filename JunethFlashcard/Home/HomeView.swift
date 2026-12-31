@@ -109,6 +109,13 @@ struct HomeView: View {
                 .keyboardShortcut("j")
                 .opacity(0)
                 .accessibilityHidden(true)
+            // Wherever the pointer and the caret are, but not while a tile is being named.
+            if isTutorShown, naming == nil {
+                Button("Close tutor") { showTutor(false) }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
             if isTutorShown {
                 TutorPanel(
                     tutor: tutor, look: ChatLook(colorScheme), isWriting: $isWritingToTutor, hasSeenAnswer: { false },

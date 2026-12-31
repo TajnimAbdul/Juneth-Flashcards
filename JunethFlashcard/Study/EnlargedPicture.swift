@@ -56,9 +56,6 @@ struct EnlargedPicture: View {
         .contentShape(.rect)
         .onTapGesture(perform: close)
         .pointerStyle(.zoomOut)
-        .background {
-            Button("Close image", action: close).keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
-        }
         .accessibilityElement()
         .accessibilityLabel("Enlarged image")
         .accessibilityAddTraits([.isImage, .isButton, .isModal])

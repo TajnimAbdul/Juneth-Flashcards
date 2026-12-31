@@ -20,7 +20,7 @@ struct UsagePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             HStack {
-                Text("AI usage").textStyle(.labelLarge)
+                Text("AI usage").textStyle(.labelLarge.face(look.typeface))
                 Spacer(minLength: 0)
                 Button(action: close) {
                     Image(systemName: "xmark").font(.system(size: 12, weight: .medium)).frame(width: 26, height: 26).lightsUp(in: .circle, look.hoverLight)
@@ -34,12 +34,12 @@ struct UsagePanel: View {
             .frame(height: 20)
             VStack(alignment: .leading, spacing: Spacing.sm) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-                    Text(date, format: .dateTime.month(.wide)).textStyle(.labelLarge)
+                    Text(date, format: .dateTime.month(.wide)).textStyle(.labelLarge.face(look.typeface))
                     if let end = Calendar.current.dateInterval(of: .month, for: date)?.end {
-                        Text("Resets \(end.formatted(.dateTime.day().month(.wide)))").textStyle(.bodySmall).foregroundStyle(look.muted)
+                        Text("Resets \(end.formatted(.dateTime.day().month(.wide)))").textStyle(.bodySmall.face(look.typeface)).foregroundStyle(look.muted)
                     }
                     Spacer(minLength: 0)
-                    Text(limit > 0 ? "\(spent.dollarText) / \(limit.dollarText) used" : "\(spent.dollarText) used").textStyle(.labelLarge)
+                    Text(limit > 0 ? "\(spent.dollarText) / \(limit.dollarText) used" : "\(spent.dollarText) used").textStyle(.labelLarge.face(look.typeface))
                 }
                 .lineLimit(1)
                 if limit > 0 { bar }
@@ -47,9 +47,9 @@ struct UsagePanel: View {
             .accessibilityElement(children: .combine)
             HStack(spacing: Spacing.md) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Monthly limit").textStyle(.labelLarge)
+                    Text("Monthly limit").textStyle(.labelLarge.face(look.typeface))
                     Text("Goes by the paid tier's prices, without Google searches. Answers you stop are estimated. The free tier is free.")
-                        .textStyle(.bodySmall)
+                        .textStyle(.bodySmall.face(look.typeface))
                         .foregroundStyle(look.muted)
                         .fixedSize(horizontal: false, vertical: true)
                 }

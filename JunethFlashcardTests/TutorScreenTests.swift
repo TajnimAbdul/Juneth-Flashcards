@@ -170,13 +170,13 @@ extension TypingTests {
         // Space, J and L are letters here, and don't turn the card or rate it.
         try await type("j l", on: screen)
         #expect(kit.tutor.conversation.draft == "j l" && !screen.session.isFlipped)
-        try await screen.press("\r", code: 36)
+        try await screen.press("\r", code: 36, .command)
         #expect(await screen.becomes { kit.answers == ["Do you want a hint?"] })
         #expect(kit.server.requests.first?.said.first?.contains("BFS") == true)
         #expect(kit.tutor.conversation.chat.cardID == first && kit.tutor.conversation.draft.isEmpty)
 
         // A click beside the chat gives the keys back to the card.
-        try await screen.click(at: CGPoint(x: 400, y: 860))
+        try await screen.click(at: CGPoint(x: 60, y: 860))
         try await screen.press(" ", code: 49)
         #expect(await screen.becomes { screen.session.isFlipped })
         try await screen.settle(700)
@@ -205,6 +205,119 @@ extension TypingTests {
         #expect(!screen.hasLeft)
     }
 
+    /// Escape closes the chat whatever else is open, and does nothing more.
+    @Test(arguments: ["menu", "usage", "answer", "card"]) func escapeClosesItFromAnywhere(place: String) async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Do you want a hint?")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        // In focus mode already, so that's where it goes back to.
+        try await screen.press(".", code: 47, .command)
+        try await screen.settle(500)
+        try await screen.press("j", code: 38, .command)
+        await kit.ask("How long?")
+        try await screen.settle(500)
+        switch place {
+        case "menu":
+            try await type("/", on: screen)
+            #expect(await screen.becomes { screen.find("Commands") != nil })
+        case "usage":
+            try await type("/us", on: screen)
+            try await screen.press("\r", code: 36)
+            #expect(await screen.becomes { screen.find("Close usage") != nil })
+        case "answer":
+            let answer = try #require(views(ChatText.AnswerView.self, in: screen.window.contentView!).first)
+            #expect(screen.window.makeFirstResponder(answer))
+        default:
+            // Beside the dock.
+            try await screen.click(at: CGPoint(x: 60, y: 860))
+            #expect(await screen.becomes { !(screen.window.firstResponder is Composer.Field) })
+        }
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("Message to the tutor") == nil })
+        try await screen.settle(500)
+        // Still in focus mode, with the queue away.
+        #expect(screen.find("Exit focus") != nil || screen.find("Enter focus mode") == nil)
+        #expect(!screen.hasLeft && !screen.session.isFlipped)
+    }
+
+    @Test func whileACardIsWrittenOnEscapeEndsThatFirst() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(500)
+        try await screen.press("e", code: 14, .command)
+        #expect(await screen.becomes { store.cardBeingWritten != nil })
+        try await screen.settle(300)
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { store.cardBeingWritten == nil })
+        #expect(screen.find("Message to the tutor") != nil)
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("Message to the tutor") == nil })
+    }
+
+    /// It opens in focus mode, and closing it brings back what was there.
+    @Test(arguments: [false, true]) func theChatComesWithFocusMode(isInspectorOpen: Bool) async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        if isInspectorOpen { try await screen.click("Show inspector") }
+        #expect(screen.find("Enter focus mode") != nil)
+        try await screen.press("j", code: 38, .command)
+        #expect(await screen.becomes { screen.find("Enter focus mode") == nil && screen.find("Hide inspector") == nil })
+        try await screen.settle(500)
+
+        // Leaving focus mode keeps the chat.
+        try await screen.press(".", code: 47, .command)
+        #expect(await screen.becomes { screen.find("Enter focus mode") != nil })
+        #expect(screen.find("Message to the tutor") != nil)
+        try await screen.settle(500)
+        try await screen.press(".", code: 47, .command)
+        #expect(await screen.becomes { screen.find("Enter focus mode") == nil })
+        #expect(screen.find("Message to the tutor") != nil)
+        try await screen.settle(500)
+
+        try await screen.press("j", code: 38, .command)
+        #expect(await screen.becomes { screen.find("Enter focus mode") != nil && screen.find("Message to the tutor") == nil })
+        #expect((screen.find("Hide inspector") != nil) == isInspectorOpen)
+    }
+
+    /// Asked for while the panels still slide, it closes once they've stopped.
+    @Test func itCanBeClosedAsItOpens() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.press("j", code: 38, .command)
+        #expect(await screen.becomes { screen.find("Message to the tutor") == nil && screen.find("Enter focus mode") != nil })
+    }
+
+    @Test func exitFocusIsBesideTheChat() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor, hovers: true)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        // It only shows with the pointer near the top.
+        try await screen.hover(at: CGPoint(x: 500, y: 70))
+        #expect(await screen.becomes { screen.find("Exit focus") != nil })
+        let button = try #require(screen.find("Exit focus")).frame, menu = try #require(screen.find("Earlier chats")).frame
+        #expect(button.maxX < menu.minX && button.maxX > menu.minX - 60 && abs(button.midY - menu.midY) < 24)
+    }
+
+    @Test func theChatIsWide() {
+        // The app's own window in focus mode, and the smallest one.
+        let wide = TutorLayout(stage: CGRect(x: 0, y: 0, width: 1440, height: 960), isOpen: true)
+        #expect(wide.panel(below: 12).width > 560 && wide.card.width >= StudyView.cardWidth)
+        let narrow = TutorLayout(stage: CGRect(x: 0, y: 0, width: 1080, height: 720), isOpen: true)
+        #expect(narrow.panel(below: 12).width > 430 && narrow.card.maxX <= narrow.panel(below: 12).minX)
+    }
+
     private func views<View: NSView>(_ type: View.Type, in view: NSView) -> [View] {
         (view as? View).map { [$0] } ?? view.subviews.flatMap { views(type, in: $0) }
     }
@@ -225,7 +338,7 @@ extension TypingTests {
         try await screen.click("Ask about the selected part")
         #expect(kit.tutor.conversation.draftQuote == "takes $O(n + m)$ time.")
         try await type("why", on: screen)
-        try await screen.press("\r", code: 36)
+        try await screen.press("\r", code: 36, .command)
         #expect(await screen.becomes { kit.answers.count == 2 })
         #expect(kit.server.requests.last?.said.last == "About this part of your answer:\n> takes $O(n + m)$ time.\n\nwhy")
     }
@@ -285,16 +398,8 @@ extension TypingTests {
         #expect(await screen.becomes { screen.count("$1.37 used") == 1 && screen.find("Commands") == nil })
         #expect(kit.tutor.conversation.draft == "and/or ")
 
-        // Escape closes one thing at a time.
-        try await type("/", on: screen)
-        #expect(await screen.becomes { screen.find("Commands") != nil })
-        try await screen.press("\u{1B}", code: 53)
-        #expect(await screen.becomes { screen.find("Commands") == nil })
-        #expect(screen.find("Close usage") != nil && kit.tutor.conversation.draft == "and/or /")
-        try await screen.press("\u{1B}", code: 53)
+        try await screen.click("Close usage")
         #expect(await screen.becomes { screen.find("Close usage") == nil })
-        #expect(screen.find("Message to the tutor") != nil)
-        try await screen.press("\u{7F}", code: 51)
 
         // The pointer does it too, and the keyboard stays where it was.
         try await type("/", on: screen)
@@ -305,6 +410,53 @@ extension TypingTests {
         try await screen.click("Usage")
         try await screen.click("Close usage")
         #expect(await screen.becomes { screen.find("Close usage") == nil && screen.find("Message to the tutor") != nil })
+    }
+
+    @Test func returnStartsALineAndCommandReturnSends() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Yes.")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(400)
+        try await type("a", on: screen)
+        try await screen.press("\r", code: 36)
+        try await type("b", on: screen)
+        #expect(kit.tutor.conversation.draft == "a\nb" && kit.server.requests.isEmpty)
+        try await screen.press("\r", code: 36, .command)
+        #expect(await screen.becomes { kit.answers == ["Yes."] })
+        #expect(kit.tutor.conversation.chat.messages.first?.text == "a\nb" && kit.tutor.conversation.draft.isEmpty)
+    }
+
+    /// The learner's own message is in a bubble that's as wide as what's in it, and set like the answers.
+    @Test func myMessagesHaveCodeAndEquations() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Yes, `heapq` takes $O(\\log n)$.")), store: store)
+        store.setStyle(CardStyle(typeface: .sans), forDeck: deck)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        await kit.ask("Is `heapq` $O(\\log n)$?")
+        #expect(await screen.becomes { !views(ChatText.AnswerView.self, in: screen.window.contentView!).isEmpty })
+        try await screen.settle(400)
+        let mine = try #require(views(ChatText.SaidView.self, in: screen.window.contentView!).first)
+        let answer = try #require(views(ChatText.AnswerView.self, in: screen.window.contentView!).first)
+        #expect(mine.frame.width < 220 && mine.frame.width > 80 && mine.frame.height < 40, Comment(rawValue: "\(mine.frame)"))
+        for text in [mine, answer].compactMap(\.textStorage) {
+            let all = NSRange(location: 0, length: text.length)
+            var pills = 0, equations = 0
+            text.enumerateAttribute(ChatTypeset.pill, in: all) { value, _, _ in if value != nil { pills += 1 } }
+            text.enumerateAttribute(ChatTypeset.latex, in: all) { value, _, _ in if value != nil { equations += 1 } }
+            #expect(pills >= 1 && equations == 1)
+        }
+        // They're the size and the typeface of the card, also as the deck's changes.
+        func font(_ view: NSTextView) -> NSFont? { view.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont }
+        let field = try #require(views(Composer.Field.self, in: screen.window.contentView!).first)
+        for face in [Typeface.sans, .serif] {
+            store.setStyle(CardStyle(typeface: face), forDeck: deck)
+            let expected = PageStyle.style(.body, face).nsFont
+            #expect(await screen.becomes { font(mine) == expected && font(answer) == expected && field.font == expected }, "\(face)")
+        }
     }
 
     /// Anywhere on the box, and not only on its first line.

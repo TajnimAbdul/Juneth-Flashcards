@@ -12,14 +12,14 @@ enum ChatTypeset {
     private static let pillRoom: CGFloat = 4.5
     private static let longestUnbroken = 24
 
-    static let body = TextStyle.body
-    private static let code = TextStyle(face: .mono, size: 11.5, weight: .medium, lineHeight: 17)
     private static let gap: CGFloat = 12
 
-    /// - Parameter hasLinks: Without them, they're words like any other.
-    static func text(_ markdown: String, _ look: ChatLook, hasLinks: Bool = true) -> NSAttributedString {
+    /// - Parameters:
+    ///   - hasLinks: Without them, they're words like any other.
+    ///   - isSaid: For what the learner wrote, where only code and equations are read as Markdown.
+    static func text(_ markdown: String, _ look: ChatLook, hasLinks: Bool = true, isSaid: Bool = false) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        let parts = ChatMarkdown.parts(of: markdown)
+        let parts = isSaid ? ChatMarkdown.saidParts(of: markdown) : ChatMarkdown.parts(of: markdown)
         for (index, part) in parts.enumerated() {
             let isLast = index == parts.count - 1
             result.append(set(part, look, before: isLast ? nil : parts[index + 1]))
@@ -41,9 +41,9 @@ enum ChatTypeset {
     private static func set(_ part: ChatMarkdown.Part, _ look: ChatLook, before next: ChatMarkdown.Part?) -> NSAttributedString {
         switch part {
         case .heading(let level, let spans):
-            return line(spans, level <= 2 ? .title : .labelLarge, look, spacing: 4, above: 5)
+            return line(spans, look.heading(level), look, spacing: 4, above: 5)
         case .paragraph(let spans):
-            return line(spans, body, look, spacing: next?.isItem == true ? 8 : gap)
+            return line(spans, look.body, look, spacing: next?.isItem == true ? 8 : gap)
         case .item(let level, let mark, let spans):
             return item(level, mark, spans, look, spacing: next?.isItem == true ? 5 : gap)
         case .quote(let spans):
@@ -53,13 +53,13 @@ enum ChatTypeset {
             block.setBorderColor(look.line.nsColor)
             block.setWidth(10, type: .absoluteValueType, for: .padding, edge: .minX)
             block.setWidth(gap, type: .absoluteValueType, for: .margin, edge: .maxY)
-            return line(spans, body, look, ink: look.faded, spacing: 0, blocks: [block])
+            return line(spans, look.body, look, ink: look.faded, spacing: 0, blocks: [block])
         case .code(let code):
             let block = RoundedBlock(look.codeBack.nsColor)
             block.setContentWidth(100, type: .percentageValueType)
             block.setWidth(10, type: .absoluteValueType, for: .padding)
             block.setWidth(gap, type: .absoluteValueType, for: .margin, edge: .maxY)
-            return line([.init(text: code.isEmpty ? " " : code.replacingOccurrences(of: "\n", with: "\u{2028}"))], self.code, look, spacing: 0, blocks: [block], lineBreak: .byCharWrapping)
+            return line([.init(text: code.isEmpty ? " " : code.replacingOccurrences(of: "\n", with: "\u{2028}"))], look.code, look, spacing: 0, blocks: [block], lineBreak: .byCharWrapping)
         case .equation(let latex):
             return equation(latex, look)
         case .table(let header, let rows):
@@ -95,10 +95,10 @@ enum ChatTypeset {
     }
 
     private static func item(_ level: Int, _ mark: String?, _ spans: [ChatMarkdown.Span], _ look: ChatLook, spacing: CGFloat) -> NSAttributedString {
-        let text = NSMutableAttributedString(string: "\(mark ?? (level % 2 == 0 ? "•" : "◦"))\t", attributes: [.font: body.nsFont, .foregroundColor: look.ink.nsColor])
-        text.append(words(spans, body, look))
-        text.append(NSAttributedString(string: "\n", attributes: [.font: body.nsFont]))
-        let style = paragraph(body, spacing: spacing), start = CGFloat(level) * 16, indent = start + (mark == nil ? 14 : 20 + CGFloat(max(0, (mark?.count ?? 0) - 2)) * 8)
+        let text = NSMutableAttributedString(string: "\(mark ?? (level % 2 == 0 ? "•" : "◦"))\t", attributes: [.font: look.body.nsFont, .foregroundColor: look.ink.nsColor])
+        text.append(words(spans, look.body, look))
+        text.append(NSAttributedString(string: "\n", attributes: [.font: look.body.nsFont]))
+        let style = paragraph(look.body, spacing: spacing), start = CGFloat(level) * 18, indent = start + (mark == nil ? 16 : 23 + CGFloat(max(0, (mark?.count ?? 0) - 2)) * 9)
         style.firstLineHeadIndent = start
         style.headIndent = indent
         style.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
@@ -107,20 +107,20 @@ enum ChatTypeset {
     }
 
     private static func equation(_ latex: String, _ look: ChatLook) -> NSAttributedString {
-        guard let art = EquationArt.drawn(latex, size: 17, ink: look.ink, isInline: false) else {
+        guard let art = EquationArt.drawn(latex, size: look.equationSize, ink: look.ink, isInline: false) else {
             // Shown as it's written, for as long as it's only half there or if it can't be drawn.
             return set(.code(latex), look, before: nil)
         }
         let text = NSMutableAttributedString(attributedString: attachment(art, latex, side: 0))
         text.append(NSAttributedString(string: "\n"))
-        let style = paragraph(body, spacing: gap, above: 3)
+        let style = paragraph(look.body, spacing: gap, above: 3)
         style.alignment = .center
         text.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: text.length))
         return text
     }
 
     private static func table(_ header: [[ChatMarkdown.Span]], _ rows: [[[ChatMarkdown.Span]]], _ look: ChatLook) -> NSAttributedString {
-        let result = NSMutableAttributedString(), table = NSTextTable(), style = TextStyle.bodySmall
+        let result = NSMutableAttributedString(), table = NSTextTable(), style = look.small
         table.numberOfColumns = max(1, header.count)
         table.collapsesBorders = true
         table.hidesEmptyCells = false
@@ -280,42 +280,52 @@ private final class PillLayoutManager: NSLayoutManager {
 
 // MARK: - On screen
 
-/// An answer that can be selected, copied and quoted, but not changed.
+/// An answer that can be selected, copied and quoted, but not changed, or what the learner said.
 struct ChatText: NSViewRepresentable {
     let markdown: String
     let look: ChatLook
     var hasLinks = true
+    /// Whether the learner wrote it. Then only code and equations are drawn, and it's no wider than it has to be.
+    var isSaid = false
     /// Called with what's selected, or `nil` once nothing is.
     var onSelect: (String?) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeNSView(context: Context) -> AnswerView {
-        let view = AnswerView()
+    func makeNSView(context: Context) -> ChatTextView {
+        let view = isSaid ? SaidView() : AnswerView()
         view.delegate = context.coordinator
         return view
     }
 
-    func updateNSView(_ view: AnswerView, context: Context) {
+    func updateNSView(_ view: ChatTextView, context: Context) {
         context.coordinator.onSelect = onSelect
         view.show(markdown, look, hasLinks: hasLinks)
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: AnswerView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ChatTextView, context: Context) -> CGSize? {
         let width = proposal.width.map { $0.isFinite ? max(40, $0) : 380 } ?? 380
-        return CGSize(width: width, height: view.height(for: width))
+        let fitted = isSaid ? view.fittingWidth(in: width) : width
+        return CGSize(width: fitted, height: view.height(for: fitted))
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var onSelect: (String?) -> Void = { _ in }
 
         func textViewDidChangeSelection(_ notification: Notification) {
-            guard let view = notification.object as? AnswerView else { return }
+            guard let view = notification.object as? ChatTextView else { return }
             onSelect(view.selectedText)
         }
     }
 
-    final class AnswerView: NSTextView {
+    final class AnswerView: ChatTextView {}
+
+    final class SaidView: ChatTextView {
+        override var isSaid: Bool { true }
+    }
+
+    class ChatTextView: NSTextView {
+        var isSaid: Bool { false }
         private var shown: (markdown: String, look: ChatLook)?
         private var known: (width: CGFloat, height: CGFloat)?
         /// The view doesn't hold on to it by itself.
@@ -349,8 +359,8 @@ struct ChatText: NSViewRepresentable {
             known = nil
             linkTextAttributes = [.foregroundColor: look.link.nsColor, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
             selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]
-            textStorage?.setAttributedString(ChatTypeset.text(markdown, look, hasLinks: hasLinks))
-            setAccessibilityLabel("Tutor's answer")
+            textStorage?.setAttributedString(ChatTypeset.text(markdown, look, hasLinks: hasLinks, isSaid: isSaid))
+            setAccessibilityLabel(isSaid ? "You: \(markdown)" : "Tutor's answer")
         }
 
         func height(for width: CGFloat) -> CGFloat {
@@ -361,6 +371,23 @@ struct ChatText: NSViewRepresentable {
             let height = ceil(layoutManager.usedRect(for: textContainer).height)
             known = (width, height)
             return height
+        }
+
+        /// As wide as its longest line, or as wide as it may be with a box in it.
+        func fittingWidth(in width: CGFloat) -> CGFloat {
+            guard let layoutManager, let textContainer, let textStorage else { return width }
+            var hasBox = false
+            textStorage.enumerateAttribute(.paragraphStyle, in: NSRange(location: 0, length: textStorage.length)) { style, _, _ in
+                if (style as? NSParagraphStyle)?.textBlocks.isEmpty == false { hasBox = true }
+            }
+            guard !hasBox else { return width }
+            known = nil
+            textContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude)
+            layoutManager.ensureLayout(for: textContainer)
+            // A little more than it takes, so that no word is moved to the next line by rounding.
+            var widest: CGFloat = 0
+            layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(for: textContainer)) { _, used, _, _, _ in widest = max(widest, used.maxX) }
+            return min(width, ceil(widest) + 1)
         }
 
         var selectedText: String? {

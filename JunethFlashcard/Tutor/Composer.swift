@@ -2,22 +2,21 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Where the learner writes to the tutor. It grows with what's in it, up to a point. Return sends, and Shift-Return starts
-/// a new line. It's AppKit's, as SwiftUI's own field doesn't take images that are pasted.
+/// Where the learner writes to the tutor. It grows with what's in it, up to a point. ⌘Return sends, as Return
+/// starts a new line. It's AppKit's, as SwiftUI's own field doesn't take images that are pasted.
 struct Composer: NSViewRepresentable {
     @Binding var text: String
     let look: ChatLook
     @Binding var isFocused: Bool
     let send: () -> Void
-    /// Escape.
+    /// Escape, also while the `/` menu is open.
     let leave: () -> Void
     let addImages: ([Data]) -> Void
-    /// The `/` menu, which has the arrows, Return and Escape while it's open.
+    /// The `/` menu, which has the arrows and Return while it's open.
     let commands: ChatCommands
     let run: (ChatCommand) -> Void
 
-    static let tallest: CGFloat = 132
-    private static let style = TextStyle.body
+    static let tallest: CGFloat = 148
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -27,7 +26,7 @@ struct Composer: NSViewRepresentable {
         field.isRichText = false
         field.drawsBackground = false
         field.allowsUndo = true
-        field.font = Self.style.nsFont
+        field.font = look.body.nsFont
         field.textContainerInset = CGSize(width: 0, height: 2)
         field.textContainer?.lineFragmentPadding = 0
         field.textContainer?.widthTracksTextView = true
@@ -54,9 +53,10 @@ struct Composer: NSViewRepresentable {
         context.coordinator.parent = self
         guard let field = scroll.documentView as? Field else { return }
         if field.string != text { field.string = text }
+        field.font = look.body.nsFont
         field.textColor = look.ink.nsColor
         field.insertionPointColor = look.ink.nsColor
-        field.typingAttributes = [.font: Self.style.nsFont, .foregroundColor: look.ink.nsColor]
+        field.typingAttributes = [.font: look.body.nsFont, .foregroundColor: look.ink.nsColor]
         // Only as it changes, or it would take the keyboard back from an answer that's being selected.
         guard isFocused != context.coordinator.wasFocused, let window = field.window else { return }
         context.coordinator.wasFocused = isFocused
@@ -69,7 +69,7 @@ struct Composer: NSViewRepresentable {
         let text = text.isEmpty || text.hasSuffix("\n") ? text + " " : text
         let bounds = (text as NSString).boundingRect(
             with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: Self.style.nsFont]
+            attributes: [.font: look.body.nsFont]
         )
         return CGSize(width: width, height: min(Self.tallest, ceil(bounds.height) + 4))
     }
@@ -95,7 +95,6 @@ struct Composer: NSViewRepresentable {
             case #selector(NSResponder.moveUp): commands.move(by: -1)
             case #selector(NSResponder.moveDown): commands.move(by: 1)
             case #selector(NSResponder.insertNewline), #selector(NSResponder.insertTab): parent.run(commands.commands[commands.selected])
-            case #selector(NSResponder.cancelOperation): commands.close()
             default: return false
             }
             return true
@@ -104,13 +103,6 @@ struct Composer: NSViewRepresentable {
         func textView(_ textView: NSTextView, doCommandBy selector: Selector) -> Bool {
             if handleInMenu(selector) { return true }
             switch selector {
-            case #selector(NSResponder.insertNewline):
-                if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
-                    textView.insertNewlineIgnoringFieldEditor(nil)
-                } else {
-                    parent.send()
-                }
-                return true
             case #selector(NSResponder.cancelOperation):
                 parent.leave()
                 return true
@@ -124,6 +116,14 @@ struct Composer: NSViewRepresentable {
         weak var coordinator: Coordinator?
         /// Tests have one of their own.
         var board = NSPasteboard.general
+
+        /// ⌘Return sends, and only from here, as it means something else in code on a card.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard window?.firstResponder === self, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+                  event.keyCode == 36 || event.keyCode == 76 else { return super.performKeyEquivalent(with: event) }
+            coordinator?.parent.send()
+            return true
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()

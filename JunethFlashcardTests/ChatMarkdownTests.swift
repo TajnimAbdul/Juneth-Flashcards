@@ -116,4 +116,32 @@ struct ChatMarkdownTests {
         view.setSelectedRange(NSRange(location: 0, length: view.string.utf16.count))
         #expect(view.selectedText == "Use ORDER BY, or =.")
     }
+
+    /// What the learner writes stays as it is, but for code and equations.
+    @Test func whatTheLearnerSaid() {
+        typealias Span = ChatMarkdown.Span
+        #expect(ChatMarkdown.saidParts(of: "# not *a* heading\n- 2 * 3\n\n1. `x_1` is $x^2$, for $5 and \\(y\\)") == [.paragraph([
+            Span(text: "# not *a* heading\n- 2 * 3\n\n1. "), Span(text: "x_1", kind: .code), Span(text: " is "), Span(text: "x^2", kind: .equation),
+            Span(text: ", for $5 and "), Span(text: "y", kind: .equation)
+        ])])
+        #expect(ChatMarkdown.saidParts(of: "Why?\n```swift\nlet x = 1\n\n// $y$\n```\nor\n$$\nx = 1\n$$") == [
+            .paragraph([Span(text: "Why?")]), .code("let x = 1\n\n// $y$"), .paragraph([Span(text: "or")]), .equation("x = 1")
+        ])
+        // On one line, it's code in a line.
+        #expect(ChatMarkdown.saidParts(of: "``` a").count == 1 && ChatMarkdown.saidParts(of: "  \n").isEmpty == false)
+    }
+
+    @Test(arguments: Typeface.allCases) func itIsSetLikeTheCard(face: Typeface) {
+        let look = ChatLook(StudyPalette(card: CardPalette(CardStyle(), .light, isPlain: true)), face)
+        #expect(look.body == PageStyle.style(.body, face))
+        let text = ChatTypeset.text("Words\n\n# Title\n\n```\ncode\n```", look)
+        let sizes = ["Words", "Title", "code"].map { word in
+            (text.attribute(.font, at: (text.string as NSString).range(of: word).location, effectiveRange: nil) as? NSFont).map { Double($0.pointSize) } ?? 0
+        }
+        #expect(sizes == [PageStyle.body.size, PageStyle.heading.size, 13.0])
+        #expect(ChatLook(.light).typeface == .cardDefault)
+        // A drawing as wide as the tutor is told it can be, in the narrowest panel.
+        let drawing = (String(repeating: "-", count: 46) as NSString).size(withAttributes: [.font: look.code.nsFont]).width
+        #expect(drawing <= 440 - 2 * (TutorPanel.margin + 5) - 20)
+    }
 }

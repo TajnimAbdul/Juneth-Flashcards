@@ -4,6 +4,8 @@ import SwiftUI
 struct ChatLook {
     /// For the `/` menu, which is the editor's.
     let palette: StudyPalette
+    /// The deck's, for everything in the chat but code.
+    let typeface: Typeface
     let ink: RGB
     let back: RGB
     let muted: Color
@@ -16,8 +18,8 @@ struct ChatLook {
     let hoverLight: Color
     let scheme: ColorScheme
 
-    init(_ palette: StudyPalette) {
-        self.palette = palette
+    init(_ palette: StudyPalette, _ typeface: Typeface = .cardDefault) {
+        (self.palette, self.typeface) = (palette, typeface)
         ink = palette.card.font
         back = palette.card.card
         muted = palette.muted
@@ -39,6 +41,22 @@ struct ChatLook {
     /// What the learner said.
     var bubble: Color { ink.color(0.07) }
 
+    // MARK: Text
+
+    /// What's said, on both sides, is set as on a card.
+    var body: TextStyle { PageStyle.style(.body, typeface) }
+    /// Tables, which have less room.
+    var small: TextStyle { TextStyle(face: typeface, size: 15, weight: .regular, lineHeight: 22) }
+    /// A little smaller than on a card, so that a drawing of 46 letters fits in the narrowest panel.
+    var code: TextStyle { TextStyle(face: .mono, size: 13, weight: .medium, lineHeight: 20) }
+    var equationSize: CGFloat { PageStyle.equationSize }
+
+    func heading(_ level: Int) -> TextStyle {
+        var style = PageStyle.style(level <= 2 ? .heading : .strong, typeface)
+        if level <= 2 { style.weight = .bold }
+        return style
+    }
+
     // Solid, as they're drawn outside SwiftUI.
     var codeBack: RGB { sheet.mixed(with: ink, 0.07) }
     var line: RGB { sheet.mixed(with: ink, 0.18) }
@@ -47,5 +65,5 @@ struct ChatLook {
 }
 
 extension ChatLook: Equatable {
-    static func == (left: ChatLook, right: ChatLook) -> Bool { left.ink == right.ink && left.back == right.back && left.scheme == right.scheme }
+    static func == (left: ChatLook, right: ChatLook) -> Bool { left.ink == right.ink && left.back == right.back && left.typeface == right.typeface && left.scheme == right.scheme }
 }

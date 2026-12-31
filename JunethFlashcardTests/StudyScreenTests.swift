@@ -468,6 +468,9 @@ final class StudyScreen {
     private final class KeyWindow: NSPanel {
         override var isKeyWindow: Bool { true }
         override var canBecomeKey: Bool { false }
+        /// Where it says the pointer is, which SwiftUI asks before it takes anything as a hover.
+        var pointer: CGPoint?
+        override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
     }
 
     let store: LibraryStore
@@ -476,13 +479,16 @@ final class StudyScreen {
     private(set) var hasLeft = false
 
     /// Studies one deck, or today's review if there's none.
-    init(store: LibraryStore? = nil, deck: Deck.ID? = nil, tutor: Tutor? = nil) async throws {
+    /// - Parameter hovers: For tests that use `hover(at:)`.
+    init(store: LibraryStore? = nil, deck: Deck.ID? = nil, tutor: Tutor? = nil, hovers: Bool = false) async throws {
         FontLibrary.registerBundledFonts()
         let store = store ?? LibraryStore(fileURL: nil)
         self.store = store
         session = StudySession(cards: deck.flatMap { store.deck($0) }?.cards.map(\.id) ?? store.dueCards.map(\.id), deckID: deck)
         window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 900), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        // As the view is put in, it notes whether the pointer is inside, and it ignores every move until it is.
+        if hovers { (window as? KeyWindow)?.pointer = CGPoint(x: 1, y: 1) }
         window.contentView = NSHostingView(rootView: StudyView(session: session, exit: { [weak self] in self?.hasLeft = true }).environment(store).environment(\.tutor, tutor))
         window.orderBack(nil)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
@@ -540,6 +546,21 @@ extension StudyScreen {
     func click(at point: CGPoint) async throws {
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] { try await mouse(type, at: point) }
         try await settle(200)
+    }
+
+    /// Moves the pointer as far as the window knows, from its top left. The real one stays where it is.
+    func hover(at point: CGPoint) async throws {
+        let place = CGPoint(x: point.x, y: window.contentView!.frame.height - point.y)
+        let event = try #require(NSEvent.mouseEvent(
+            with: .mouseMoved, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+        ))
+        // Nothing is hovered over in a window that's under another, and it takes a moment to come up.
+        window.orderFrontRegardless()
+        try await settle(100)
+        (window as? KeyWindow)?.pointer = place
+        window.contentView?.mouseMoved(with: event)
+        try await settle()
     }
 
     /// From the window's top left.

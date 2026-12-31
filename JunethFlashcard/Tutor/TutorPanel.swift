@@ -45,7 +45,7 @@ struct TutorPanel: View {
         _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
     }
 
-    static let idealWidth: CGFloat = 420
+    static let idealWidth: CGFloat = 540
     static let margin: CGFloat = 16
 
     private var conversation: Conversation { tutor.conversation }
@@ -101,7 +101,7 @@ struct TutorPanel: View {
         ZStack {
             Group {
                 // It can have equations in it.
-                if !isListShown, let card = conversation.chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .label) } else { Text(title).textStyle(.label) }
+                if !isListShown, let card = conversation.chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .label.face(look.typeface)) } else { Text(title).textStyle(.label.face(look.typeface)) }
             }
                 .lineLimit(1)
                 .padding(.horizontal, 12)
@@ -221,7 +221,7 @@ struct TutorPanel: View {
     private func failure(_ problem: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Label(problem, systemImage: "exclamationmark.triangle")
-                .textStyle(.bodySmall)
+                .textStyle(.bodySmall.face(look.typeface))
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: Spacing.sm) {
                 switch conversation.offer {
@@ -257,7 +257,7 @@ struct TutorPanel: View {
                     isWriting = true
                 } label: {
                     Label("Ask about the selected part", systemImage: "text.quote")
-                        .textStyle(.label)
+                        .textStyle(.label.face(look.typeface))
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .lightsUp(in: .capsule, look.hoverLight)
@@ -334,10 +334,10 @@ struct TutorPanel: View {
                     }
                 }
             }
-            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: leave, addImages: add, commands: commands, run: run)
+            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: close, addImages: add, commands: commands, run: run)
                 .overlay(alignment: .topLeading) {
                     if conversation.draft.isEmpty {
-                        Text("Ask the tutor").font(Font(TextStyle.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
+                        Text("Ask the tutor").font(Font(look.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
                 .padding(.horizontal, Spacing.xs)
@@ -383,7 +383,7 @@ struct TutorPanel: View {
         }
         .buttonStyle(.plain)
         .disabled(!isOn)
-        .help(isAnswering ? "Stop" : "Send")
+        .help(isAnswering ? "Stop" : "Send (⌘↩)")
         .accessibilityLabel(isAnswering ? "Stop answering" : "Send")
     }
 
@@ -392,7 +392,7 @@ struct TutorPanel: View {
         let name = chatModel.name, cost = conversation.chat.cost
         return Button(action: openSettings) {
             Text(chatModel.isClaude ? "\(name) · Claude plan" : cost > 0 ? "\(name) · \(cost.dollarText)" : name)
-                .textStyle(.labelSmall)
+                .textStyle(.labelSmall.face(look.typeface))
                 .foregroundStyle(look.muted)
                 .lineLimit(1)
                 .padding(.horizontal, 11)
@@ -417,7 +417,7 @@ struct TutorPanel: View {
 
     private var earlierNote: some View {
         Text("From \(conversation.chat.lastOn.formatted(.dateTime.day().month(.wide).year())). A new day starts a new chat.")
-            .textStyle(.labelSmall)
+            .textStyle(.labelSmall.face(look.typeface))
             .foregroundStyle(look.muted)
             .frame(maxWidth: .infinity)
             .padding(12)
@@ -427,8 +427,6 @@ struct TutorPanel: View {
         commands.close()
         conversation.send(hasSeenAnswer: hasSeenAnswer())
     }
-
-    private func leave() { isUsageShown ? showUsage(false) : close() }
 
     private func ask(_ question: String) {
         conversation.draft = question
@@ -492,7 +490,7 @@ struct ChatCapsule: View {
 
     var body: some View {
         Text(text)
-            .textStyle(.label)
+            .textStyle(.label.face(look.typeface))
             .foregroundStyle(look.text)
             .padding(.horizontal, 12)
             .frame(height: 28)
@@ -507,7 +505,7 @@ private struct QuoteBar: View {
 
     var body: some View {
         Text(text)
-            .textStyle(.bodySmall)
+            .textStyle(.bodySmall.face(look.typeface))
             .foregroundStyle(look.muted)
             .lineLimit(3)
             .padding(.leading, 10)
@@ -526,7 +524,7 @@ private struct LearnersMessage: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let quote = message.quote { QuoteBar(text: quote, look: look).fixedSize(horizontal: false, vertical: true) }
             ForEach(message.pictures, id: \.file) { ChatPicture(picture: $0, height: 160) }
-            if !message.text.isEmpty { Text(message.text).textStyle(.body).textSelection(.enabled) }
+            if !message.text.isEmpty { ChatText(markdown: message.text, look: look, isSaid: true) }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -579,7 +577,7 @@ private struct ThinkingDots: View {
                     }
                 }
             }
-            if let activity { Text(activity).textStyle(.bodySmall).foregroundStyle(look.muted) }
+            if let activity { Text(activity).textStyle(.bodySmall.face(look.typeface)).foregroundStyle(look.muted) }
         }
         .frame(height: 22)
         .accessibilityElement(children: .ignore)
@@ -597,7 +595,7 @@ private struct DoneList: View {
             ForEach(Array(notes.enumerated()), id: \.offset) { _, note in
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
                     Image(systemName: note.symbol).font(.system(size: 11, weight: .semibold)).frame(width: 14)
-                    Text(note.text).textStyle(.labelSmall).fixedSize(horizontal: false, vertical: true)
+                    Text(note.text).textStyle(.labelSmall.face(look.typeface)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
@@ -617,20 +615,20 @@ private struct DeleteQuestion: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if question.things.count == 1 {
-                Text("Delete \(question.things[0])?").textStyle(.labelLarge)
+                Text("Delete \(question.things[0])?").textStyle(.labelLarge.face(look.typeface))
             } else {
-                Text("Delete these?").textStyle(.labelLarge)
+                Text("Delete these?").textStyle(.labelLarge.face(look.typeface))
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(question.things.prefix(Self.mostShown).enumerated()), id: \.offset) { Text($1.prefix(1).uppercased() + $1.dropFirst()) }
                     if question.things.count > Self.mostShown { Text("And \(question.things.count - Self.mostShown) more") }
                 }
-                .textStyle(.bodySmall)
+                .textStyle(.bodySmall.face(look.typeface))
             }
-            Text("You can restore \(question.things.count == 1 ? "it" : "them") from Recently deleted for \(BinnedItem.daysKept) days.").textStyle(.labelSmall).foregroundStyle(look.muted)
+            Text("You can restore \(question.things.count == 1 ? "it" : "them") from Recently deleted for \(BinnedItem.daysKept) days.").textStyle(.labelSmall.face(look.typeface)).foregroundStyle(look.muted)
             HStack(spacing: Spacing.sm) {
                 Button { decide(true) } label: {
                     Text("Delete")
-                        .textStyle(.label)
+                        .textStyle(.label.face(look.typeface))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
                         .frame(height: 28)
@@ -660,14 +658,14 @@ private struct TutorWelcome: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             if tutor.key.ending == nil, !tutor.conversation.model.isClaude {
-                Text("The tutor needs a Gemini API key").textStyle(.title)
+                Text("The tutor needs a Gemini API key").textStyle(.title.face(look.typeface))
                 Text("Google makes one for you in AI Studio, and there's a free tier. You have to be 18 or over. What you write, and the cards you ask about, are sent to Google.")
-                    .textStyle(.bodySmall)
+                    .textStyle(.bodySmall.face(look.typeface))
                     .foregroundStyle(look.muted)
                 Button(action: openSettings) { ChatCapsule(text: "Open settings", look: look) }.buttonStyle(.plain)
             } else {
                 Text(tutor.conversation.chat.cardID == nil ? "Ask anything, or make cards from a topic, a YouTube link or your Craft notes." : "Ask about this card, or write a command.")
-                    .textStyle(.bodySmall)
+                    .textStyle(.bodySmall.face(look.typeface))
                     .foregroundStyle(look.muted)
                 VStack(alignment: .leading, spacing: Spacing.sm) {
                     ForEach(suggestions, id: \.self) { text in
@@ -709,7 +707,7 @@ private struct ChatList: View {
             .padding(.bottom, Spacing.sm)
         }
         .overlay {
-            if chats.isEmpty { Text("No chats yet").textStyle(.body).foregroundStyle(look.muted) }
+            if chats.isEmpty { Text("No chats yet").textStyle(.body.face(look.typeface)).foregroundStyle(look.muted) }
         }
     }
 
@@ -717,7 +715,7 @@ private struct ChatList: View {
         let shape = RoundedRectangle(cornerRadius: Radius.field), title = tutor.title(of: chat)
         return VStack(alignment: .leading, spacing: 2) {
             Group {
-                if let card = chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelLarge) } else { Text(title.isEmpty ? "Chat" : title).textStyle(.labelLarge) }
+                if let card = chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelLarge.face(look.typeface)) } else { Text(title.isEmpty ? "Chat" : title).textStyle(.labelLarge.face(look.typeface)) }
             }
             .lineLimit(1)
             HStack(spacing: 0) {
@@ -728,7 +726,7 @@ private struct ChatList: View {
                     Text(" · \(chat.cost.dollarText)")
                 }
             }
-            .textStyle(.labelSmall)
+            .textStyle(.labelSmall.face(look.typeface))
             .foregroundStyle(look.muted)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

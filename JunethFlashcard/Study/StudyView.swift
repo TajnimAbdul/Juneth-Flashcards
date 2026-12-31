@@ -14,6 +14,17 @@ struct StudyView: View {
     @Environment(\.showTutorSettings) private var showSettings
 
     @State private var isTutorShown = false
+    /// What was last asked for. While the panels are still sliding, it takes effect once they've stopped.
+    @State private var wantsTutor = false
+    /// How the screen was before the chat opened, which it goes back to.
+    @State private var beforeTutor = Layout()
+
+    private struct Layout {
+        var isFocused = false
+        var isInspectorShown = false
+        var isHistoryShown = false
+    }
+
     /// True while the chat has the keyboard, when the card's keys are letters.
     @State private var isWritingToTutor = false
     /// The card's title while it's being typed.
@@ -197,15 +208,10 @@ struct StudyView: View {
             Button("Edit card", action: toggleEditing)
                 .keyboardShortcut("e")
                 .disabled(session.isComplete || preview != nil)
-            // Reached before the text gets to see the key, so the menu's turn comes first, or an open equation's.
-            Button("Finish editing") { if editor?.closePopup() != true { finishEditing() } }
-                .keyboardShortcut(editor == nil || info != nil || naming != nil ? nil : .cancelAction)
-            if info != nil {
-                Button("Close prerequisites") { showInfo(nil) }.keyboardShortcut(.cancelAction)
-            }
-            if preview != nil, enlarged == nil, info == nil, naming == nil {
-                Button("Cancel") { cancelPreview() }.keyboardShortcut(.cancelAction)
-            }
+            // Reached before the text gets to see the key. It's one button for everything that Escape does, as SwiftUI can
+            // lose the key when one button with it goes away while another comes.
+            Button("Escape") { escape?() }
+                .keyboardShortcut(escape == nil ? nil : .cancelAction)
             Button("Focus mode") { setFocused(!isFocused) }
                 .keyboardShortcut(".")
             if tutor != nil {
@@ -214,6 +220,19 @@ struct StudyView: View {
         }
         .opacity(0)
         .accessibilityHidden(true)
+    }
+
+    /// What Escape does now, which is one thing at a time. `nil` leaves the key to whatever is being typed in.
+    private var escape: (() -> Void)? {
+        // The chat goes before everything but writing on a card, wherever the pointer and the caret are.
+        if isTutorShown, editor == nil, naming == nil { return { showTutor(false) } }
+        if info != nil { return { showInfo(nil) } }
+        if naming != nil { return nil }
+        // The menu's turn comes first, or an open equation's.
+        if let editor { return { if !editor.closePopup() { finishEditing() } } }
+        if enlarged != nil { return { isEnlargedClosing = true } }
+        if preview != nil { return cancelPreview }
+        return isFocused && !isTyping ? { setFocused(false) } : nil
     }
 
     /// Drawn back to front: the painting, the cards, the frosted glass, then the controls.
@@ -243,7 +262,7 @@ struct StudyView: View {
 
             controls(card, deck, palette, stage: stage, area: area)
                 .contentTransition(.identity)
-            tutorControls(palette, stage: stage)
+            tutorControls(palette, deck.style.typeface ?? .cardDefault, stage: stage)
 
             if let info, !isFocused, store.card(info.id) != nil {
                 CardInfoPanel(
@@ -452,7 +471,8 @@ struct StudyView: View {
                     .animation(Motion.settle(0.2), value: isPointerNearTop)
                     .padding(.trailing, Spacing.md)
                     .frame(height: TitleBar.height)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    // In the corner of the stage, or beside the top left corner of the chat.
+                    .frame(width: isTutorShown ? tutorFrame(in: stage).minX - stage.minX : stage.width, alignment: .trailing)
                     // Waits for the stage's buttons to clear its corner.
                     .transition(.asymmetric(
                         insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.2)),
@@ -528,13 +548,13 @@ struct StudyView: View {
 
     /// The tutor's button in the bottom right corner of the stage, or its chat, which goes up to the stage's buttons.
     @ViewBuilder
-    private func tutorControls(_ palette: StudyPalette, stage: CGRect) -> some View {
+    private func tutorControls(_ palette: StudyPalette, _ typeface: Typeface, stage: CGRect) -> some View {
         if let tutor {
             if isTutorShown {
-                let frame = TutorLayout(stage: stage, isOpen: true).panel(below: isFocused ? Self.stageInset : Self.stageInset + Self.inspectorDrop)
+                let frame = tutorFrame(in: stage)
                 TutorPanel(
                     tutor: tutor,
-                    look: ChatLook(palette),
+                    look: ChatLook(palette, typeface),
                     isWriting: $isWritingToTutor,
                     hasSeenAnswer: { tutor.conversation.chat.cardID.map(session.hasSeenAnswer) ?? false },
                     openSettings: showSettings,
@@ -556,16 +576,37 @@ struct StudyView: View {
         }
     }
 
-    private func showTutor(_ isShown: Bool) {
-        guard isShown != isTutorShown, let tutor else { return }
-        if isShown {
-            finishEditing()
-            tutor.follow(session.activeID ?? stagedID)
-        }
-        withAnimation(.smooth(duration: 0.35)) { isTutorShown = isShown }
-        isWritingToTutor = isShown
+    private func tutorFrame(in stage: CGRect) -> CGRect {
+        TutorLayout(stage: stage, isOpen: true).panel(below: isFocused ? Self.stageInset : Self.stageInset + Self.inspectorDrop)
     }
 
+    /// The chat comes with focus mode, so there's room for it and the card. Closing it puts the screen back as it was.
+    private func showTutor(_ isShown: Bool) {
+        guard let tutor else { return }
+        wantsTutor = isShown
+        guard isShown != isTutorShown, !isRearranging else { return }
+        if isShown {
+            finishEditing()
+            finishNaming()
+            enlarged = nil
+            info = nil
+            cancelPreview()
+            wantsInspector = false
+            beforeTutor = Layout(isFocused: isFocused, isInspectorShown: isInspectorShown, isHistoryShown: isHistoryShown)
+            tutor.follow(session.activeID ?? stagedID)
+        }
+        rearrange {
+            isTutorShown = isShown
+            isFocused = isShown || beforeTutor.isFocused
+            if isShown {
+                (isInspectorShown, isHistoryShown) = (false, false)
+            } else if beforeTutor.isInspectorShown, !isFocused {
+                (isInspectorShown, isHistoryShown) = (true, beforeTutor.isHistoryShown)
+                wantsInspector = true
+            }
+        }
+        isWritingToTutor = isShown
+    }
 
     /// The buttons in the stage's top corners.
     private func stageControls(_ card: Card, _ typeface: Typeface, _ palette: StudyPalette) -> some View {
@@ -652,8 +693,6 @@ struct StudyView: View {
             .glassCapsule(tint: palette.control, hoverLight: palette.hoverLight)
         }
         .buttonStyle(.plain)
-        // While editing, Escape ends that first. An enlarged image goes first too.
-        .keyboardShortcut(editor == nil && enlarged == nil && !isTyping ? .cancelAction : nil)
     }
 
     /// Who made the painting. It slides under the frost as it comes and goes, like the notes, and isn't taken away for the
@@ -946,7 +985,6 @@ struct StudyView: View {
         enlarged = nil
         info = nil
         if isFocused {
-            showTutor(false)
             wantsInspector = false
             cancelPreview()
         }
@@ -964,7 +1002,10 @@ struct StudyView: View {
     private func rearrange(_ change: () -> Void) {
         guard !isRearranging else { return }
         isRearranging = true
-        withAnimation(.smooth(duration: 0.35), completionCriteria: .logicallyComplete, change) { isRearranging = false }
+        withAnimation(.smooth(duration: 0.35), completionCriteria: .logicallyComplete, change) {
+            isRearranging = false
+            if wantsTutor != isTutorShown { showTutor(wantsTutor) }
+        }
     }
 
     /// Kept apart from `rearrange`, so a click on Focus that closes the inspector also enters focus mode.

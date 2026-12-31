@@ -16,7 +16,7 @@ struct SourceList: View {
                 Link(destination: source.url) {
                     HStack(spacing: 6) {
                         Image(systemName: "link").font(.system(size: 10, weight: .semibold))
-                        Text(source.title).textStyle(.labelSmall).lineLimit(1)
+                        Text(source.title).textStyle(.labelSmall.face(look.typeface)).lineLimit(1)
                     }
                     .foregroundStyle(look.muted)
                     .padding(.horizontal, 8)
@@ -29,7 +29,7 @@ struct SourceList: View {
             }
             if message.sources.count > Self.shownAtFirst, !isOpen {
                 Button { isOpen = true } label: {
-                    Text("\(message.sources.count - Self.shownAtFirst) more").textStyle(.labelSmall).foregroundStyle(look.muted).padding(.horizontal, 8).frame(height: 22).lightsUp(in: .capsule, look.hoverLight)
+                    Text("\(message.sources.count - Self.shownAtFirst) more").textStyle(.labelSmall.face(look.typeface)).foregroundStyle(look.muted).padding(.horizontal, 8).frame(height: 22).lightsUp(in: .capsule, look.hoverLight)
                 }
                 .buttonStyle(.plain)
             }
@@ -80,7 +80,7 @@ struct PlanBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text("\(counted(plan.map(\.count).reduce(0, +), "card")) on \(counted(plan.count, "topic"))").textStyle(.labelLarge)
+            Text("\(counted(plan.map(\.count).reduce(0, +), "card")) on \(counted(plan.count, "topic"))").textStyle(.labelLarge.face(look.typeface))
             VStack(spacing: 3) {
                 ForEach(Array(plan.enumerated()), id: \.offset) { _, item in
                     HStack(alignment: .firstTextBaseline, spacing: Spacing.md) {
@@ -88,14 +88,14 @@ struct PlanBox: View {
                         Spacer(minLength: 0)
                         Text("\(item.count)").monospacedDigit().foregroundStyle(look.muted)
                     }
-                    .textStyle(.bodySmall)
+                    .textStyle(.bodySmall.face(look.typeface))
                     .accessibilityElement(children: .combine)
                 }
             }
             if let agree {
                 HStack(spacing: Spacing.sm) {
                     Button(action: agree) { ChatCapsule(text: "Make them", look: look) }.buttonStyle(.plain)
-                    Text("or write what to change").textStyle(.labelSmall).foregroundStyle(look.muted)
+                    Text("or write what to change").textStyle(.labelSmall.face(look.typeface)).foregroundStyle(look.muted)
                 }
             }
         }
@@ -114,7 +114,7 @@ struct DuplicateBox: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            Text("These may be the same card").textStyle(.labelLarge)
+            Text("These may be the same card").textStyle(.labelLarge.face(look.typeface))
             card("New" + (pair.decks.map { ", in “\($0.new)”" } ?? ""), pair.new)
             card("You had" + (pair.decks.map { ", in “\($0.old)”" } ?? ""), pair.old)
             HStack(spacing: Spacing.sm) {
@@ -131,7 +131,7 @@ struct DuplicateBox: View {
     /// The question and the answer, as their titles alone can be quite different.
     private func card(_ label: String, _ card: Card) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label).textStyle(.labelSmall).foregroundStyle(look.muted).lineLimit(1)
+            Text(label).textStyle(.labelSmall.face(look.typeface)).foregroundStyle(look.muted).lineLimit(1)
             lines(card.front).lineLimit(3)
             if !card.back.isBlank { lines(card.back).foregroundStyle(look.muted).lineLimit(2) }
         }
@@ -141,6 +141,6 @@ struct DuplicateBox: View {
 
     /// The first line can be only a name, such as "Merge sort", with what it asks under it.
     private func lines(_ side: [Block]) -> some View {
-        ForEach(Array(side.firstLines(2).enumerated()), id: \.offset) { CardTitle(text: $1, style: .bodySmall, width: 340, lines: 2) }
+        ForEach(Array(side.firstLines(2).enumerated()), id: \.offset) { CardTitle(text: $1, style: .bodySmall.face(look.typeface), width: 370, lines: 2) }
     }
 }

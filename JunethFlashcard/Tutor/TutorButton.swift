@@ -75,9 +75,9 @@ nonisolated struct TutorLayout {
     private static let inset: CGFloat = 12
     /// The least room a card is moved over for. With less than that, the chat goes over it.
     private static let leastForCard: CGFloat = 420
-    private static let widths: ClosedRange<CGFloat> = 340...430
+    private static let widths: ClosedRange<CGFloat> = 440...620
 
-    private var width: CGFloat { min(Self.widths.upperBound, max(Self.widths.lowerBound, stage.width * 0.38)) }
+    private var width: CGFloat { min(Self.widths.upperBound, max(Self.widths.lowerBound, stage.width * 0.42)) }
 
     /// - Parameter top: What to stay clear of, above.
     func panel(below top: CGFloat) -> CGRect {
