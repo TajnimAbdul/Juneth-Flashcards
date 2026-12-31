@@ -13,6 +13,8 @@ struct InspectorPanel: View {
     let choosePainting: () -> Void
     /// `nil` when there's no card on the stage to delete.
     let deleteCard: (() -> Void)?
+    /// For the settings, which have a slider for how much of the painting shows, in place of the card's own buttons.
+    var reveal: Binding<Double>?
     let isHistoryShown: Bool
     /// The old version that's on the card.
     let preview: VersionPreview?
@@ -108,18 +110,43 @@ struct InspectorPanel: View {
             divider
             fonts
             divider
-            HStack(spacing: Spacing.sm) {
-                bottomButton("History", "clock.arrow.circlepath", palette.text) {
-                    pick(nil)
-                    showHistory(true)
-                }
-                .help("See and restore what this card used to say")
-                bottomButton("Delete", "trash", palette.destructive) { deleteCard?() }
-                    .help("Delete the card that's showing")
-                    .accessibilityLabel("Delete card")
-            }
+            if let reveal { mastery(reveal) } else { cardButtons }
         }
         .padding(Spacing.md)
+    }
+
+    private var progress: Double { reveal?.wrappedValue ?? card.mastery.progress }
+
+    private func mastery(_ reveal: Binding<Double>) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            HStack {
+                sectionTitle("Mastery")
+                Spacer()
+                Text(progress.percentText).textStyle(.mono).foregroundStyle(palette.text)
+            }
+            Slider(value: reveal, in: 0...1)
+                .controlSize(.small)
+                .tint(palette.text)
+                .accessibilityLabel("Mastery")
+                .accessibilityValue(progress.percentText)
+            Text(deck.painting == nil ? "Choose a backdrop, then drag this to see it come through." : "See how much of the backdrop a card reveals as you learn it.")
+                .textStyle(.labelSmall)
+                .foregroundStyle(palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var cardButtons: some View {
+        HStack(spacing: Spacing.sm) {
+            bottomButton("History", "clock.arrow.circlepath", palette.text) {
+                pick(nil)
+                showHistory(true)
+            }
+            .help("See and restore what this card used to say")
+            bottomButton("Delete", "trash", palette.destructive) { deleteCard?() }
+                .help("Delete the card that's showing")
+                .accessibilityLabel("Delete card")
+        }
     }
 
     private var typeface: Typeface { deck.style.typeface ?? .cardDefault }
@@ -138,7 +165,7 @@ struct InspectorPanel: View {
                 VStack(alignment: .leading) {
                     Text("Custom Style").textStyle(.labelSmall.face(typeface)).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer()
-                    Text(card.mastery.progress.percentText)
+                    Text(progress.percentText)
                         .textStyle(.monoTiny.face(typeface))
                         .contentTransition(.numericText())
                         .opacity(0.7)
@@ -154,7 +181,7 @@ struct InspectorPanel: View {
             .clipShape(.rect(cornerRadius: Radius.card))
             .overlay(RoundedRectangle(cornerRadius: Radius.card).strokeBorder(Color.ink.opacity(0.10)))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Card preview, \(card.mastery.progress.percentText) revealed")
+            .accessibilityLabel("Card preview, \(progress.percentText) revealed")
     }
 
     private var colors: some View {

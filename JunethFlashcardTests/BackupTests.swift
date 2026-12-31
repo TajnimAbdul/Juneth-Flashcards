@@ -248,6 +248,30 @@ final class BackupTests {
         #expect(settings.string(forKey: TutorPrompt.storageKey) == "Be thorough.")
     }
 
+    /// The look of the settings' own deck is in the library, and whether Claude is on beside it.
+    @Test func theSettingsDeckAndClaudesSwitchComeBackToo() throws {
+        let style = CardStyle(card: RGB(0x224466), typeface: .mono)
+        var store = open()
+        store.setStyle(style, forDeck: Deck.settingsID)
+        store.setPainting(Artwork(id: 7, imageID: "x", title: "Haystacks", artistTitle: "Claude Monet"), forDeck: Deck.settingsID)
+        store.settingsReveal = 0.48
+        settings.set(false, forKey: Tutor.claudeKey)
+        pass(days: 1)
+        store = open()
+        let backup = try #require(backups.first), tutor = Tutor(store: store, key: TutorKey(service: suite), settings: settings)
+        #expect(!tutor.isClaudeOn)
+        store.setStyle(CardStyle(), forDeck: Deck.settingsID)
+        store.setPainting(nil, forDeck: Deck.settingsID)
+        store.settingsReveal = 3
+        #expect(store.settingsReveal == 1)
+        tutor.isClaudeOn = true
+        try store.restore(backup)
+        #expect(store.settingsDeck.style == style && store.settingsDeck.painting?.title == "Haystacks" && store.settingsReveal == 0.48)
+        #expect(!tutor.isClaudeOn && settings.object(forKey: Tutor.claudeKey) as? Bool == false)
+        // It's not one of the learner's decks, so it isn't studied, counted or shown to Claude.
+        #expect(!store.decks.contains { $0.id == Deck.settingsID } && store.deck(Deck.settingsID) == nil)
+    }
+
     @Test func restoringLeavesLightOrDarkModeAlone() throws {
         settings.set("dark", forKey: Appearance.storageKey)
         open().finishReview()

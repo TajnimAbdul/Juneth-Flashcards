@@ -263,6 +263,7 @@ nonisolated struct Library: Codable, Hashable, Sendable {
     var newCardLimit = NewCardLimit.standard
     /// What the tutor has found out about things that have no card.
     var topics: [Topic] = []
+    var settingsDeck = SettingsDeck()
 
     /// Leaves out anything that's gone, and puts what's missing at the end.
     mutating func tidyOrder() {
@@ -284,6 +285,7 @@ nonisolated extension Library {
         bin = try container.decodeIfPresent([BinnedItem].self, forKey: .bin) ?? []
         newCardLimit = try container.decodeIfPresent(NewCardLimit.self, forKey: .newCardLimit) ?? .standard
         topics = try container.decodeIfPresent([Topic].self, forKey: .topics) ?? []
+        settingsDeck = try container.decodeIfPresent(SettingsDeck.self, forKey: .settingsDeck) ?? SettingsDeck()
     }
 }
 

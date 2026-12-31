@@ -63,9 +63,9 @@ struct ClaudeTests {
     @Test func theSettingsHaveItToo() async throws {
         for (isInPlace, detail, other) in [(true, "Anthropic's everyday model", "Fast, and works on the free tier"), (false, "Fast, and works on the free tier", "Anthropic's everyday model")] {
             let kit = try kit(FakeClaude(isInPlace: isInPlace), model: .sonnet)
-            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 680, height: 1400), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 1400), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false).environment(store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
+            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, start: .tutor).environment(store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
             window.orderBack(nil)
             defer { window.close() }
             for _ in 0..<50 where window.control(detail) == nil { try await Task.sleep(for: .milliseconds(50)) }
@@ -145,9 +145,9 @@ struct ClaudeTests {
     @Test func onlyModelsThatCanBeUsedAreOffered() async throws {
         let claude = FakeClaude(), kit = try kit(claude, model: .sonnet), tutor = kit.tutor
         func rows() async throws -> (menu: Bool, note: Bool) {
-            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 680, height: 1400), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 1400), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false).environment(store).environment(\.tutor, tutor).defaultAppStorage(kit.settings))
+            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, start: .tutor).environment(store).environment(\.tutor, tutor).defaultAppStorage(kit.settings))
             window.orderBack(nil)
             defer { window.close() }
             for _ in 0..<50 where window.control("Instructions") == nil { try await Task.sleep(for: .milliseconds(50)) }
@@ -204,22 +204,18 @@ struct ClaudeTests {
         #expect(problem(kit)?.contains("turn it on in the settings") == true && claude.requests.count == 1 && kit.server.requests.isEmpty)
     }
 
-    /// From the tutor, they open at its section, which is last.
+    /// From the tutor, they open at its card, which is last.
     @Test func theSettingsOpenAtTheTutors() async throws {
         let kit = try TutorKit(FakeGemini())
-        for startsAtTutor in [false, true] {
-            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 680, height: 640), styleMask: .borderless, backing: .buffered, defer: false)
+        for (start, shown, other) in [(SettingsSection.general, "Appearance", "Default model"), (.tutor, "Default model", "Appearance")] {
+            let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 1100, height: 900), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             defer { window.close() }
-            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, startsAtTutor: startsAtTutor)
+            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, start: start)
                 .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
-            func top() -> CGFloat? {
-                func search(_ view: NSView) -> NSScrollView? { (view as? NSScrollView) ?? view.subviews.lazy.compactMap(search).first }
-                return window.contentView.flatMap(search)?.contentView.bounds.minY
-            }
-            window.orderFrontRegardless()
-            for _ in 0..<60 where (top() ?? 0) < 300 && startsAtTutor { try await Task.sleep(for: .milliseconds(25)) }
-            #expect(startsAtTutor ? (top() ?? 0) > 300 : (top() ?? 0) < 60)
+            window.orderBack(nil)
+            for _ in 0..<60 where window.control(shown) == nil { try await Task.sleep(for: .milliseconds(25)) }
+            #expect(window.control(shown) != nil && window.control(other) == nil)
         }
     }
 

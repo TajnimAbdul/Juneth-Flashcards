@@ -12,6 +12,7 @@ struct StudyView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.tutor) private var tutor
     @Environment(\.showTutorSettings) private var showSettings
+    @Environment(\.isUnderSettings) private var isUnderSettings
 
     @State private var isTutorShown = false
     /// What was last asked for. While the panels are still sliding, it takes effect once they've stopped.
@@ -154,7 +155,7 @@ struct StudyView: View {
             clock = .now
             progress = activeProgress
         }
-        .focusedSceneValue(\.studyActions, isChoosingPainting ? nil : actions)
+        .focusedSceneValue(\.studyActions, isChoosingPainting || isUnderSettings ? nil : actions)
         .onDisappear {
             putAway()
             logStudyTime()
@@ -702,7 +703,7 @@ struct StudyView: View {
         // Nothing to credit until some of the painting shows.
         if let artwork = deck.painting, card.mastery.progress > 0 {
             let isShown = !isFocused && !isTutorShown
-            credit(artwork, palette)
+            PaintingCredit(artwork: artwork, palette: palette)
                 .environment(\.colorScheme, palette.sheetScheme)
                 .contentTransition(.identity)
                 .accessibilityHidden(!isShown)
@@ -711,21 +712,6 @@ struct StudyView: View {
                 .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
                 .offset(x: stage.minX, y: stage.minY + (isShown ? 0 : Self.creditDrop))
         }
-    }
-
-    private func credit(_ artwork: Artwork, _ palette: StudyPalette) -> some View {
-        HStack(spacing: 0) {
-            Text(artwork.title)
-            // A long title is cut short before the artist's name is.
-            Text(" — \(artwork.artist)").layoutPriority(1)
-        }
-        .textStyle(.labelSmall)
-        .lineLimit(1)
-        .foregroundStyle(palette.text)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .glassEffect(.regular.tint(palette.control), in: .capsule)
-        .help(artwork.credit)
     }
 
     /// The ratings and Show answer are both always there, so they stay in the middle of the capsule as it changes width.

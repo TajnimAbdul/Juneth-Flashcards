@@ -613,11 +613,22 @@ private struct QueueRowLabel: View {
     }
 }
 
-private struct QueueRowText: View {
+/// The settings have rows like it too.
+struct QueueRowText: View {
     let card: Card
     let deckTitle: String
     let palette: StudyPalette
-    var buttons = RowButtons.none
+    fileprivate var buttons = RowButtons.none
+    /// In place of the card's own.
+    var progress: Double?
+
+    fileprivate init(card: Card, deckTitle: String, palette: StudyPalette, buttons: RowButtons) {
+        (self.card, self.deckTitle, self.palette, self.buttons) = (card, deckTitle, palette, buttons)
+    }
+
+    init(card: Card, deckTitle: String, palette: StudyPalette, progress: Double? = nil) {
+        (self.card, self.deckTitle, self.palette, self.progress) = (card, deckTitle, palette, progress)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -629,7 +640,7 @@ private struct QueueRowText: View {
             HStack {
                 Text(deckTitle).textStyle(.bodySmall)
                 Spacer()
-                Text(card.mastery.progress.percentText)
+                Text((progress ?? card.mastery.progress).percentText)
                     .textStyle(.mono)
                     // It moves aside for one button, and there's no room for it beside two.
                     .opacity(buttons == .both ? 0 : 1)

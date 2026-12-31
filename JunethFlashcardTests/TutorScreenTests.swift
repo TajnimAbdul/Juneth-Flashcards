@@ -108,8 +108,8 @@ struct TutorPictureTests {
         let (kit, _) = try kit()
         kit.tutor.spending.add(1.37, on: .now)
         kit.settings.set(5.0, forKey: TutorSpending.limitKey)
-        let view = SettingsView(key: kit.key, isStudying: false).environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings)
-        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 680, height: 640), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        let view = SettingsView(key: kit.key, isStudying: false, start: .tutor).environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings)
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 860), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         FontLibrary.registerBundledFonts()
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)

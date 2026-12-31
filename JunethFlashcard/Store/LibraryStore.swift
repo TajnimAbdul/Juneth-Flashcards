@@ -21,6 +21,8 @@ final class LibraryStore {
     /// Where backups are copied to as well, if the learner has chosen somewhere.
     let backupFolder: BackupFolder
     @ObservationIgnored private let settings: UserDefaults
+    /// Called after a backup has been restored, for what doesn't read its settings each time.
+    @ObservationIgnored var onRestore: () -> Void = {}
     @ObservationIgnored private var isQuitting = false
     @ObservationIgnored private let now: () -> Date
     /// The last day the screens were told about.
@@ -282,7 +284,23 @@ final class LibraryStore {
         write(version.text, of: id, by: .you, restoring: .init(id: version.id, date: version.date))
     }
 
+    /// The settings' own deck, which isn't among the others.
+    var settingsDeck: Deck { library.settingsDeck.deck }
+
+    /// How much of the painting behind the settings shows.
+    var settingsReveal: Double {
+        get { library.settingsDeck.reveal }
+        set {
+            library.settingsDeck.reveal = min(1, max(0, newValue))
+            save()
+        }
+    }
+
     func setStyle(_ style: CardStyle, forDeck id: Deck.ID) {
+        if id == Deck.settingsID {
+            library.settingsDeck.style = style
+            return save()
+        }
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
         library.decks[index].style = style
         save()
@@ -290,6 +308,10 @@ final class LibraryStore {
 
     /// Pass `nil` to go back to the plain backdrop.
     func setPainting(_ painting: Artwork?, forDeck id: Deck.ID) {
+        if id == Deck.settingsID {
+            library.settingsDeck.painting = painting
+            return save()
+        }
         guard let index = library.decks.firstIndex(where: { $0.id == id }) else { return }
         library.decks[index].painting = painting
         save()
@@ -742,6 +764,7 @@ final class LibraryStore {
         library = restored
         pastSchedules = [:]
         backup.settings?.apply(to: settings)
+        onRestore()
         tidyUp()
         copyToFolder()
     }

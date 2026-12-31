@@ -1,0 +1,133 @@
+import AppKit
+import SwiftUI
+import Testing
+@testable import JunethFlashcard
+
+/// Goes through the settings' deck with real clicks and keys. With the typing tests, which run one at a time.
+extension TypingTests {
+    /// The settings in a window, as `StudyScreen` has the study screen.
+    @MainActor
+    final class SettingsScreen {
+        private final class KeyWindow: NSPanel {
+            override var isKeyWindow: Bool { true }
+            override var canBecomeKey: Bool { false }
+        }
+
+        let kit: TutorKit
+        let window: NSWindow
+        private(set) var hasClosed = false
+
+        init(_ start: SettingsSection = .general, scheme: ColorScheme = .light, set: (LibraryStore) -> Void = { _ in }) async throws {
+            FontLibrary.registerBundledFonts()
+            kit = try TutorKit(FakeGemini())
+            set(kit.store)
+            window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 900), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, start: start) { [weak self] in self?.hasClosed = true }
+                .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
+            window.orderBack(nil)
+            NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+            try await settle(300)
+        }
+
+        func settle(_ milliseconds: Int = 150) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+        func find(_ label: String) -> NSWindow.Control? { window.control(label) }
+
+        func becomes(_ condition: () -> Bool) async -> Bool {
+            for _ in 0..<60 where !condition() { try? await Task.sleep(for: .milliseconds(80)) }
+            return condition()
+        }
+
+        func press(_ character: String, code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) async throws {
+            let event = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: character, charactersIgnoringModifiers: character, isARepeat: false, keyCode: code
+            ))
+            if !modifiers.contains(.command) || !window.performKeyEquivalent(with: event) { window.sendEvent(event) }
+            try await settle()
+        }
+
+        func click(_ label: String, _ location: SourceLocation = #_sourceLocation) async throws {
+            #expect(await becomes { self.find(label) != nil }, "\(label) isn't there", sourceLocation: location)
+            try await settle(350)
+            let frame = window.convertFromScreen(try #require(find(label), sourceLocation: location).frame)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: frame.midX, y: frame.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+                )), atStart: false)
+                try await settle(40)
+            }
+            try await settle(200)
+        }
+    }
+
+    @Test func nextGoesThroughTheSettingsAndRoundAgain() async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen()
+        defer { screen.window.close() }
+        #expect(screen.find("Appearance") != nil && screen.find("System") != nil && screen.find("Show answer") == nil)
+        for shown in ["New cards a day", "Restore from backup", "Default model", "Appearance"] {
+            try await screen.click("Next")
+            #expect(await screen.becomes { screen.find(shown) != nil }, "\(shown)")
+            // The one before has left.
+            try await screen.settle(900)
+        }
+        #expect(screen.find("New cards a day") == nil)
+        // Space does it too, and a row goes straight to its card.
+        try await screen.press(" ", code: 49)
+        #expect(await screen.becomes { screen.find("New cards a day") != nil })
+        try await screen.settle(900)
+        try await screen.click("Backups")
+        #expect(await screen.becomes { screen.find("Restore from backup") != nil && screen.find("New cards a day") == nil })
+        #expect(!screen.hasClosed)
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.hasClosed })
+    }
+
+    /// Where something is typed, Space is a letter.
+    @Test func spaceIsALetterInAField() async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen(.tutor)
+        defer { screen.window.close() }
+        try await screen.click("Craft MCP link")
+        #expect(await screen.becomes { screen.window.firstResponder is NSTextView })
+        try await screen.settle(300)
+        try await screen.press(" ", code: 49)
+        try await screen.settle(300)
+        #expect(screen.find("Default model") != nil && screen.find("Appearance") == nil)
+    }
+
+    @Test func theInspectorHasASliderInPlaceOfDeleteAndHistory() async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen { $0.settingsReveal = 0.32 }
+        defer { screen.window.close() }
+        try await screen.click("Show inspector")
+        #expect(await screen.becomes { screen.find("Mastery") != nil && screen.find("Choose backdrop") != nil })
+        #expect(screen.find("Delete card") == nil && screen.find("History") == nil)
+        #expect(screen.find("Card preview, 32% revealed") != nil || screen.find("32% revealed") != nil)
+        // The deck's font, as for any other deck.
+        try await screen.click("Mono")
+        #expect(screen.kit.store.settingsDeck.style.typeface == .mono)
+        try await screen.press(".", code: 47, .command)
+        #expect(await screen.becomes { screen.find("Hide inspector") == nil && screen.find("Show inspector") == nil && screen.find("Next") != nil })
+        // Escape leaves focus mode first.
+        try await screen.settle(400)
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("Show inspector") != nil } && !screen.hasClosed)
+    }
+
+    /// Only the cards, as pictures have no glass in them.
+    @Test(arguments: [ColorScheme.light, .dark]) func howTheSettingsLook(scheme: ColorScheme) async throws {
+        defer { window.close() }
+        let kit = try TutorKit(FakeGemini())
+        for (index, section) in SettingsSection.allCases.enumerated() {
+            var deck = SettingsDeck()
+            if index % 2 == 1 { deck.style = CardStyle(card: RGB(0x4A4436), font: RGB(0xD9A66B), typeface: .sans) }
+            let card = SettingsCard(section: section, deck: deck.deck, key: kit.key, isStudying: false, room: 700)
+                .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings).padding(30)
+            #expect(try await Snapshot.draw(card, CGSize(width: 730, height: 780), scheme, name: "deck-\(section)").colors > 4)
+        }
+    }
+}

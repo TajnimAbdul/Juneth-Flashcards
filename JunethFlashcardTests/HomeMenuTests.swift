@@ -108,8 +108,9 @@ struct HomeMenuTests {
         try tile(at: try #require(store.items(in: nil).firstIndex { $0.id == id }))
     }
 
-    /// The bin comes after everything else.
-    private var bin: CGPoint { get throws { try tile(at: store.items(in: nil).count) } }
+    /// The settings and then the bin come after everything else.
+    private var settingsDeck: CGPoint { get throws { try tile(at: store.items(in: nil).count) } }
+    private var bin: CGPoint { get throws { try tile(at: store.items(in: nil).count + 1) } }
 
     /// The middle of a tile's upper half, which stays in view for the first row.
     private func tile(at index: Int) throws -> CGPoint {
@@ -125,7 +126,7 @@ struct HomeMenuTests {
         for y in stride(from: 10.0, to: 1200, by: 35) {
             for x in stride(from: 15.0, to: 1300, by: 60) {
                 let choices = try choices(x, y)
-                let expected = [Self.create, ["Rename"] + Self.create + ["Delete"], ["Open"] + Self.create + ["Empty…"]]
+                let expected = [Self.create, ["Rename"] + Self.create + ["Delete"], ["Open"] + Self.create, ["Open"] + Self.create + ["Empty…"]]
                 #expect(expected.contains(choices), "at \(x), \(y)")
             }
         }
@@ -139,9 +140,30 @@ struct HomeMenuTests {
         #expect(opened.settings == 1)
     }
 
+    /// They're a deck too, just before the bin, but it can't be renamed, moved or deleted.
+    @Test func theSettingsAreADeckBesideTheBin() async throws {
+        defer { window.close() }
+        let place = try settingsDeck, order = store.items(in: nil).map(\.id)
+        #expect(window.control("Settings, 4 cards, 0% revealed") != nil)
+        #expect(try choices(place.x, place.y) == ["Open"] + Self.create)
+        try mouse(.leftMouseDown, place)
+        let start = try tile(at: 0)
+        for step in 1...10 {
+            let part = CGFloat(step) / 10
+            try mouse(.leftMouseDragged, CGPoint(x: place.x + (start.x - place.x) * part, y: place.y + (start.y - place.y) * part))
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try mouse(.leftMouseUp, start)
+        try await settle()
+        #expect(store.items(in: nil).map(\.id) == order && opened.deck == nil)
+        opened.settings = 0
+        try await click(place)
+        #expect(opened.settings == 1)
+    }
+
     /// Puts the settings in the window, in place of the home screen, with a key and saved settings of their own.
-    private func showSettings(_ key: TutorKey, isStudying: Bool = false, defaults: UserDefaults) async throws {
-        let view = SettingsView(key: key, isStudying: isStudying).environment(store).defaultAppStorage(defaults)
+    private func showSettings(_ section: SettingsSection, _ key: TutorKey, isStudying: Bool = false, defaults: UserDefaults) async throws {
+        let view = SettingsView(key: key, isStudying: isStudying, start: section).environment(store).defaultAppStorage(defaults)
         window.contentView = NSHostingView(rootView: view)
         try await settle()
     }
@@ -153,12 +175,13 @@ struct HomeMenuTests {
         return CGPoint(x: frame.midX, y: window.frame.height - (below.map { frame.maxY - $0 } ?? frame.midY))
     }
 
-    /// Brings what has this label up to just under the header.
+    /// Brings what has this label up into view on the card.
     private func scroll(to label: String) async throws {
-        func find(_ view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first }
-        let scroll = try #require(window.contentView.flatMap(find)), top = try place(label, below: 0).y
+        // The card's, which is the largest: the list of cards beside it scrolls too.
+        func all(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(all) }
+        let scroll = try #require(window.contentView.map(all)?.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }), top = try place(label, below: 0).y
         let origin = scroll.contentView.bounds.origin
-        scroll.contentView.scroll(to: CGPoint(x: origin.x, y: origin.y + top - 2 * TitleBar.height))
+        scroll.contentView.scroll(to: CGPoint(x: origin.x, y: origin.y + top - 4 * TitleBar.height))
         scroll.reflectScrolledClipView(scroll.contentView)
         try await settle()
     }
@@ -167,7 +190,7 @@ struct HomeMenuTests {
         defer { window.close() }
         let suite = UUID().uuidString
         defer { UserDefaults().removePersistentDomain(forName: suite) }
-        try await showSettings(TutorKey(service: suite), defaults: UserDefaults(suiteName: suite)!)
+        try await showSettings(.study, TutorKey(service: suite), defaults: UserDefaults(suiteName: suite)!)
         // Opening a menu waits for it to close, so it's read as it opens, then closed.
         var choices: [String] = [], ticked: [String] = []
         let observer = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { note in
@@ -203,7 +226,7 @@ struct HomeMenuTests {
         defer { window.close() }
         let suite = UUID().uuidString
         defer { UserDefaults().removePersistentDomain(forName: suite) }
-        try await showSettings(TutorKey(service: suite), defaults: UserDefaults(suiteName: suite)!)
+        try await showSettings(.study, TutorKey(service: suite), defaults: UserDefaults(suiteName: suite)!)
         #expect(!store.isReviewFinished && window.control("Finish") == nil && window.control("New cards a day") != nil)
         try await holdOption(true)
         _ = try place("Finish")
@@ -226,10 +249,9 @@ struct HomeMenuTests {
             UserDefaults().removePersistentDomain(forName: suite)
             try? key.remove()
         }
-        try await showSettings(key, defaults: UserDefaults(suiteName: suite)!)
-        try await scroll(to: "AI tutor")
+        try await showSettings(.tutor, key, defaults: UserDefaults(suiteName: suite)!)
         // The first click only gives the window the keyboard, if it's on text.
-        try await click(place("AI tutor"))
+        try await click(place("Gemini API key"))
         try await click(place("API key"))
         let editor = try #require(window.firstResponder as? NSTextView)
         editor.insertText("made-up-key-1234", replacementRange: editor.selectedRange())
@@ -249,8 +271,8 @@ struct HomeMenuTests {
         defer { window.close() }
         let suite = UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
         defer { UserDefaults().removePersistentDomain(forName: suite) }
-        try await showSettings(TutorKey(service: suite), defaults: defaults)
-        try await scroll(to: "AI tutor")
+        try await showSettings(.tutor, TutorKey(service: suite), defaults: defaults)
+        try await scroll(to: "Instructions")
         try await click(place("Reset"))
         try await click(place("Instructions for the tutor", below: 20))
         let editor = try #require(window.firstResponder as? NSTextView)
@@ -267,12 +289,12 @@ struct HomeMenuTests {
         defer { window.close() }
         let suite = UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
         defer { UserDefaults().removePersistentDomain(forName: suite) }
-        try await showSettings(TutorKey(service: suite), isStudying: true, defaults: defaults)
+        try await showSettings(.study, TutorKey(service: suite), isStudying: true, defaults: defaults)
         try await holdOption(true)
         try await click(place("Finish"))
         try await holdOption(false)
         #expect(!store.isReviewFinished)
-        try await showSettings(TutorKey(service: suite), defaults: defaults)
+        try await showSettings(.study, TutorKey(service: suite), defaults: defaults)
         try await holdOption(true)
         try await click(place("Finish"))
         try await holdOption(false)

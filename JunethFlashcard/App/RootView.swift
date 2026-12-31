@@ -1,6 +1,11 @@
 import SwiftUI
 
-/// Switches between the home screen and a study session.
+extension EnvironmentValues {
+    /// True for the screen that the settings are over, which leaves the menu bar's commands to them.
+    @Entry var isUnderSettings = false
+}
+
+/// Switches between the home screen and a study session, with the settings over either.
 struct RootView: View {
     @Binding var isShowingSettings: Bool
 
@@ -8,30 +13,42 @@ struct RootView: View {
     @Environment(\.tutor) private var tutor
     @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
     @State private var session: StudySession?
-    /// Opened from the tutor, the settings start at its section.
-    @State private var isAboutTutor = false
+    /// The card that the settings start at, which is the tutor's when they're opened from its chat.
+    @State private var settingsSection = SettingsSection.general
 
     var body: some View {
-        // Read here, as the sheet would otherwise be made with what it was before.
-        let isAboutTutor = isAboutTutor
         ZStack {
-            if let session {
-                StudyView(session: session) { self.session = nil }
-                    .id(session.id)
-                    .transition(.opacity)
-            } else {
-                HomeView(studyToday: studyToday, study: study) { isShowingSettings = true }
-                    .transition(.opacity)
+            Group {
+                if let session {
+                    StudyView(session: session) { self.session = nil }
+                        .id(session.id)
+                        .transition(.opacity)
+                } else {
+                    HomeView(studyToday: studyToday, study: study) { isShowingSettings = true }
+                        .transition(.opacity)
+                }
+            }
+            // Over the rest, which stays as it was, so a session goes on where it was left.
+            .environment(\.isUnderSettings, isShowingSettings)
+            .disabled(isShowingSettings)
+            .accessibilityHidden(isShowingSettings)
+
+            if isShowingSettings {
+                SettingsView(key: tutor?.key ?? .shared, isStudying: session != nil, start: settingsSection) {
+                    (isShowingSettings, settingsSection) = (false, .general)
+                }
+                .transition(.opacity)
+                .zIndex(1)
             }
         }
         .animation(.easeOut(duration: 0.26), value: session?.id)
-        .sheet(isPresented: $isShowingSettings, onDismiss: { self.isAboutTutor = false }) {
-            SettingsView(key: tutor?.key ?? .shared, isStudying: session != nil, startsAtTutor: isAboutTutor)
-        }
+        .animation(.easeOut(duration: 0.26), value: isShowingSettings)
+        // Or what's typed would still go to a field under them.
+        .onChange(of: isShowingSettings) { if isShowingSettings { NSApp.keyWindow?.makeFirstResponder(nil) } }
         .preferredColorScheme(appearance.colorScheme)
         .environment(\.youTube, .shared)
         .environment(\.pictures, store.pictures)
-        .environment(\.showTutorSettings) { (self.isAboutTutor, isShowingSettings) = (true, true) }
+        .environment(\.showTutorSettings) { (settingsSection, isShowingSettings) = (.tutor, true) }
         .task { await store.followDays() }
     }
 

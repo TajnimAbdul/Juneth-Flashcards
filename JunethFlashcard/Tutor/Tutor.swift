@@ -43,6 +43,10 @@ final class Tutor {
         prerequisites = PrerequisiteFinder(store: store, key: key, spending: spending, gemini: gemini, claude: claude, now: now)
         conversation = Conversation(TutorChat(title: "", model: "", startedOn: now()))
         conversation.tutor = self
+        store.onRestore = { [weak self] in
+            guard let self else { return }
+            isClaudeOn = self.settings.object(forKey: Self.claudeKey) as? Bool ?? true
+        }
         prerequisites.usesClaude = { [weak self] in self?.hasClaude ?? false }
         store.chats.trim { !isToday($0) }
         // Google's terms allow what it found to be kept for two years.
@@ -53,9 +57,9 @@ final class Tutor {
 
     // MARK: Models
 
-    private static let claudeKey = "tutorClaude"
+    nonisolated static let claudeKey = "tutorClaude"
 
-    /// Whether to use the learner's Claude plan. It isn't in the backups, as the script is only on this Mac either.
+    /// Whether to use the learner's Claude plan.
     var isClaudeOn: Bool { didSet { settings.set(isClaudeOn, forKey: Self.claudeKey) } }
     /// Whether the learner can turn it on, which takes the script.
     var canHaveClaude: Bool { claude.isInPlace() }

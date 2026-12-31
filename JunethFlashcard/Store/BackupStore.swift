@@ -89,12 +89,15 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
     /// Empty and zero for the standard model and no limit.
     var tutorModel: String?
     var tutorLimit: Double?
+    /// `nil` if it was never turned on or off. On a Mac where Claude isn't set up, it does nothing.
+    var tutorClaude: Bool?
 
     init(from defaults: UserDefaults) {
         savedColors = defaults.string(forKey: SavedColors.storageKey)
         tutorPrompt = defaults.string(forKey: TutorPrompt.storageKey) ?? ""
         tutorModel = defaults.string(forKey: TutorModel.storageKey) ?? ""
         tutorLimit = defaults.double(forKey: TutorSpending.limitKey)
+        tutorClaude = defaults.object(forKey: Tutor.claudeKey) as? Bool
     }
 
     func apply(to defaults: UserDefaults) {
@@ -108,6 +111,7 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
             if value.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(value, forKey: key) }
         }
         if let tutorLimit { defaults.set(tutorLimit, forKey: TutorSpending.limitKey) }
+        if let tutorClaude { defaults.set(tutorClaude, forKey: Tutor.claudeKey) }
     }
 }
 

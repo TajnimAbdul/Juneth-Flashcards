@@ -8,6 +8,8 @@ struct DeckGrid: View {
     /// Goes in every tile's menu, along with its own choices.
     let createMenu: CreateMenu
     let open: (LibraryItem) -> Void
+    /// The settings are a deck just before the bin, which can't be moved either.
+    let openSettings: () -> Void
     /// Opens the bin, which is the last tile on the home screen and stays there.
     let openBin: () -> Void
     let finishNaming: () -> Void
@@ -45,6 +47,12 @@ struct DeckGrid: View {
                     ))
             }
             if folder == nil {
+                DeckTile(deck: store.settingsDeck, nameField: nil, progress: store.settingsReveal, open: openSettings)
+                    .contextMenu {
+                        Button("Open", systemImage: "arrow.up.forward.square", action: openSettings)
+                        Divider()
+                        createMenu
+                    }
                 BinTile(isTarget: drag?.isOverBin == true, open: openBin)
                     .contextMenu {
                         Button("Open", systemImage: "arrow.up.forward.square", action: openBin)
@@ -153,7 +161,7 @@ struct DeckGrid: View {
 
     private func hold(at point: CGPoint) {
         guard var drag, !drag.isLanding else { return }
-        let isOverBin = folder == nil && grid.frame(at: drag.order.count).contains(point)
+        let isOverBin = folder == nil && grid.frame(at: drag.order.count + 1).contains(point)
         drag.pointer = point
         drag.corner = CGPoint(x: point.x - drag.grip.width, y: point.y - drag.grip.height)
         self.drag = drag
@@ -186,8 +194,8 @@ struct DeckGrid: View {
     private func drop() {
         guard let drag, !drag.isLanding else { return }
         let target = drag.folder.flatMap { drag.order.firstIndex(of: $0) }
-        // The bin moves up into the place that's left at the end.
-        let place = grid.frame(at: drag.isOverBin ? drag.order.count - 1 : target ?? drag.order.firstIndex(of: drag.item.id) ?? 0)
+        // The bin and the settings move up into the place that's left.
+        let place = grid.frame(at: drag.isOverBin ? drag.order.count : target ?? drag.order.firstIndex(of: drag.item.id) ?? 0)
         let isGoingIn = target != nil || drag.isOverBin
         withAnimation(Motion.queue, completionCriteria: .logicallyComplete) {
             if drag.isOverBin {
@@ -307,12 +315,15 @@ struct DeckTile: View {
     var isLifted = false
     /// Shown in place of the percentage in the bin.
     var daysLeft: Int?
+    /// For the settings, whose cards have no mastery of their own.
+    var progress: Double?
     let open: () -> Void
 
     @State private var isPointerOver = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var isHovered: Bool { (isPointerOver || isLifted) && nameField == nil }
+    private var percent: String { (progress ?? deck.progress).percentText }
 
     var body: some View {
         let palette = CardPalette(deck.style, colorScheme)
@@ -339,7 +350,7 @@ struct DeckTile: View {
         .animation(Motion.hover, value: isHovered)
         .onHover { isPointerOver = $0 }
         .zIndex(isHovered ? 1 : 0)
-        .accessibilityLabel(nameField != nil ? "Name this deck" : "\(deck.title), \(counted(deck.cards.count, "card")), \(deck.progress.percentText) revealed")
+        .accessibilityLabel(nameField != nil ? "Name this deck" : "\(deck.title), \(counted(deck.cards.count, "card")), \(percent) revealed")
     }
 
     private func titleCard(_ palette: CardPalette) -> some View {
@@ -348,7 +359,7 @@ struct DeckTile: View {
                 Text(counted(deck.cards.count, "card"))
                     .foregroundStyle(palette.ink)
                 Spacer()
-                Text(daysLeft.map { "\(counted($0, "day")) left" } ?? deck.progress.percentText)
+                Text(daysLeft.map { "\(counted($0, "day")) left" } ?? percent)
                     .foregroundStyle(palette.muted)
             }
             .textStyle(.mono.face(deck.style.typeface))

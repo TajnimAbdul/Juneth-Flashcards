@@ -1,410 +1,402 @@
 import SwiftUI
 
-/// Everything the learner can set for the whole app, in one list.
+/// Everything the learner can set for the whole app, as a deck of cards, one for each section. It looks and moves like a
+/// deck that's being studied, but there's nothing to answer: Next throws the card away and brings up the one after it.
 struct SettingsView: View {
     let key: TutorKey
     /// A study session holds on to its cards, so the review and the library can't be changed under it.
     let isStudying: Bool
-    /// Whether it opens at the tutor's settings, which are last.
-    var startsAtTutor = false
-
-    @Environment(\.dismiss) private var dismiss
-
-    private static let size = CGSize(width: 680, height: 640)
-
-    var body: some View {
-        ScrollViewReader { list in
-            ScrollView { sections }
-                .topBar { header }
-                // Once it has been laid out.
-                .task { if startsAtTutor { list.scrollTo(Self.tutor, anchor: .top) } }
-        }
-        .frame(width: Self.size.width, height: Self.size.height)
-        .background(Color.surfaceCard)
-        .presentationBackground(Color.surfaceCard)
-    }
-
-    private static let tutor = "tutor"
-
-    private var sections: some View {
-        VStack(spacing: Spacing.xl) {
-            section("General") { GeneralSettings() }
-            section("Study") { StudySettings(isStudying: isStudying, close: { dismiss() }) }
-            section("Backups") { BackupSettings(isStudying: isStudying) }
-            // Last, as its box is so tall.
-            section("AI tutor") { TutorSettings(key: key) }.id(Self.tutor)
-        }
-        .padding(Spacing.lg)
-    }
-
-    private var header: some View {
-        HStack {
-            Text("Settings").textStyle(.titleLarge).foregroundStyle(Color.ink).accessibilityAddTraits(.isHeader)
-            Spacer()
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.ink)
-            }
-            .buttonStyle(QuietCircleButtonStyle(diameter: 32, fill: .ink.opacity(0.10)))
-            .keyboardShortcut(.cancelAction)
-            .help("Close")
-            .accessibilityLabel("Close")
-        }
-        .padding(.leading, Spacing.lg)
-        .padding(.trailing, Spacing.md)
-    }
-
-    private func section(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .textStyle(.titleLarge)
-                .foregroundStyle(Color.ink)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.bottom, Spacing.xs)
-            rows()
-        }
-    }
-}
-
-/// A setting's name and what it does, with its control at the end of the line. Every one but the first in a section has a line above.
-private struct SettingRow<Control: View>: View {
-    let title: String
-    var detail: String?
-    var isFirst = false
-    /// Shows the same dot as the button that opens the settings.
-    var hasProblem = false
-    @ViewBuilder let control: Control
-
-    var body: some View {
-        HStack(spacing: Spacing.lg) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Spacing.sm) {
-                    Text(title).textStyle(.labelLarge).foregroundStyle(Color.ink)
-                    if hasProblem { Circle().fill(Color.hard).frame(width: 8, height: 8).accessibilityHidden(true) }
-                }
-                if let detail {
-                    Text(detail)
-                        .textStyle(.bodySmall)
-                        .foregroundStyle(Color.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-            control
-        }
-        .padding(.vertical, Spacing.md)
-        .overlay(alignment: .top) { if !isFirst { Rectangle().fill(Color.hairline).frame(height: 1) } }
-    }
-}
-
-/// A capsule with what's chosen on it, which opens a menu of the choices.
-private struct ChoiceMenu<Choice: Hashable>: View {
-    let name: String
-    let choices: [Choice]
-    @Binding var choice: Choice
-    let title: (Choice) -> String
-
-    var body: some View {
-        Menu {
-            Picker(name, selection: $choice) {
-                ForEach(choices, id: \.self) { Text(title($0)) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
-        } label: {
-            HStack(spacing: 6) {
-                Text(title(choice))
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold)).accessibilityHidden(true)
-            }
-            .quietCapsule()
-        }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel(name)
-        .accessibilityValue(title(choice))
-    }
-}
-
-private struct GeneralSettings: View {
-    @AppStorage(Appearance.storageKey) private var appearance = Appearance.system
-
-    var body: some View {
-        SettingRow(title: "Appearance", detail: "System follows your Mac.", isFirst: true) {
-            HStack(spacing: 2) {
-                ForEach(Appearance.allCases, id: \.self) { option in
-                    let isChosen = option == appearance
-                    Button { appearance = option } label: {
-                        Text(option.name)
-                            .textStyle(.label)
-                            .foregroundStyle(Color.ink)
-                            .padding(.horizontal, 12)
-                            .frame(height: 28)
-                            .lightsUp(in: .capsule)
-                            .background(Color.ink.opacity(isChosen ? 0.14 : 0), in: .capsule)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(isChosen ? .isSelected : [])
-                }
-            }
-            .padding(2)
-            .background(Color.ink.opacity(0.06), in: .capsule)
-        }
-    }
-}
-
-private struct StudySettings: View {
-    let isStudying: Bool
     let close: () -> Void
 
     @Environment(LibraryStore.self) private var store
-    /// Finishing the review early is only for trying things out, so it's hidden until the Option key is held.
-    @State private var isOptionHeld = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.hasTrafficLights) private var hasTrafficLights
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
+
+    @State private var section: SettingsSection
+    /// Goes up with each card that's thrown.
+    @State private var turn = 0
+    @State private var thrown: Toss?
+    @State private var cardSize = CGSize.zero
+    @State private var scrolled: CGFloat = 0
+    /// True while something is being typed on the card, when Space is a letter.
+    @State private var isTyping = false
+
+    @State private var drag = CGSize.zero
+    @State private var isDragging = false
+    /// Goes back to false when a drag is cut short too, which doesn't count as ending it.
+    @GestureState private var isHeld = false
+
+    /// How much of the painting shows. It's saved once the slider has stopped, as that writes the whole library.
+    @State private var reveal: Double?
+
+    @State private var isInspectorShown = false
+    /// The inspector's button, in global coordinates.
+    @State private var inspectorButton = CGRect.zero
+    @State private var isChoosingPainting = false
+    @State private var isFocused = false
+    @State private var isPointerNearTop = false
+
+    private struct Toss: Identifiable {
+        let id = UUID()
+        let section: SettingsSection
+        let offset: CGSize
+        let size: CGSize
+        let scrolled: CGFloat
+    }
+
+    init(key: TutorKey, isStudying: Bool, start: SettingsSection = .general, close: @escaping () -> Void = {}) {
+        (self.key, self.isStudying, self.close) = (key, isStudying, close)
+        _section = State(initialValue: start)
+    }
+
+    // The same as on the study screen.
+    private static let panelWidth: CGFloat = 288
+    private static let stageInset: CGFloat = 12
+    private static let inspectorDrop = TitleBar.controlHeight + Spacing.sm
+    private static let dockHeight: CGFloat = 80
+    private static let cardClearance: CGFloat = 168
+    private static let dockAllowance: CGFloat = 360
 
     var body: some View {
-        @Bindable var store = store
-        SettingRow(title: "New cards a day", detail: "How many cards you've never rated today's review can bring up, across all decks.", isFirst: true) {
-            ChoiceMenu(name: "New cards a day", choices: NewCardLimit.choices, choice: $store.newCardLimit) { $0.name }
-        }
-        .onModifierKeysChanged(mask: .option) { _, keys in isOptionHeld = keys.contains(.option) }
-        if store.isReviewFinished || isOptionHeld {
-            SettingRow(title: "Today's review", detail: reviewDetail) {
-                // What it does shows on the home screen.
-                if store.isReviewFinished {
-                    Button { store.restoreReview(); close() } label: { Text("Restore").quietCapsule() }
-                        .buttonStyle(.plain)
-                        .disabled(isStudying || !store.canRestoreReview)
-                } else {
-                    Button { store.finishReview(); close() } label: { Text("Finish").quietCapsule() }
-                        .buttonStyle(.plain)
-                        .disabled(isStudying)
-                }
+        GeometryReader { window in screen(store.settingsDeck, in: window.size) }
+            .ignoresSafeArea()
+            // The screen under it has menus and drags of its own.
+            .contentShape(.rect)
+            .background { shortcuts }
+            .onPreferenceChange(IsTypingSetting.self) { isTyping = $0 }
+            .task(id: reveal) {
+                try? await Task.sleep(for: .milliseconds(300))
+                if !Task.isCancelled { saveReveal() }
             }
-        }
+            .onDisappear(perform: saveReveal)
     }
 
-    private var reviewDetail: String {
-        if isStudying { return "Go back to the home screen to change this." }
-        return store.isReviewFinished ? "Bring back the cards you had left." : "Stop for today. Cards you haven't got to stay due."
+    private var shownReveal: Double { reveal ?? store.settingsReveal }
+
+    private func saveReveal() {
+        if let reveal, reveal != store.settingsReveal { store.settingsReveal = reveal }
     }
-}
 
-private struct BackupSettings: View {
-    let isStudying: Bool
-
-    @Environment(LibraryStore.self) private var store
-    @State private var isChoosing = false
-
-    private var folder: BackupFolder { store.backupFolder }
-
-    var body: some View {
+    private var shortcuts: some View {
         Group {
-            SettingRow(
-                title: "Restore from backup",
-                detail: isStudying ? "Go back to the home screen to do this." : "Go back to an earlier day, or bring your library over from another Mac.",
-                isFirst: true
-            ) { open("Restore…") }
-            SettingRow(title: copyTitle, detail: copyDetail, hasProblem: folder.hasProblem) { open(folder.isChosen ? "Change…" : "Choose folder…") }
+            // One button for all that Escape does, as on the study screen.
+            Button("Escape") { if isFocused { focus(false) } else { close() } }.keyboardShortcut(.cancelAction)
+            Button("Focus mode") { focus(!isFocused) }.keyboardShortcut(".")
+            Button("Next card", action: next).keyboardShortcut(.space, modifiers: []).disabled(isTyping)
         }
-        .sheet(isPresented: $isChoosing) { BackupPicker() }
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 
-    /// Both are on the same sheet.
-    private func open(_ title: String) -> some View {
-        Button { isChoosing = true } label: { Text(title).quietCapsule() }
-            .buttonStyle(.plain)
-            .disabled(isStudying)
-    }
+    // MARK: Layers
 
-    private var copyTitle: String {
-        if folder.hasProblem { return "Backups aren't being copied" }
-        return folder.name.map { "Copied to “\($0)”" } ?? "Keep a copy in iCloud Drive"
-    }
-
-    private var copyDetail: String {
-        if folder.hasProblem { return "The last copy didn't work. Check that the folder is still there, or choose it again." }
-        return folder.isChosen ? "Once a day, and when you quit the app." : "So your cards are safe if this Mac is lost, and can move to a new one."
-    }
-}
-
-/// The learner's notes in Craft, which the tutor can read once they're connected.
-private struct CraftRow: View {
-    let craft: Craft
-    let hasClaude: Bool
-
-    @State private var link = ""
-
-    var body: some View {
-        SettingRow(title: "Craft notes", detail: detail) {
-            switch craft.state {
-            case .connected:
-                Button { craft.disconnect() } label: { Text("Disconnect").quietCapsule() }.buttonStyle(.plain)
-            case .connecting:
-                HStack(spacing: Spacing.sm) {
-                    ProgressView().controlSize(.small)
-                    Button { craft.cancel() } label: { Text("Cancel").quietCapsule() }.buttonStyle(.plain)
-                }
-            case .off, .failed:
-                HStack(spacing: Spacing.sm) {
-                    // It can be a secret, as a link may need no signing in.
-                    SecureField("Craft MCP link", text: $link, prompt: Text("Paste your MCP link"))
-                        .textFieldStyle(.plain)
-                        .labelsHidden()
-                        .font(Font(TextStyle.mono.nsFont))
-                        .foregroundStyle(Color.ink)
-                        .padding(.horizontal, 12)
-                        .frame(width: 180, height: 28)
-                        .background(Color.ink.opacity(0.06), in: .capsule)
-                        .onSubmit(connect)
-                        .accessibilityLabel("Craft MCP link")
-                    Button(action: connect) { Text("Connect").quietCapsule() }.buttonStyle(.plain).disabled(TutorPrompt.isBlank(link))
-                }
-                .fixedSize()
+    private func screen(_ deck: Deck, in window: CGSize) -> some View {
+        let palette = StudyPalette(card: CardPalette(deck.style, colorScheme, isPlain: deck.painting == nil))
+        let stage = stageFrame(in: window)
+        return ZStack(alignment: .topLeading) {
+            StudyStage(
+                painting: deck.painting,
+                blank: palette.blank,
+                frost: palette.frost,
+                opening: stage,
+                openingRadius: isFocused ? 0 : Radius.tile,
+                openingBorder: .white.opacity(isFocused ? 0 : colorScheme == .dark ? 0.12 : 0.35),
+                progress: shownReveal,
+                center: CGPoint(x: stage.midX + drag.width, y: stage.midY + drag.height)
+            ) {
+                cards(deck, in: stage, window: window)
+                credit(deck, palette, in: stage)
+            } silhouettes: {
+                silhouettes(deck, in: stage, window: window)
             }
+            controls(deck, palette, stage: stage).contentTransition(.identity)
+        }
+        .onContinuousHover { phase in
+            isPointerNearTop = if case .active(let pointer) = phase { pointer.y < 2 * TitleBar.height } else { false }
+        }
+        .sheet(isPresented: $isChoosingPainting) {
+            PaintingPicker(palette: palette) { store.setPainting($0, forDeck: deck.id) }
         }
     }
 
-    private var detail: String {
-        switch craft.state {
-        case .off: "Lets the tutor read your notes and make cards from them. In Craft, open Imagine and make an MCP connection."
-        case .connecting: "Sign in to Craft in your browser, then come back here."
-        case .connected: "Connected. The tutor can read your notes, but not change them. What it reads goes to Google\(hasClaude ? ", or to Anthropic if Claude reads it" : "")."
-        case .failed(let problem): problem
-        }
+    private func stageFrame(in window: CGSize) -> CGRect {
+        if isFocused { return CGRect(origin: .zero, size: window) }
+        return CGRect(
+            x: Self.panelWidth, y: Spacing.md,
+            width: max(0, window.width - Self.panelWidth - Spacing.md), height: max(0, window.height - 2 * Spacing.md)
+        )
     }
 
-    private func connect() {
-        guard !TutorPrompt.isBlank(link) else { return }
-        craft.connect(link)
-        link = ""
-    }
-}
+    // MARK: Cards
 
-private struct TutorSettings: View {
-    let key: TutorKey
+    @ViewBuilder private func cards(_ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
+        let room = max(200, stage.height - Self.cardClearance)
+        SettingsCard(section: section, deck: deck, key: key, isStudying: isStudying, room: room, scrolled: { scrolled = $0 }, close: close)
+            .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
+            .offset(drag)
+            .gesture(moveCard(in: stage))
+            .onChange(of: isHeld) { if !isHeld, isDragging { letGo() } }
+            .pointerStyle(isDragging ? .grabActive : .grabIdle)
+            .revealOnAppear(turn > 0)
+            .id(turn)
+            .transition(.identity)
+            .frame(maxWidth: StudyView.cardWidth, maxHeight: room)
+            .padding(.horizontal, Spacing.xl)
+            .frame(width: stage.width, height: stage.height)
+            .offset(x: stage.minX, y: stage.minY)
 
-    /// `nil` for the standard one.
-    @AppStorage(TutorPrompt.storageKey) private var prompt: String?
-    @AppStorage(TutorModel.storageKey) private var model: TutorModel?
-    /// Zero for none.
-    @AppStorage(TutorSpending.limitKey) private var limit = 0.0
-    @Environment(\.tutor) private var tutor
-    @State private var newKey = ""
-    @State private var isReplacing = false
-    @State private var problem: String?
-    @FocusState private var isWriting: Bool
-
-    private static let keyPage = URL(string: "https://aistudio.google.com/apikey")!
-
-    var body: some View {
-        SettingRow(title: "Gemini API key", detail: "From Google AI Studio, for people who are 18 or over. It's only kept in this Mac's Keychain. What you ask, and your cards, go to Google.", isFirst: true) {
-            if let ending = key.ending, !isReplacing { saved(ending) } else { field }
-        }
-        .alert("The key couldn't be changed", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
-            Button("OK") {}
-        } message: {
-            Text(problem ?? "")
-        }
-
-        // Without the script, there's no trace of Claude.
-        if let tutor, tutor.canHaveClaude {
-            @Bindable var tutor = tutor
-            SettingRow(title: "Use your Claude plan", detail: "Lets you chat with Claude, and has it work out what to know before a card, so you don't pay for Gemini. It's limited by your plan. Your cards and what you ask go to Anthropic. Only Gemini can watch videos.") {
-                Toggle("Use your Claude plan", isOn: $tutor.isClaudeOn).toggleStyle(.switch).labelsHidden()
+        if let thrown {
+            ThrownCard(direction: .right, distance: window.width) {
+                if self.thrown?.id == thrown.id { self.thrown = nil }
+            } content: {
+                SettingsCard(section: thrown.section, deck: deck, key: key, isStudying: isStudying, room: thrown.size.height, start: thrown.scrolled)
+                    // What's typed in the copy isn't being typed.
+                    .transformPreference(IsTypingSetting.self) { $0 = false }
             }
+            .id(thrown.id)
+            .transition(.identity)
+            .frame(width: thrown.size.width, height: thrown.size.height)
+            .position(x: stage.midX + thrown.offset.width, y: stage.midY + thrown.offset.height)
         }
-        if let tutor { CraftRow(craft: tutor.craft, hasClaude: tutor.hasClaude) }
-        let models = tutor?.models ?? [], chosen = TutorModel.chosen(model, from: models)
-        SettingRow(
-            title: "Default model",
-            detail: models.isEmpty ? "Add a Gemini API key to choose one." : "New chats start with it, and you can write / in a chat to change only that one. \(chosen.detail)"
-        ) {
-            if !models.isEmpty { ChoiceMenu(name: "Default model", choices: models, choice: Binding { chosen } set: { model = $0 }) { tutor?.name(of: $0) ?? $0.name } }
-        }
-        .task(id: tutor?.hasClaude) { await tutor?.learnModels() }
-        SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. Answers you stop are estimated. The free tier is free.") {
-            ChoiceMenu(name: "Monthly limit", choices: TutorSpending.limits, choice: $limit, title: TutorSpending.text)
-        }
+    }
 
-        VStack(alignment: .leading, spacing: 0) {
-            SettingRow(title: "Instructions", detail: "How the tutor should teach you. Changes are saved as you type.") {
-                Button { prompt = nil } label: { Text("Reset").quietCapsule() }
-                    .buttonStyle(.plain)
-                    .disabled(prompt == nil)
-                    .help("Go back to the instructions that came with the app")
+    /// Follows the same moves as `cards`.
+    @ViewBuilder private func silhouettes(_ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
+        silhouette(deck, cardSize)
+            .offset(drag)
+            .id(turn)
+            .transition(.identity)
+            .position(x: stage.midX, y: stage.midY)
+        if let thrown {
+            ThrownCard(direction: .right, distance: window.width, onFinish: {}) { silhouette(deck, thrown.size) }
+                .id(thrown.id)
+                .transition(.identity)
+                .position(x: stage.midX + thrown.offset.width, y: stage.midY + thrown.offset.height)
+        }
+    }
+
+    private func silhouette(_ deck: Deck, _ size: CGSize) -> some View {
+        RoundedRectangle(cornerRadius: Radius.card).fill(CardPalette(deck.style, colorScheme).background).frame(width: size.width, height: size.height)
+    }
+
+    @ViewBuilder private func credit(_ deck: Deck, _ palette: StudyPalette, in stage: CGRect) -> some View {
+        if let artwork = deck.painting, shownReveal > 0 {
+            PaintingCredit(artwork: artwork, palette: palette)
+                .environment(\.colorScheme, palette.sheetScheme)
+                .frame(maxWidth: max(120, (stage.width - Self.dockAllowance) / 2), alignment: .leading)
+                .padding(Spacing.md)
+                .frame(width: stage.width, height: stage.height, alignment: .bottomLeading)
+                .offset(x: stage.minX, y: stage.minY)
+                .opacity(isFocused ? 0 : 1)
+        }
+    }
+
+    /// The painting follows the card as it's dragged, then both spring back.
+    private func moveCard(in stage: CGRect) -> some Gesture {
+        DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .updating($isHeld) { _, isHeld, _ in isHeld = true }
+            .onChanged { value in
+                isDragging = true
+                let limit = CGSize(width: max(120, stage.width * 0.45), height: max(120, stage.height * 0.45))
+                drag = CGSize(
+                    width: min(limit.width, max(-limit.width, value.translation.width)),
+                    height: min(limit.height, max(-limit.height, value.translation.height))
+                )
             }
-            editor
-        }
+            .onEnded { _ in letGo() }
     }
 
-    private func saved(_ ending: String) -> some View {
-        HStack(spacing: Spacing.sm) {
-            Text("••••\(ending)")
-                .textStyle(.mono)
-                .foregroundStyle(Color.inkMuted)
-                .accessibilityLabel("Saved, ends in \(ending)")
-            Button { isReplacing = true } label: { Text("Replace").quietCapsule() }.buttonStyle(.plain)
-            Button { change { try key.remove() } } label: { Text("Remove").quietCapsule() }.buttonStyle(.plain)
-        }
-        .fixedSize()
+    private func letGo() {
+        isDragging = false
+        withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .interpolatingSpring(stiffness: 260, damping: 14)) { drag = .zero }
     }
 
-    private var field: some View {
-        HStack(spacing: Spacing.sm) {
-            SecureField("API key", text: $newKey, prompt: Text("Paste your key"))
-                .textFieldStyle(.plain)
-                .labelsHidden()
-                .font(Font(TextStyle.mono.nsFont))
-                .foregroundStyle(Color.ink)
-                .padding(.horizontal, 12)
-                .frame(width: 180, height: 28)
-                .background(Color.ink.opacity(0.06), in: .capsule)
-                .onSubmit(save)
-                .accessibilityLabel("API key")
-            if TutorPrompt.isBlank(newKey) {
-                if key.ending == nil {
-                    Link(destination: Self.keyPage) { Text("Get a key").quietCapsule() }
-                        .buttonStyle(.plain)
-                        .help("Opens Google AI Studio in your browser")
-                } else {
-                    Button { isReplacing = false } label: { Text("Cancel").quietCapsule() }.buttonStyle(.plain)
-                }
+    // MARK: Controls
+
+    private func controls(_ deck: Deck, _ palette: StudyPalette, stage: CGRect) -> some View {
+        ZStack(alignment: .topLeading) {
+            if isFocused {
+                exitFocusButton(palette)
+                    .environment(\.colorScheme, palette.sheetScheme)
+                    .opacity(isPointerNearTop || isVoiceOverOn ? 1 : 0)
+                    .animation(Motion.settle(0.2), value: isPointerNearTop)
+                    .padding(.trailing, Spacing.md)
+                    .frame(width: stage.width, height: TitleBar.height, alignment: .trailing)
+                    .transition(.asymmetric(
+                        insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.2)), removal: .opacity.animation(Motion.state)
+                    ))
             } else {
-                Button(action: save) { Text("Save").quietCapsule() }.buttonStyle(.plain)
+                list(deck, palette)
+                    .frame(width: Self.panelWidth)
+                    .transition(.offset(x: -Self.panelWidth))
+                if isInspectorShown { inspector(deck, palette, stage: stage) }
+                stageControls(palette)
+                    .environment(\.colorScheme, palette.sheetScheme)
+                    .padding(Self.stageInset)
+                    .frame(width: stage.width)
+                    .offset(x: stage.minX, y: stage.minY)
+                    .transition(.offset(y: -72))
             }
-        }
-        .fixedSize()
-    }
 
-    private var editor: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.field)
-        return TextEditor(text: Binding { prompt ?? TutorPrompt.standard } set: { prompt = $0 == TutorPrompt.standard ? nil : $0 })
-            .font(Font(TextStyle.bodySmall.nsFont))
-            .lineSpacing(TextStyle.bodySmall.extraLeading)
-            .foregroundStyle(Color.ink)
-            .scrollContentBackground(.hidden)
-            .focused($isWriting)
-            .padding(.horizontal, Spacing.sm)
-            .padding(.vertical, 12)
-            // Fits all of the standard ones. The box scrolls inside the list only if the learner writes more.
-            .frame(height: 700)
-            .background(Color.ink.opacity(0.04), in: shape)
-            .overlay(shape.strokeBorder(isWriting ? Color.outline : .hairline))
-            .accessibilityLabel("Instructions for the tutor")
-            // One that's been cleared would be the standard one anyway.
-            .onDisappear { if let prompt, TutorPrompt.isBlank(prompt) { self.prompt = nil } }
-    }
-
-    private func save() {
-        guard !TutorPrompt.isBlank(newKey) else { return }
-        change {
-            try key.save(newKey)
-            newKey = ""
-            isReplacing = false
+            Button(action: next) {
+                ShortcutLabel(shortcut: "space", color: palette.muted) {
+                    Text("Next").textStyle(.labelLarge.face(deck.style.typeface ?? .cardDefault))
+                        .padding(.horizontal, Spacing.lg)
+                        .frame(height: DockButtonStyle.height)
+                }
+            }
+            .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
+            .foregroundStyle(palette.text)
+            .modifier(DockGlass(tint: palette.control))
+            .environment(\.colorScheme, palette.sheetScheme)
+            .padding(.bottom, 20)
+            .frame(width: stage.width, height: stage.height, alignment: .bottom)
+            .offset(x: stage.minX, y: stage.minY)
         }
     }
 
-    private func change(_ change: () throws -> Void) {
-        do { try change() } catch { problem = error.localizedDescription }
+    /// The sections, in the place of the study queue. They stay in order, so each is always in the same place.
+    private func list(_ deck: Deck, _ palette: StudyPalette) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                HStack {
+                    Text("Settings").accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Text(counted(SettingsSection.allCases.count, "card"))
+                }
+                .textStyle(.label)
+                .foregroundStyle(palette.text.opacity(0.8))
+                VStack(spacing: QueueSlots.spacing) {
+                    ForEach(SettingsSection.allCases) { row($0, deck, palette) }
+                }
+            }
+            .padding(.horizontal, Spacing.panel)
+            .padding(.top, Spacing.sm)
+            .padding(.bottom, Spacing.panel)
+        }
+        .scrollIndicators(.never)
+        .topBar {
+            Button(action: close) { AppTitle(hoverLight: palette.hoverLight) }
+                .buttonStyle(.plain)
+                .foregroundStyle(palette.text)
+                .help("Close the settings")
+                .padding(.leading, hasTrafficLights ? TitleBar.contentInset : Spacing.panel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
+
+    private func row(_ section: SettingsSection, _ deck: Deck, _ palette: StudyPalette) -> some View {
+        let isActive = section == self.section, shape = RoundedRectangle(cornerRadius: Radius.tile)
+        return Button { withAnimation(Motion.flip(reduced: false)) { select(section) } } label: {
+            QueueRowText(card: section.card, deckTitle: deck.title, palette: palette, progress: shownReveal)
+                .lightsUp(in: shape, palette.hoverLight)
+                .background(palette.row(isActive: isActive), in: shape)
+                .overlay(shape.strokeBorder(palette.rowBorder(isActive: isActive)))
+                .shadow(color: .black.opacity(isActive ? 0.06 : 0), radius: 2, y: 1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(section.title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
+    private func inspector(_ deck: Deck, _ palette: StudyPalette, stage: CGRect) -> some View {
+        InspectorPanel(
+            card: section.card, deck: deck, palette: palette,
+            pickerRoom: stage.height - Self.stageInset - Self.inspectorDrop - Self.dockHeight,
+            toggle: inspectorButton,
+            choosePainting: { isChoosingPainting = true },
+            deleteCard: nil,
+            reveal: Binding { shownReveal } set: { reveal = $0 },
+            isHistoryShown: false, preview: nil, previewFrames: [], showHistory: { _ in }, selectVersion: { _ in },
+            close: { withAnimation(Motion.state) { isInspectorShown = false } }
+        )
+        .padding(Self.stageInset)
+        .padding(.top, Self.inspectorDrop)
+        .frame(width: stage.width, height: stage.height, alignment: .topTrailing)
+        .offset(x: stage.minX, y: stage.minY)
+        .transition(.opacity)
+    }
+
+    private func stageControls(_ palette: StudyPalette) -> some View {
+        HStack {
+            Button(action: close) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 13, weight: .semibold))
+                    .glassCircle(TitleBar.controlHeight, tint: palette.control, hoverLight: palette.hoverLight)
+            }
+            .help("Close the settings")
+            .accessibilityLabel("Close settings")
+            Spacer(minLength: Spacing.md)
+            HStack(spacing: 0) {
+                Button { focus(true) } label: { icon("viewfinder", shortcut: "⌘.", palette) }
+                    .help("Enter focus mode")
+                    .accessibilityLabel("Enter focus mode")
+                Button { withAnimation(Motion.state) { isInspectorShown.toggle() } } label: {
+                    icon("slider.horizontal.3", palette, isSelected: isInspectorShown)
+                }
+                .accessibilityAddTraits(isInspectorShown ? .isSelected : [])
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { inspectorButton = $0 }
+                .help(isInspectorShown ? "Hide inspector" : "Show inspector")
+                .accessibilityLabel(isInspectorShown ? "Hide inspector" : "Show inspector")
+            }
+            .glassEffect(.regular.tint(palette.control).interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(palette.text)
+    }
+
+    private func icon(_ symbol: String, shortcut: String? = nil, _ palette: StudyPalette, isSelected: Bool = false) -> some View {
+        ShortcutLabel(shortcut: shortcut, color: palette.muted) {
+            Image(systemName: symbol).font(.system(size: 14, weight: .medium)).frame(width: 46, height: TitleBar.controlHeight)
+        }
+        .lightsUp(in: .capsule, palette.hoverLight, inset: 3)
+        .background { if isSelected { Capsule().fill(palette.controlSelected).padding(3) } }
+        .contentShape(.rect)
+    }
+
+    private func exitFocusButton(_ palette: StudyPalette) -> some View {
+        Button { focus(false) } label: {
+            ShortcutLabel(shortcut: "⌘.", color: palette.muted) {
+                Label("Exit focus", systemImage: "arrow.down.right.and.arrow.up.left")
+                    .textStyle(.labelSmall)
+                    .foregroundStyle(palette.text)
+                    .padding(.horizontal, Spacing.md)
+                    .frame(height: 30)
+            }
+            .glassCapsule(tint: palette.control, hoverLight: palette.hoverLight)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: Actions
+
+    private func focus(_ isFocused: Bool) {
+        withAnimation(.smooth(duration: 0.35)) {
+            self.isFocused = isFocused
+            if isFocused { isInspectorShown = false }
+        }
+    }
+
+    /// The same card stays on the stage, with something else on it, as when one is chosen in the study queue.
+    private func select(_ section: SettingsSection) {
+        stopTyping()
+        scrolled = 0
+        self.section = section
+    }
+
+    /// Throws the card off to the right, and the next one settles in its place.
+    private func next() {
+        stopTyping()
+        thrown = Toss(section: section, offset: drag, size: cardSize, scrolled: scrolled)
+        (drag, isDragging, scrolled) = (.zero, false, 0)
+        withAnimation(Motion.queue) {
+            section = section.next
+            turn += 1
+        }
+    }
+
+    /// Whatever is typed on a card is kept as it leaves.
+    private func stopTyping() { if isTyping { NSApp.keyWindow?.makeFirstResponder(nil) } }
 }

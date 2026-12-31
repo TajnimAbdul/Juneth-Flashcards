@@ -14,6 +14,7 @@ struct HomeView: View {
     @Environment(\.tutor) private var tutor
     @State private var openFolderID: Folder.ID?
     /// The deck or folder whose name is being typed.
+    @Environment(\.isUnderSettings) private var isUnderSettings
     @State private var naming: Naming?
     @State private var searchText = ""
     @State private var isTypingSearch = false
@@ -66,10 +67,7 @@ struct HomeView: View {
                     )
                 }
 
-            SettingsButton {
-                finishNaming()
-                openSettings()
-            }
+            SettingsButton(open: showSettings)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                 .padding(Spacing.lg)
 
@@ -79,7 +77,7 @@ struct HomeView: View {
         .contextMenu { createMenu }
         .draggedTileOnTop()
         .ignoresSafeArea()
-        .focusedSceneValue(\.homeActions, actions)
+        .focusedSceneValue(\.homeActions, isUnderSettings ? nil : actions)
         .sheet(isPresented: $isChoosingBackup) { BackupPicker() }
         .onDisappear(perform: finishNaming)
         // Claude can delete the folder that's open.
@@ -198,6 +196,11 @@ struct HomeView: View {
         }
     }
 
+    private func showSettings() {
+        finishNaming()
+        openSettings()
+    }
+
     private func restoreFromBackup() {
         finishNaming()
         isChoosingBackup = true
@@ -283,6 +286,7 @@ struct HomeView: View {
             naming: $naming,
             createMenu: createMenu,
             open: open,
+            openSettings: showSettings,
             openBin: { open(folder: Folder.recentlyDeleted.id) },
             finishNaming: finishNaming,
             cancelNaming: cancelNaming,
