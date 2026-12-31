@@ -127,6 +127,21 @@ struct ClaudeTests {
         #expect(TutorModel.helium.name(as: "gemini-4.1-helium") == "Gemini 4.1 Helium" && TutorModel.opus.name(as: "claude-opus-5-6") == "Claude Opus 5.6")
     }
 
+    /// Google's own list, which is what the `/` menu shows for the model in use.
+    @Test func geminisModelsHaveGooglesLevels() throws {
+        let kit = try TutorKit(FakeGemini()), conversation = kit.tutor.conversation
+        for (model, levels, standard) in [
+            (.carbon, [.low, .medium, .high], .medium),
+            (.neon, [.low, .medium, .high, .xhigh], .high),
+            (.hydrogen, [.low, .medium, .high, .xhigh], .high),
+            (.helium, [.minimal, .low, .medium, .high, .xhigh], .high)
+        ] as [(TutorModel, [ThinkingLevel], ThinkingLevel)] {
+            conversation.use(model)
+            #expect(conversation.levels == levels && conversation.level == standard, "\(model)")
+            #expect(ChatCommand.list(of: .thinking, kit.tutor.models, conversation.levels) == [.back(.thinking)] + levels.map(ChatCommand.level), "\(model)")
+        }
+    }
+
     @Test func geminisLevelIsSentToo() async throws {
         let kit = try TutorKit(FakeGemini(.says("Hi."), .says("Hey."), .says("Yo.")))
         func sent() -> Value? { kit.server.requests.last?.body.objectValue?["generation_config"] }
