@@ -48,15 +48,30 @@ extension TypingTests {
             try await settle()
         }
 
+        /// In the window's own coordinates.
+        var slider: CGRect? {
+            func find(_ element: Any) -> CGRect? {
+                guard let element = element as? NSObject else { return nil }
+                func value(_ key: String) -> Any? { element.responds(to: Selector((key))) ? element.value(forKey: key) : nil }
+                if value("accessibilityRole") as? String == NSAccessibility.Role.slider.rawValue { return (value("accessibilityFrame") as? NSValue)?.rectValue }
+                return (value("accessibilityChildren") as? [Any])?.lazy.compactMap(find).first
+            }
+            return window.contentView.flatMap(find).map(window.convertFromScreen)
+        }
+
+        func mouse(_ type: NSEvent.EventType, at point: CGPoint) throws {
+            NSApp.postEvent(try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
+            )), atStart: false)
+        }
+
         func click(_ label: String, _ location: SourceLocation = #_sourceLocation) async throws {
             #expect(await becomes { self.find(label) != nil }, "\(label) isn't there", sourceLocation: location)
             try await settle(350)
             let frame = window.convertFromScreen(try #require(find(label), sourceLocation: location).frame)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                NSApp.postEvent(try #require(NSEvent.mouseEvent(
-                    with: type, location: CGPoint(x: frame.midX, y: frame.midY), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
-                )), atStart: false)
+                try mouse(type, at: CGPoint(x: frame.midX, y: frame.midY))
                 try await settle(40)
             }
             try await settle(200)
@@ -116,6 +131,25 @@ extension TypingTests {
         try await screen.settle(400)
         try await screen.press("\u{1B}", code: 53)
         #expect(await screen.becomes { screen.find("Show inspector") != nil } && !screen.hasClosed)
+    }
+
+    @Test func theSliderIsDraggedWithTheInspectorOpen() async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen()
+        defer { screen.window.close() }
+        try await screen.click("Show inspector")
+        #expect(await screen.becomes { screen.slider != nil })
+        try await screen.settle(300)
+        let slider = try #require(screen.slider), y = slider.midY
+        let points = [0.02, 0.2, 0.4, 0.6].map { CGPoint(x: slider.minX + slider.width * $0, y: y) }
+        for (index, point) in points.enumerated() {
+            try screen.mouse(index == 0 ? .leftMouseDown : .leftMouseDragged, at: point)
+            try await screen.settle(60)
+        }
+        try screen.mouse(.leftMouseUp, at: points[3])
+        try await screen.settle(600)
+        #expect(screen.find("Hide inspector") != nil)
+        #expect(abs(screen.kit.store.settingsReveal - 0.6) < 0.06, "\(screen.kit.store.settingsReveal)")
     }
 
     /// Only the cards, as pictures have no glass in them.

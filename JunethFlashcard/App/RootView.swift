@@ -15,6 +15,9 @@ struct RootView: View {
     @State private var session: StudySession?
     /// The card that the settings start at, which is the tutor's when they're opened from its chat.
     @State private var settingsSection = SettingsSection.general
+    /// True once the settings have come up. What's under them can't be used then, which dims it, so not while it still shows.
+    @State private var isCovered = false
+    private static let fade = 0.26
 
     var body: some View {
         ZStack {
@@ -30,7 +33,7 @@ struct RootView: View {
             }
             // Over the rest, which stays as it was, so a session goes on where it was left.
             .environment(\.isUnderSettings, isShowingSettings)
-            .disabled(isShowingSettings)
+            .disabled(isCovered)
             .accessibilityHidden(isShowingSettings)
 
             if isShowingSettings {
@@ -41,10 +44,17 @@ struct RootView: View {
                 .zIndex(1)
             }
         }
-        .animation(.easeOut(duration: 0.26), value: session?.id)
-        .animation(.easeOut(duration: 0.26), value: isShowingSettings)
+        .animation(.easeOut(duration: Self.fade), value: session?.id)
+        .animation(.easeOut(duration: Self.fade), value: isShowingSettings)
         // Or what's typed would still go to a field under them.
         .onChange(of: isShowingSettings) { if isShowingSettings { NSApp.keyWindow?.makeFirstResponder(nil) } }
+        .task(id: isShowingSettings) {
+            if isShowingSettings { try? await Task.sleep(for: .seconds(Self.fade)) }
+            guard !Task.isCancelled else { return }
+            var atOnce = Transaction()
+            atOnce.disablesAnimations = true
+            withTransaction(atOnce) { isCovered = isShowingSettings }
+        }
         .preferredColorScheme(appearance.colorScheme)
         .environment(\.youTube, .shared)
         .environment(\.pictures, store.pictures)

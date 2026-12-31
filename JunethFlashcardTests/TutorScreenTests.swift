@@ -330,6 +330,7 @@ extension TypingTests {
         #expect(await screen.becomes { screen.find("Show prerequisites") != nil })
         try await screen.settle(400)
         try check("Show prerequisites", try row(at: 200))
+        _ = try Snapshot.draw(screen.window, name: "queue-new")
         #expect(screen.find("Undo rating") == nil && screen.find(first) != nil)
         try await screen.press(" ", code: 49)
         try await screen.settle(700)
@@ -339,6 +340,7 @@ extension TypingTests {
         #expect(await screen.becomes { screen.find("Undo rating") != nil })
         try await screen.settle(400)
         for button in ["Undo rating", "Show prerequisites"] { try check(button, try row(at: 205)) }
+        _ = try Snapshot.draw(screen.window, name: "queue-undo")
     }
 
     @Test func theChatIsWide() {

@@ -44,6 +44,8 @@ struct SettingsCard: View {
                             .environment(\.settingsLook, SettingsLook(palette, face, appScheme: colorScheme))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // It scrolls out at the card's own edge, so it shows that there's more.
+                    .padding(.bottom, Spacing.card)
                 }
                 .scrollPosition($scroll)
                 .scrollBounceBehavior(.basedOnSize)
@@ -54,7 +56,7 @@ struct SettingsCard: View {
             .transition(.opacity)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(Spacing.card)
+        .padding([.horizontal, .top], Spacing.card)
         // Its controls go by the card, which can be dark while the app is light.
         .environment(\.colorScheme, palette.isLightOnDark ? .dark : .light)
         .clipShape(.rect(cornerRadius: Radius.card))
@@ -66,8 +68,8 @@ struct SettingsCard: View {
         .accessibilityLabel("\(section.title) settings")
     }
 
-    /// What's around the part that scrolls.
-    private static let header: CGFloat = 2 * Spacing.card + Spacing.lg + 22
+    /// What's above the part that scrolls.
+    private static let header: CGFloat = Spacing.card + Spacing.lg + 22
 
     @ViewBuilder private var rows: some View {
         switch section {

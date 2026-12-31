@@ -22,7 +22,7 @@ enum ChatTypeset {
         let parts = isSaid ? ChatMarkdown.saidParts(of: markdown) : ChatMarkdown.parts(of: markdown)
         for (index, part) in parts.enumerated() {
             let isLast = index == parts.count - 1
-            result.append(set(part, look, before: isLast ? nil : parts[index + 1]))
+            result.append(set(part, look, before: isLast ? nil : parts[index + 1], isSaid: isSaid))
         }
         // The last line's own break would leave room under it.
         if !hasLinks {
@@ -38,7 +38,7 @@ enum ChatTypeset {
 
     // MARK: Parts
 
-    private static func set(_ part: ChatMarkdown.Part, _ look: ChatLook, before next: ChatMarkdown.Part?) -> NSAttributedString {
+    private static func set(_ part: ChatMarkdown.Part, _ look: ChatLook, before next: ChatMarkdown.Part?, isSaid: Bool = false) -> NSAttributedString {
         switch part {
         case .heading(let level, let spans):
             return line(spans, look.heading(level), look, spacing: 4, above: 5)
@@ -55,7 +55,7 @@ enum ChatTypeset {
             block.setWidth(gap, type: .absoluteValueType, for: .margin, edge: .maxY)
             return line(spans, look.body, look, ink: look.faded, spacing: 0, blocks: [block])
         case .code(let code):
-            let block = RoundedBlock(look.codeBack.nsColor)
+            let block = RoundedBlock((isSaid ? look.saidCodeBack : look.codeBack).nsColor)
             block.setContentWidth(100, type: .percentageValueType)
             block.setWidth(10, type: .absoluteValueType, for: .padding)
             block.setWidth(gap, type: .absoluteValueType, for: .margin, edge: .maxY)

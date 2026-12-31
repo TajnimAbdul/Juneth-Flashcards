@@ -59,6 +59,8 @@ struct ChatLook {
 
     // Solid, as they're drawn outside SwiftUI.
     var codeBack: RGB { sheet.mixed(with: ink, 0.07) }
+    /// The same in the learner's own bubble, which is as dark as that already.
+    var saidCodeBack: RGB { sheet.mixed(with: ink, 0.16) }
     var line: RGB { sheet.mixed(with: ink, 0.18) }
     var faded: RGB { ink.mixed(with: back, 0.4) }
     var link: RGB { scheme == .dark ? RGB(0x8AB4FF) : RGB(0x1F5FD1) }
