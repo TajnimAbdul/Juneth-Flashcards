@@ -34,6 +34,9 @@ struct RootView: View {
             // Over the rest, which stays as it was, so a session goes on where it was left.
             .environment(\.isUnderSettings, isShowingSettings)
             .disabled(isCovered)
+            // It has menus and drags of its own. A shape over all of the settings would stop them too, but in the title bar,
+            // macOS then keeps the clicks on the settings' buttons.
+            .allowsHitTesting(!isShowingSettings)
             .accessibilityHidden(isShowingSettings)
 
             if isShowingSettings {

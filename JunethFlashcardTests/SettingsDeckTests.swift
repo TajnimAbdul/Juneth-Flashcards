@@ -11,21 +11,56 @@ extension TypingTests {
         private final class KeyWindow: NSPanel {
             override var isKeyWindow: Bool { true }
             override var canBecomeKey: Bool { false }
+            /// Where SwiftUI is told that the pointer is, which it asks before it takes anything as a hover.
+            var pointer: CGPoint?
+            override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
+            private var realMouse: Any?
+
+            /// Or the real pointer could end a hover as it moves.
+            func ignoreRealMouse() {
+                realMouse = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] in
+                    $0.window === self ? nil : $0
+                }
+            }
+
+            override func close() {
+                realMouse.map(NSEvent.removeMonitor)
+                realMouse = nil
+                super.close()
+            }
+        }
+
+        /// The app's own screen, with the settings open.
+        private struct Opened: View {
+            let closed: () -> Void
+            @State private var isShowingSettings = true
+            var body: some View { RootView(isShowingSettings: $isShowingSettings).onChange(of: isShowingSettings) { closed() } }
         }
 
         let kit: TutorKit
-        let window: NSWindow
+        var window: NSWindow { panel }
+        private let panel: KeyWindow
         private(set) var hasClosed = false
 
-        init(_ start: SettingsSection = .general, scheme: ColorScheme = .light, set: (LibraryStore) -> Void = { _ in }) async throws {
+        /// - Parameter inApp: Over the home screen, with the app's title bar.
+        init(_ start: SettingsSection = .general, scheme: ColorScheme = .light, inApp: Bool = false, set: (LibraryStore) -> Void = { _ in }) async throws {
             FontLibrary.registerBundledFonts()
             kit = try TutorKit(FakeGemini())
             set(kit.store)
-            window = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 900), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+            panel = KeyWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 900), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-            window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, start: start) { [weak self] in self?.hasClosed = true }
-                .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
+            if inApp {
+                // It notes whether the pointer is inside as the view is put in, and ignores every move until it is.
+                panel.pointer = CGPoint(x: 1, y: 1)
+                panel.ignoreRealMouse()
+                (window.titlebarAppearsTransparent, window.titleVisibility) = (true, .hidden)
+                window.contentView = NSHostingView(rootView: Opened { [weak self] in self?.hasClosed = true }.standardTitleBar()
+                    .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
+            } else {
+                window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, start: start) { [weak self] in self?.hasClosed = true }
+                    .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
+            }
             window.orderBack(nil)
             NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
             try await settle(300)
@@ -64,6 +99,32 @@ extension TypingTests {
                 with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
             )), atStart: false)
+        }
+
+        /// As in `HomeMenuTests`. Nothing is hovered over in a window that's under another.
+        func hover(_ point: CGPoint) async throws {
+            window.orderFrontRegardless()
+            try await settle(100)
+            panel.pointer = point
+            window.contentView?.mouseMoved(with: try #require(NSEvent.mouseEvent(
+                with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            )))
+            try await settle(300)
+        }
+
+        /// What a right-click there would open.
+        func menu(at point: CGPoint) throws -> NSMenu? {
+            let event = try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ))
+            var view = window.contentView?.superview?.hitTest(point)
+            while let here = view {
+                if let menu = here.menu(for: event) { return menu }
+                view = here.superview
+            }
+            return nil
         }
 
         func click(_ label: String, _ location: SourceLocation = #_sourceLocation) async throws {
@@ -150,6 +211,39 @@ extension TypingTests {
         try await screen.settle(600)
         #expect(screen.find("Hide inspector") != nil)
         #expect(abs(screen.kit.store.settingsReveal - 0.6) < 0.06, "\(screen.kit.store.settingsReveal)")
+    }
+
+    /// As in the app, over the home screen and in a window with its title bar, which keeps clicks on anything but a control.
+    @Test(arguments: ["Close settings", AppInfo.shortName]) func theButtonsInTheTitleBarWorkOverTheHomeScreen(closing button: String) async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen(inApp: true)
+        defer { screen.window.close() }
+        try await screen.settle(600)
+        try await screen.click("Show inspector")
+        #expect(await screen.becomes { screen.find("Hide inspector") != nil })
+        try await screen.click("Enter focus mode")
+        #expect(await screen.becomes { screen.find("Show inspector") == nil })
+        // It's only there while the pointer is near the top.
+        try await screen.hover(CGPoint(x: 1200, y: 860))
+        try await screen.click("Exit focus")
+        #expect(await screen.becomes { screen.find("Show inspector") != nil })
+        try await screen.settle(500)
+        try await screen.click(button)
+        #expect(await screen.becomes { screen.hasClosed })
+    }
+
+    @Test func theHomeScreensMenuStaysAwayUntilTheSettingsClose() async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen(inApp: true)
+        defer { screen.window.close() }
+        try await screen.settle(600)
+        // Below the rows, on the stage beside the card, and in the gap around the stage.
+        let points = [CGPoint(x: 144, y: 150), CGPoint(x: 310, y: 450), CGPoint(x: 1294, y: 450)]
+        for point in points { #expect(try screen.menu(at: point) == nil, "\(point)") }
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.hasClosed })
+        try await screen.settle(600)
+        for point in points { #expect(try screen.menu(at: point) != nil, "\(point)") }
     }
 
     /// Only the cards, as pictures have no glass in them.

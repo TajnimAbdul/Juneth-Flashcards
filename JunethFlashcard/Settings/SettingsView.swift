@@ -62,8 +62,6 @@ struct SettingsView: View {
     var body: some View {
         GeometryReader { window in screen(store.settingsDeck, in: window.size) }
             .ignoresSafeArea()
-            // The screen under it has menus and drags of its own.
-            .contentShape(.rect)
             .background { shortcuts }
             .onPreferenceChange(IsTypingSetting.self) { isTyping = $0 }
             .task(id: reveal) {
@@ -241,13 +239,9 @@ struct SettingsView: View {
             }
 
             Button(action: next) {
-                ShortcutLabel(shortcut: "space", color: palette.muted) {
-                    Text("Next").textStyle(.labelLarge.face(deck.style.typeface ?? .cardDefault))
-                        .padding(.horizontal, Spacing.lg)
-                        .frame(height: DockButtonStyle.height)
-                }
+                Text("Next").textStyle(.labelLarge.face(deck.style.typeface ?? .cardDefault))
             }
-            .buttonStyle(DockButtonStyle(padding: 0, hoverLight: palette.hoverLight))
+            .buttonStyle(DockButtonStyle(padding: Spacing.lg, hoverLight: palette.hoverLight))
             .foregroundStyle(palette.text)
             .modifier(DockGlass(tint: palette.control))
             .environment(\.colorScheme, palette.sheetScheme)
