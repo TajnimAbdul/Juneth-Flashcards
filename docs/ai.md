@@ -211,7 +211,7 @@ Above 20 cards, it first shows the topics and how many cards there would be.
 
 ## 7. Settings
 
-One scrolling list, without a sidebar, as the user asked. Its sections are General, Study, Backups and AI tutor, and it holds everything the old settings menu did.
+A deck of cards, as the user asked, which took the place of one scrolling list. Its cards are General, Study, Backups and AI, and it holds everything the old settings menu did.
 
 - **Gemini API key.** Each learner enters their own. It must never reach GitHub.
 - **System prompt.** The learner can edit the tutoring part, and reset it. The rules for card format, deleting and hidden answers are fixed.
@@ -311,7 +311,7 @@ Tried on 12 new cards and a sample deck of 30, on the user's Mac:
 The user was asleep, so these were chosen without asking. Change any of them.
 
 1. **The chat is on the home screen too**, for making cards. It isn't about a card there, so it has a button for a new chat.
-2. **⌘J** opens and closes it. The card moves over to make room, unless the window is too narrow.
+2. **⌘J** opens and closes it. It comes with focus mode, and the card moves over to make room, unless the window is too narrow. Escape closes it whatever else is open, unless a card is being written on. ⌘Return sends.
 3. **Google keeps nothing.** Every request has `store` off, so the whole chat is sent each time.
 4. **Google Search is tried first, and left out for a day if Gemini refuses it**, as it does on the free tier. So there's no setting for it.
 5. **Links are checked.** YouTube is asked whether a video is there. Any other link only stays if it comes from a search, the card or the learner. It isn't opened to check, as a page could be made to carry off what's on the cards.
@@ -322,7 +322,7 @@ The user was asleep, so these were chosen without asking. Change any of them.
 10. **An earlier day's chat can be read but not carried on**, and Gemini's own steps are deleted from it.
 11. **Costs leave out Google searches**, as Google gives 5,000 a month before charging, and doesn't say how many are left.
 
-The user asked for this afterwards: a `/` in the box opens the card editor's menu with only Usage, File and the models. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
+The user asked for this afterwards: a `/` in the box opens the card editor's menu with Usage, File, and a list behind an arrow for Thinking, Anthropic and Google. Models show their version: Gemini's is in the name that Google's API has for it, except for Gemini Helium, which has none, and Claude Code says what `sonnet` and `opus` stand for now. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
 
 ## 10. Claude, by the learner's own plan
 
@@ -361,7 +361,7 @@ The user was away, so these were chosen without asking. Change any of them.
 3. **It never switches by itself.** When Claude can't answer, the chat says why and offers Gemini. That switches only this chat, and to Helium. Without a Gemini key, it isn't offered. Only if the learner turns Claude off themselves does a chat with Claude go on with the model that new chats have, and it shows that model from then on. Turned on again before that, Claude has the chat back.
 4. **The logos** in the menu and on the button show what Claude's models are named after, as the user asked afterwards: a single note for a sonnet, which is Italian for a little song, and three notes for an opus, a great work. Gemini's keep their element's symbol.
 5. **Links** only stay if they were in what a search gave, or come from the card or the learner. There's no list of sources under the answer, as Claude puts them in it.
-6. **Effort** is left at what Claude Code has for each model.
+6. **Effort** can be chosen for each chat, as the user asked afterwards. Until then it's medium, which is what Anthropic has as the standard for both models. Prerequisites are left at what Claude Code has. The script takes only the levels that Claude Code does. A copy of it from before there were levels goes on working, but then there are none to choose.
 7. **The answer is a tool.** Prerequisites have to come back in a certain form, so Claude is given one tool that takes it. Once it's filled in, Claude Code is stopped.
 
 ### Why there's no Haiku

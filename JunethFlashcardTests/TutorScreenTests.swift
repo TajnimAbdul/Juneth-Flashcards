@@ -108,21 +108,10 @@ struct TutorPictureTests {
         let (kit, _) = try kit()
         kit.tutor.spending.add(1.37, on: .now)
         kit.settings.set(5.0, forKey: TutorSpending.limitKey)
-        let view = SettingsView(key: kit.key, isStudying: false, start: .tutor).environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings)
-        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 860), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-        FontLibrary.registerBundledFonts()
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        window.contentView = NSHostingView(rootView: view)
-        window.orderBack(nil)
-        defer { window.close() }
-        try await Task.sleep(for: .milliseconds(500))
-        func find(_ view: NSView) -> NSScrollView? { view as? NSScrollView ?? view.subviews.lazy.compactMap(find).first }
-        let scroll = try #require(window.contentView.flatMap(find))
-        scroll.contentView.scroll(to: CGPoint(x: 0, y: 560))
-        scroll.reflectScrolledClipView(scroll.contentView)
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(try Snapshot.draw(window, name: "settings-\(scheme == .dark ? "dark" : "light")").colors > 4)
+        // The card without the stage around it, as pictures have no glass in them. It starts further down, at the limit.
+        let view = SettingsCard(section: .tutor, deck: SettingsDeck().deck, key: kit.key, isStudying: false, room: 580, start: 300)
+            .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings).padding(30)
+        #expect(try await Snapshot.draw(view, CGSize(width: 730, height: 640), scheme, name: "settings").colors > 4)
     }
 
     /// The whole study screen, with the chat beside the card.

@@ -50,7 +50,7 @@ The tutor is a chat that opens beside the card you're on. It sees the card, and 
 - **It works on your cards.** Ask it to make cards from a topic, your notes or a YouTube video. It asks before it deletes anything.
 - **It reads your work.** Paste in a photo of a proof, and it goes through it line by line.
 
-It's off until you give it a Gemini API key of your own, from [Google AI Studio](https://aistudio.google.com/apikey). You have to be 18 or over for one. Paste it in under **AI tutor** in the settings (⌘,). Google has a free tier, and charges for use beyond it, so each chat shows about what it costs at the paid prices, and you can set a limit for the month. The key is kept in your Mac's Keychain. Your messages, and the cards and notes the tutor needs for them, go to Google.
+It's off until you give it a Gemini API key of your own, from [Google AI Studio](https://aistudio.google.com/apikey). You have to be 18 or over for one. Paste it in on the **AI** card in the settings (⌘,). Google has a free tier, and charges for use beyond it, so each chat shows about what it costs at the paid prices, and you can set a limit for the month. The key is kept in your Mac's Keychain. Your messages, and the cards and notes the tutor needs for them, go to Google.
 
 ## Use it with Claude
 
