@@ -444,6 +444,27 @@ extension TypingTests {
         #expect(next.answer.hop == nil)
     }
 
+    /// What is drawn while the tutor thinks turns into the answer, and leaves it as any other.
+    @Test func theThinkingTurnsIntoTheAnswer() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), server = FakeGemini(), kit = try TutorKit(server, store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor), content = screen.window.contentView!
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        #expect(views(PaintLayer.PaintView.self, in: content).isEmpty)
+        server.add(.says("It visits every vertex once, ", "and every edge twice.", pause: .milliseconds(150)))
+        kit.tutor.conversation.draft = "How long does it take?"
+        kit.tutor.conversation.send(hasSeenAnswer: false)
+        #expect(await screen.becomes { screen.find("The tutor is thinking") != nil && views(PaintLayer.PaintView.self, in: content).count == 1 })
+        #expect(await screen.becomes { views(ChatText.AnswerView.self, in: content).first?.paint != nil })
+        #expect(screen.find("The tutor is thinking") == nil && views(PaintLayer.PaintView.self, in: content).count == 1)
+        let height = try #require(views(ChatText.AnswerView.self, in: content).first).frame.height
+        #expect(await screen.becomes { views(PaintLayer.PaintView.self, in: content).isEmpty })
+        let answer = try #require(views(ChatText.AnswerView.self, in: content).first)
+        #expect(answer.paint == nil && answer.string == "It visits every vertex once, and every edge twice." && answer.frame.height == height)
+    }
+
     /// It's only for trying it out.
     @Test func holdingControlShowsAButtonForTheRightAnswer() async throws {
         defer { window.close() }

@@ -34,6 +34,10 @@ struct TutorPanel: View {
     @State private var places = ChatPlaces()
     /// The letters that hop, and the right answer they're for.
     @State private var hop: (answer: TutorChat.Message.ID, letters: LetterHop)?
+    /// How each answer is thought about.
+    @State private var styles = ThinkingStyles()
+    /// What becomes of that as the answer comes, and the message it's an answer to.
+    @State private var spread: (message: TutorChat.Message.ID, paint: PaintSpread)?
     /// Seeing a right answer without giving one is only for trying it out, so its button is hidden until the Control key is held.
     @State private var isControlHeld = false
     /// When the learner last chose between two cards.
@@ -94,6 +98,9 @@ struct TutorPanel: View {
         .foregroundStyle(look.text)
         // Changed in the settings, which are over the chat.
         .onChange(of: TutorModel.chosen(model, from: tutor.models)) { conversation.catchUp() }
+        .onChange(of: Start(chat: conversation.id, isWritten: !conversation.reply.isEmpty)) { old, new in
+            if new.isWritten, !old.isWritten, new.chat == old.chat { spreadPaint() }
+        }
         // Another chat may have had one before.
         .onChange(of: Praise(chat: conversation.id, message: conversation.rightAnswer)) { old, new in
             if let message = new.message, new.chat == old.chat { praise(message) }
@@ -103,7 +110,7 @@ struct TutorPanel: View {
         .onChange(of: conversation.id) {
             selection = nil
             launch = nil
-            hop = nil
+            (hop, spread) = (nil, nil)
             isListShown = false
             commands.close()
             equations.close()
@@ -117,6 +124,7 @@ struct TutorPanel: View {
         }
         .onAppear { tutor.closePopup = { [commands, equations] in Self.closePopup(commands, equations) } }
         .onDisappear { equations.close() }
+        .onAppear(perform: PaintBrush.prepare)
         .onModifierKeysChanged(mask: .control) { _, keys in isControlHeld = keys.contains(.control) }
         .task(id: tutor.hasClaude) { await tutor.learnModels() }
         .accessibilityElement(children: .contain)
@@ -124,6 +132,30 @@ struct TutorPanel: View {
     }
 
     private var lastSaid: TutorChat.Message? { conversation.chat.messages.last { $0.sender == .you } }
+
+    private struct Start: Equatable {
+        let chat: TutorChat.ID
+        let isWritten: Bool
+    }
+
+    /// What was drawn while the tutor was thinking becomes the first line of what it says.
+    private func spreadPaint() {
+        guard !reduceMotion, let message = conversation.chat.messages.last?.id else { return }
+        let paint = PaintSpread(styles.style(for: message), start: CACurrentMediaTime(), colors: look.shades.map(\.nsColor))
+        spread = (message, paint)
+        Task {
+            try? await Task.sleep(for: .seconds(PaintSpread.duration + 0.3))
+            if spread?.paint === paint { spread = nil }
+        }
+    }
+
+    /// Whether this is the tutor's answer to a message. `nil` is the one that's being written.
+    private func isAnswer(_ id: TutorChat.Message.ID?, to message: TutorChat.Message.ID) -> Bool {
+        let messages = conversation.chat.messages
+        guard let id else { return messages.last?.id == message }
+        guard let place = messages.firstIndex(where: { $0.id == message }) else { return false }
+        return messages.indices.contains(place + 1) && messages[place + 1].id == id
+    }
 
     private struct Praise: Equatable {
         let chat: TutorChat.ID
@@ -236,14 +268,11 @@ struct TutorPanel: View {
                 duplicates(of: nil)
                 if !conversation.notes.isEmpty { DoneList(notes: conversation.notes, look: look) }
                 // Its links haven't been checked yet.
-                if !conversation.reply.isEmpty {
-                    let hop = hop?.answer == conversation.chat.messages.last?.id ? hop?.letters : nil
-                    ChatText(markdown: conversation.reply, look: look, hasLinks: false, hop: hop).padding(.vertical, hop == nil ? 0 : -LetterHop.room)
-                }
+                if !conversation.reply.isEmpty { said(conversation.reply, id: nil) { _ in } }
                 if !conversation.plan.isEmpty { PlanBox(plan: conversation.plan, look: look, agree: nil) }
                 if let question = conversation.question { DeleteQuestion(question: question, look: look) { conversation.decide($0) } }
                 switch conversation.state {
-                case .thinking: if conversation.question == nil { ThinkingDots(look: look, activity: conversation.activity).fadesIn(after: launch) }
+                case .thinking: if conversation.question == nil { ThinkingMark(look: look, chosen: styles.style(for: conversation.chat.messages.last?.id), activity: conversation.activity).fadesIn(after: launch) }
                 case .failed(let problem): failure(problem).fadesIn(after: launch)
                 case .idle, .writing: EmptyView()
                 }
@@ -286,18 +315,21 @@ struct TutorPanel: View {
                 conversation.settle(duplicate: pair.id, deleting: isDeleted)
             }
         }
-        if let message, conversation.beingCompared.contains(message) { ThinkingDots(look: look, activity: "Looking for duplicates") }
+        if let message, conversation.beingCompared.contains(message) { ThinkingMark(look: look, chosen: styles.style(for: message), activity: "Looking for duplicates") }
     }
 
     private func answer(_ text: String, id: TutorChat.Message.ID) -> some View {
-        let hop = hop.flatMap { hop in
-            let messages = conversation.chat.messages, next = messages.firstIndex { $0.id == hop.answer }.map { $0 + 1 }
-            return next.map { messages.indices.contains($0) && messages[$0].id == id } == true ? hop.letters : nil
-        }
-        return ChatText(markdown: text, look: look, hop: hop) { selected in
+        said(text, id: id) { selected in
             if let selected { selection = Selection(message: id, text: selected) } else if selection?.message == id { selection = nil }
         }
-        .padding(.vertical, hop == nil ? 0 : -LetterHop.room)
+    }
+
+    /// - Parameter id: `nil` for what's still being written.
+    private func said(_ text: String, id: TutorChat.Message.ID?, onSelect: @escaping (String?) -> Void) -> some View {
+        let hop = hop.flatMap { isAnswer(id, to: $0.answer) ? $0.letters : nil }, paint = spread.flatMap { isAnswer(id, to: $0.message) ? $0.paint : nil }
+        return ChatText(markdown: text, look: look, hasLinks: id != nil, hop: hop, paint: paint, onSelect: onSelect)
+            .padding(.vertical, hop == nil ? 0 : -LetterHop.room)
+            .painted(by: paint, look.shades)
     }
 
     private func failure(_ problem: String) -> some View {
@@ -740,29 +772,6 @@ private struct ChatPicture: View {
         .clipShape(.rect(cornerRadius: 8))
         .task { image = await pictures?.load(picture) }
         .accessibilityLabel("Picture")
-    }
-}
-
-private struct ThinkingDots: View {
-    let look: ChatLook
-    let activity: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: Spacing.sm) {
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { timeline in
-                HStack(spacing: 5) {
-                    ForEach(0..<3) { index in
-                        let phase = timeline.date.timeIntervalSinceReferenceDate * 1.4 - Double(index) * 0.18
-                        Circle().fill(look.text).frame(width: 6, height: 6).opacity(reduceMotion ? 0.5 : 0.25 + 0.55 * pow(max(0, sin(phase * .pi)), 2))
-                    }
-                }
-            }
-            if let activity { Text(activity).textStyle(.bodySmall.face(look.typeface)).foregroundStyle(look.muted) }
-        }
-        .frame(height: 22)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(activity ?? "The tutor is thinking")
     }
 }
 

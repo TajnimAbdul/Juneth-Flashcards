@@ -584,7 +584,7 @@ struct StudyView: View {
                 )
                 .task(id: deck.painting) {
                     paintingColors = []
-                    if let painting = deck.painting, let image = await ArtworkImages.shared.backdrop(of: painting) { paintingColors = await image.strongestColors() }
+                    if let painting = deck.painting, let image = await ArtworkImages.shared.backdrop(of: painting) { paintingColors = await image.vividColors() }
                 }
                 // Gives the keys back to the card.
                 .onClickOutside(ignoring: []) { isWritingToTutor = false }

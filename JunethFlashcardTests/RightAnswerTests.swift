@@ -39,7 +39,7 @@ struct RightAnswerTests {
             context.setFillColor(color.nsColor.cgColor)
             context.fill(CGRect(x: x, y: 0, width: 200, height: 300))
         }
-        let colors = await (try #require(context.makeImage())).strongestColors()
+        let colors = await (try #require(context.makeImage())).vividColors()
         #expect(colors.count >= 2)
         // The light one couldn't be read on a light chat.
         let readable = LetterHop.readable(colors, on: .white)

@@ -77,8 +77,8 @@ final class LetterHop {
 }
 
 extension CGImage {
-    /// The strongest colours in a painting, no two of them alike.
-    @concurrent nonisolated func strongestColors() async -> [RGB] {
+    /// The strongest colours in a painting, no two of them alike, brought out as most paintings are dull.
+    @concurrent nonisolated func vividColors() async -> [RGB] {
         let columns = 64, rows = max(1, Int((64 * CGFloat(height) / CGFloat(max(1, width))).rounded()))
         guard let context = CGContext(
             data: nil, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
@@ -90,10 +90,20 @@ extension CGImage {
         func strength(_ color: RGB) -> Double { max(color.red, color.green, color.blue) - min(color.red, color.green, color.blue) }
         let pixels = (0..<columns * rows).map { RGB(red: Double(bytes[$0 * 4]) / 255, green: Double(bytes[$0 * 4 + 1]) / 255, blue: Double(bytes[$0 * 4 + 2]) / 255) }
         var chosen: [RGB] = []
-        for pixel in pixels.filter({ strength($0) > 0.16 }).sorted(by: { strength($0) > strength($1) }) {
-            if chosen.allSatisfy({ abs($0.red - pixel.red) + abs($0.green - pixel.green) + abs($0.blue - pixel.blue) > 0.45 }) { chosen.append(pixel) }
+        // Anything weaker is a grey, whose hue doesn't mean much.
+        for pixel in pixels.filter({ strength($0) > 0.1 }).sorted(by: { strength($0) > strength($1) }).map(\.vivid) {
+            if chosen.allSatisfy({ abs($0.red - pixel.red) + abs($0.green - pixel.green) + abs($0.blue - pixel.blue) > 0.5 }) { chosen.append(pixel) }
             if chosen.count == 5 { break }
         }
         return chosen
+    }
+}
+
+nonisolated extension RGB {
+    /// Brought out: the same hue, but as strong and light as paint from the tube.
+    var vivid: RGB {
+        var color = HSB(self)
+        (color.saturation, color.brightness) = (0.64 + 0.36 * color.saturation, 0.58 + 0.42 * color.brightness)
+        return color.rgb
     }
 }

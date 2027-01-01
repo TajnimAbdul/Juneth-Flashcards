@@ -261,44 +261,68 @@ private final class RoundedBlock: NSTextBlock {
 /// Draws the pills behind code in a line. The system's own background is a box as high as the line.
 private final class PillLayoutManager: NSLayoutManager {
     var hop: LetterHop?
+    /// What brings out the first line.
+    var paint: PaintSpread?
     /// The time it's drawn for.
     var now = 0.0
-    /// The colour of the letter that's being drawn, if it's in the air.
+    /// The colour of the letter that's being drawn, if it has one of its own.
     private var tint: CGColor?
 
-    private func moving(in glyphs: NSRange) -> NSRange? {
-        guard let hop, let textStorage, let moving = hop.moving(at: now, letters: textStorage.length) else { return nil }
-        let part = NSIntersectionRange(glyphRange(forCharacterRange: NSRange(moving), actualCharacterRange: nil), glyphs)
-        return part.length > 0 ? part : nil
+    /// The first line, whose letters come out one by one.
+    var firstLine: NSRange {
+        var line = NSRange()
+        if numberOfGlyphs > 0 { _ = lineFragmentRect(forGlyphAt: 0, effectiveRange: &line) }
+        return line
     }
 
-    /// Leaves out the letters in the air, as the text view cuts off what's drawn here where its text ends.
+    /// The letters that are drawn one by one: those in the air, and those of a line that's still coming out.
+    private var apart: IndexSet {
+        var apart = IndexSet()
+        if let hop, let textStorage, let moving = hop.moving(at: now, letters: textStorage.length), let glyphs = Range(glyphRange(forCharacterRange: NSRange(moving), actualCharacterRange: nil)) {
+            apart.insert(integersIn: glyphs)
+        }
+        if let paint, !paint.isOver(at: now), let line = Range(firstLine) { apart.insert(integersIn: line) }
+        return apart
+    }
+
+    /// Leaves out the letters that are drawn one by one, as the text view cuts off what's drawn here where its text ends.
     override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
-        guard let moving = moving(in: glyphs) else { return super.drawGlyphs(forGlyphRange: glyphs, at: origin) }
-        let before = NSRange(location: glyphs.location, length: moving.location - glyphs.location), after = NSRange(location: NSMaxRange(moving), length: NSMaxRange(glyphs) - NSMaxRange(moving))
-        for still in [before, after] where still.length > 0 { super.drawGlyphs(forGlyphRange: still, at: origin) }
+        let apart = apart
+        guard !apart.isEmpty, let all = Range(glyphs), let context = NSGraphicsContext.current?.cgContext else { return super.drawGlyphs(forGlyphRange: glyphs, at: origin) }
+        context.saveGState()
+        if let paint, !paint.isOver(at: now) { context.setAlpha(paint.others(at: now)) }
+        for still in IndexSet(integersIn: all).subtracting(apart).rangeView { super.drawGlyphs(forGlyphRange: NSRange(still), at: origin) }
+        context.restoreGState()
     }
 
-    /// Draws the letters in the air, one by one.
-    func drawHop(at origin: CGPoint) {
-        guard let hop, let textStorage, let moving = moving(in: NSRange(location: 0, length: numberOfGlyphs)), let context = NSGraphicsContext.current?.cgContext else { return }
-        for glyph in moving.location..<NSMaxRange(moving) {
-            let letter = characterIndexForGlyph(at: glyph), pose = hop.pose(of: letter, at: now), one = NSRange(location: glyph, length: 1)
+    func drawApart(at origin: CGPoint) {
+        guard let textStorage, let context = NSGraphicsContext.current?.cgContext else { return }
+        let line = paint.flatMap { $0.isOver(at: now) ? nil : firstLine }
+        for glyph in apart where glyph < numberOfGlyphs {
+            let letter = characterIndexForGlyph(at: glyph), pose = hop?.pose(of: letter, at: now) ?? LetterHop.Pose(), one = NSRange(location: glyph, length: 1)
             guard let container = textContainer(forGlyphAt: glyph, effectiveRange: nil) else { continue }
-            let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil), place = location(forGlyphAt: glyph)
-            // It turns and stretches around the middle of its foot.
-            let foot = CGPoint(x: origin.x + boundingRect(forGlyphRange: one, in: container).midX, y: origin.y + line.minY + place.y)
+            let fragment = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil), place = location(forGlyphAt: glyph), middle = boundingRect(forGlyphRange: one, in: container).midX
+            var drop: CGFloat = 0
             context.saveGState()
-            context.translateBy(x: foot.x, y: foot.y + pose.y)
+            defer { context.restoreGState() }
+            var color = textStorage.attribute(.foregroundColor, at: letter, effectiveRange: nil) as? NSColor
+            if let line, let paint, NSLocationInRange(glyph, line) {
+                let look = paint.letter(at: middle, now: now)
+                guard look.opacity > 0 else { continue }
+                context.setAlpha(look.opacity)
+                drop = look.y
+                if let shade = paint.color(at: middle) { color = color?.blended(withFraction: look.tint, of: shade) }
+            }
+            // It turns and stretches around the middle of its foot.
+            let foot = CGPoint(x: origin.x + middle, y: origin.y + fragment.minY + place.y)
+            context.translateBy(x: foot.x, y: foot.y + pose.y + drop)
             context.rotate(by: pose.angle)
             context.scaleBy(x: pose.width, y: pose.height)
             context.translateBy(x: -foot.x, y: -foot.y)
-            if let color = hop.color(of: letter), let ink = textStorage.attribute(.foregroundColor, at: letter, effectiveRange: nil) as? NSColor {
-                tint = ink.blended(withFraction: pose.tint, of: color)?.cgColor
-            }
+            if let air = hop?.color(of: letter) { color = color?.blended(withFraction: pose.tint, of: air) }
+            tint = color?.cgColor
             super.drawGlyphs(forGlyphRange: one, at: origin)
             tint = nil
-            context.restoreGState()
         }
     }
 
@@ -321,7 +345,12 @@ private final class PillLayoutManager: NSLayoutManager {
                 guard part.length > 0 else { return }
                 let box = self.boundingRect(forGlyphRange: part, in: container), baseline = line.minY + self.location(forGlyphAt: part.location).y
                 let pill = CGRect(x: box.minX, y: baseline - font.ascender - 1, width: box.width, height: font.ascender - font.descender + 2)
-                color.setFill()
+                var opacity: CGFloat = 1
+                // It comes with what's in it.
+                if let paint = self.paint, !paint.isOver(at: self.now) {
+                    opacity = NSLocationInRange(part.location, self.firstLine) ? paint.letter(at: box.midX, now: self.now).opacity : paint.others(at: self.now)
+                }
+                color.withAlphaComponent(color.alphaComponent * opacity).setFill()
                 NSBezierPath(roundedRect: pill.offsetBy(dx: origin.x, dy: origin.y), xRadius: 5, yRadius: 5).fill()
             }
         }
@@ -339,6 +368,8 @@ struct ChatText: NSViewRepresentable {
     var isSaid = false
     /// Set on the answer to something the learner got right. It then takes `LetterHop.room` more above and below.
     var hop: LetterHop?
+    /// Set while what was drawn as the tutor was thinking turns into it.
+    var paint: PaintSpread?
     /// Called with what's selected, or `nil` once nothing is.
     var onSelect: (String?) -> Void = { _ in }
 
@@ -354,6 +385,7 @@ struct ChatText: NSViewRepresentable {
         context.coordinator.onSelect = onSelect
         view.show(markdown, look, hasLinks: hasLinks)
         view.hop = hop
+        view.paint = paint
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ChatTextView, context: Context) -> CGSize? {
@@ -384,6 +416,7 @@ struct ChatText: NSViewRepresentable {
         /// The view doesn't hold on to it by itself.
         private var ownStorage: NSTextStorage?
         private var link: CADisplayLink?
+        private var isBeingWritten = false
         /// Where letters were in the air.
         private var stirred = CGRect.null
 
@@ -398,8 +431,26 @@ struct ChatText: NSViewRepresentable {
             }
         }
 
+        var paint: PaintSpread? {
+            didSet {
+                guard paint !== oldValue else { return }
+                (layoutManager as? PillLayoutManager)?.paint = paint
+                needsDisplay = true
+                startHopping()
+            }
+        }
+
+        /// Whether any of its letters have yet to hop or dry.
+        private func isMoving(at now: Double) -> Bool {
+            if let paint, !paint.isOver(at: now) { return true }
+            guard let hop, let textStorage else { return false }
+            return !hop.isOver(at: now, letters: textStorage.length)
+        }
+
         private func startHopping() {
-            guard link == nil, window != nil, let hop, let textStorage, !hop.isOver(at: CACurrentMediaTime(), letters: textStorage.length) else { return }
+            guard link == nil, window != nil, isMoving(at: CACurrentMediaTime()) else { return }
+            // The first picture of it has to be right too.
+            takeStep(CACurrentMediaTime())
             link = displayLink(target: self, selector: #selector(stepHop))
             link?.add(to: .main, forMode: .common)
         }
@@ -410,10 +461,27 @@ struct ChatText: NSViewRepresentable {
         }
 
         @objc private func stepHop() {
-            guard let hop, let textStorage, let layout = layoutManager as? PillLayoutManager, let textContainer else { return stopHopping() }
-            let now = CACurrentMediaTime(), letters = textStorage.length
-            hop.advance(to: now, letters: letters)
+            let now = CACurrentMediaTime()
+            takeStep(now)
+            if !isMoving(at: now) { stopHopping() }
+        }
+
+        private func takeStep(_ now: Double) {
+            guard let textStorage, let layout = layoutManager as? PillLayoutManager, let textContainer else { return }
+            let letters = textStorage.length
             layout.now = now
+            if let paint {
+                // Once more after it's over, to leave it as it was.
+                needsDisplay = true
+                let line = layout.firstLine
+                if line.length > 0, !paint.isOver(at: now) {
+                    // Its only line may still get longer while it's being written.
+                    let isGrowing = isBeingWritten && NSMaxRange(line) >= layout.numberOfGlyphs
+                    paint.follow(layout.lineFragmentUsedRect(forGlyphAt: 0, effectiveRange: nil), room: isGrowing ? textContainer.size.width : nil, at: now)
+                }
+            }
+            guard let hop, paint?.isReadyToHop(at: now) ?? true else { return }
+            hop.advance(to: now, letters: letters)
             var moved = CGRect.null
             if let moving = hop.moving(at: now, letters: letters) {
                 let box = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: NSRange(moving), actualCharacterRange: nil), in: textContainer)
@@ -422,7 +490,6 @@ struct ChatText: NSViewRepresentable {
             let changed = stirred.union(moved)
             if !changed.isNull { setNeedsDisplay(changed) }
             stirred = moved
-            if hop.isOver(at: now, letters: letters) { stopHopping() }
         }
 
         override func draw(_ dirtyRect: NSRect) {
@@ -430,7 +497,7 @@ struct ChatText: NSViewRepresentable {
             NSGraphicsContext.saveGraphicsState()
             super.draw(dirtyRect)
             NSGraphicsContext.restoreGraphicsState()
-            (layoutManager as? PillLayoutManager)?.drawHop(at: textContainerOrigin)
+            (layoutManager as? PillLayoutManager)?.drawApart(at: textContainerOrigin)
         }
 
         override func viewDidMoveToWindow() {
@@ -463,6 +530,7 @@ struct ChatText: NSViewRepresentable {
         func show(_ markdown: String, _ look: ChatLook, hasLinks: Bool = true) {
             guard shown?.markdown != markdown || shown?.look != look else { return }
             shown = (markdown, look)
+            isBeingWritten = !hasLinks
             known = nil
             linkTextAttributes = [.foregroundColor: look.link.nsColor, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
             selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]

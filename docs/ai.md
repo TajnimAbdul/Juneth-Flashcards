@@ -328,7 +328,15 @@ The user also asked for the chat to feel as physical as the cards. So the card c
 
 A message has weight too: the box squashes as it's sent, and the message stretches out of it and springs into place, pushing up what was there.
 
-After a right answer to one of the tutor's questions, the letters of what the tutor says to it hop one after another, in the colours of the deck's painting. It takes the place of praise, which the tutor is told to leave out. It only comes when the tutor records the answer as right, and nothing happens to the card. Holding Control shows a button over the box that plays it without an answer, for trying it out.
+While the tutor thinks, one of three small drawings moves in place of dots, and turns into the first line of the answer. The user chose them from demos, with their speed (0.8) and their colour: that of the words, in shades. Each answer has one at random, never the same as the one before.
+
+- **Brush line:** a squiggle that straightens into a line under the words, and slips away.
+- **Three drops:** they bounce and stick together, then jump out and splash, and the words come from there.
+- **Soft drop:** it turns, then comes apart into beads that roll along the line, with the words behind them.
+
+A swirling blob of paint in the painting's colours, that ran over the first line like a brush, was tried first. The user didn't like it.
+
+After a right answer to one of the tutor's questions, the letters of what the tutor says to it hop one after another, in the colours of the deck's painting. Most paintings are dull, so those are brought out: the same hues, but stronger and lighter, as the user asked. It takes the place of praise, which the tutor is told to leave out. It only comes when the tutor records the answer as right, and nothing happens to the card. Holding Control shows a button over the box that plays it without an answer, for trying it out.
 
 Three others were tried, and the user didn't want them: a gold light that flew to the card and sent ripples through the painting, the message torn out of the chat, and the message painted with what's behind it.
 
