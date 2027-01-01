@@ -398,27 +398,13 @@ private struct ReviewGreeting: View {
 
     var body: some View {
         VStack(spacing: Spacing.xs) {
-            // The greeting changes through the day, even if nothing else does.
-            TimelineView(.everyMinute) { timeline in
-                Text("\(greeting(at: timeline.date)), \(headline)")
-                    .textStyle(.display.face(.system))
-                    .foregroundStyle(Color.ink)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            TimelineView(.everyMinute) { GreetingLine(greeting: Greeting.at($0.date), headline: headline) }
             Text(caption)
                 .textStyle(.body.face(.system))
                 .foregroundStyle(Color.inkMuted)
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: 896)
-    }
-
-    private func greeting(at date: Date) -> String {
-        switch Calendar.current.component(.hour, from: date) {
-        case Calendar.newDayHour..<12: "Good morning"
-        case 12..<18: "Good afternoon"
-        default: "Good evening"
-        }
     }
 
     private var headline: String {
