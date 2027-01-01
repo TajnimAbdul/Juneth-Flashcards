@@ -543,6 +543,40 @@ extension TypingTests {
         #expect(await screen.becomes { chat().draft == "but why?" })
     }
 
+    /// Going back to a deck's chat brings the last one along as a second chip, until the next message has taken it.
+    @Test func theLastChatIsASecondChip() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), server = FakeGemini(.says("Deck."), .says("Card."), .says("Right.")), kit = try TutorKit(server, store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let card = try #require(screen.session.activeID), chip = "From the chat: How long does BFS take?"
+        store.setPrerequisites([], of: card)
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        #expect(screen.find("New chat") != nil)
+        kit.tutor.attach(.deck(deck))
+        await kit.ask("Quiz me")
+        #expect(await screen.becomes { screen.find("Graphs") != nil })
+        kit.tutor.attach(.card(card))
+        kit.tutor.conversation.leaveCarried()
+        await kit.ask("Hi")
+        kit.tutor.attach(.deck(deck))
+        #expect(await screen.becomes { screen.find("Context: Graphs (2 cards)") != nil && screen.find(chip) != nil })
+        try await screen.click("Leave out the last chat")
+        #expect(await screen.becomes { screen.find(chip) == nil && screen.find("Context: Graphs (2 cards)") != nil })
+
+        kit.tutor.attach(.card(card))
+        kit.tutor.attach(.deck(deck))
+        #expect(await screen.becomes { screen.find(chip) != nil })
+        server.addForm(.says(#"{"summary":"They said hi."}"#, pause: .milliseconds(60)))
+        kit.tutor.conversation.draft = "Go on"
+        kit.tutor.conversation.send(hasSeenAnswer: false)
+        #expect(await screen.becomes { screen.find("Summing up the last chat") != nil })
+        #expect(screen.find(chip) == nil)
+        await kit.settle()
+        #expect(kit.answers.last == "Right." && screen.find(chip) == nil)
+    }
+
     @Test func aCardThrownAtAnotherChatIsAttached() async throws {
         defer { window.close() }
         let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Hi.")), store: store)

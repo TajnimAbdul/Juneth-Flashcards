@@ -63,7 +63,7 @@ final class ChatStore {
     /// For cards that are gone for good.
     func forget(cards ids: some Sequence<Card.ID>) {
         let ids = Set(ids)
-        for chat in all where chat.cardID.map(ids.contains) ?? false { delete(chat.id) }
+        for chat in all where chat.home.card.map(ids.contains) ?? false { delete(chat.id) }
     }
 
     /// Puts the chats from a backup in place of all of these. One from before there were any leaves them.

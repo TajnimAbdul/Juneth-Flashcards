@@ -68,10 +68,20 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
     var told: Told?
     /// The same about what's attached. `nil` until something has been sent.
     var attached: Attached?
+    /// What came along from other chats.
+    var brought: [Brought]?
     /// Waiting for the learner to say which to keep.
     var duplicates: [Duplicate]?
     /// Whether the learner has seen a plan for many cards, and written something since.
     var isPlanSeen: Bool?
+
+    /// A summary of another chat, which the steps have.
+    struct Brought: Codable, Hashable, Sendable {
+        var chat: TutorChat.ID
+        /// How many messages there were in it.
+        var messages: Int
+        var text: String
+    }
 
     struct Attached: Codable, Hashable, Sendable {
         var context: ChatContext
@@ -94,8 +104,11 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
 
     var lastOn: Date { messages.last?.date ?? startedOn }
 
-    /// The card that the chat is about, if that's what is attached.
+    /// The card that's attached, if it's one.
     var cardID: Card.ID? { context.card }
+
+    /// Whose chat it is: what was attached when the learner last sent something. What's been attached since doesn't count yet.
+    var home: ChatContext { messages.isEmpty ? context : attached?.context ?? context }
 }
 
 nonisolated extension TutorChat {
@@ -114,6 +127,7 @@ nonisolated extension TutorChat {
         steps = try container.decode([Value].self, forKey: .steps)
         told = try container.decodeIfPresent(Told.self, forKey: .told)
         attached = try container.decodeIfPresent(Attached.self, forKey: .attached)
+        brought = try container.decodeIfPresent([Brought].self, forKey: .brought)
         duplicates = try container.decodeIfPresent([Duplicate].self, forKey: .duplicates)
         isPlanSeen = try container.decodeIfPresent(Bool.self, forKey: .isPlanSeen)
         if let context = try container.decodeIfPresent(ChatContext.self, forKey: .context) {

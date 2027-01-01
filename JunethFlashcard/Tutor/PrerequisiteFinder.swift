@@ -15,32 +15,20 @@ final class PrerequisiteFinder {
 
     /// Only for cards that it's busy with, or couldn't do.
     private(set) var states: [Card.ID: State] = [:]
-    /// Whether the learner's Claude plan is used for it, which saves them the cost of Gemini. It's up to the tutor to say.
-    @ObservationIgnored var usesClaude: () -> Bool = { false }
     /// Whether there's an AI to ask.
-    var canWork: Bool { usesClaude() || key.ending != nil }
+    var canWork: Bool { filler.canWork }
 
     @ObservationIgnored private var tasks: [Card.ID: Task<Void, any Error>] = [:]
     @ObservationIgnored private let store: LibraryStore
-    private let key: TutorKey
-    @ObservationIgnored private let spending: TutorSpending
-    @ObservationIgnored private let gemini: Gemini
-    @ObservationIgnored private let claude: ClaudeCode
-    @ObservationIgnored private let now: () -> Date
+    private let filler: FormFiller
 
-    /// The everyday model does it, whichever one the learner talks to.
-    private static let model = TutorModel.standard
-    /// Claude's, for both requests.
-    private static let claudes = TutorModel.sonnet
     /// The library's items are numbered from here, so that the number of anything else in the request can't be taken for one.
     static let firstItem = 101
     private static let mostThings = 15
     private static let mostTaught = 2
     private static let longestName = 120
 
-    init(store: LibraryStore, key: TutorKey, spending: TutorSpending, gemini: Gemini, claude: ClaudeCode, now: @escaping () -> Date) {
-        (self.store, self.key, self.spending, self.gemini, self.claude, self.now) = (store, key, spending, gemini, claude, now)
-    }
+    init(store: LibraryStore, filler: FormFiller) { (self.store, self.filler) = (store, filler) }
 
     /// Whether a card's prerequisites still have to be worked out, and can be. Not while the learner is still writing it.
     func isNeeded(_ id: Card.ID) -> Bool {
@@ -76,11 +64,8 @@ final class PrerequisiteFinder {
     }
 
     private func workOut(_ id: Card.ID, _ before: [Prerequisite], _ spend: @escaping (Double) -> Void) async throws {
-        // The key is left alone for Claude, as reading it can bring up a question for the learner's password.
-        let isClaude = usesClaude(), key = isClaude ? nil : try await key.readForUse()
-        guard isClaude || key != nil else { throw Gemini.Failure.other("Add your Gemini API key in the settings first.") }
         guard let card = store.card(id), let deck = store.deck(containing: id) else { return }
-        let answer: Needed = try await ask(Self.listing(card, deck), form: Self.neededForm, thinking: "medium", key, spend)
+        let answer: Needed = try await ask(Self.listing(card, deck), form: Self.neededForm, thinking: "medium", spend)
         let things = Self.tidy(answer.prerequisites), taught = Self.tidy(answer.teaches ?? []).prefix(Self.mostTaught)
 
         let topics = store.library.topics, cards = store.decks.flatMap(\.cards).filter { $0.id != id && !$0.isBlank }
@@ -92,7 +77,7 @@ final class PrerequisiteFinder {
         }.value
         var matches: [Int: Prerequisite] = [:], names = things.map(\.name), title = answer.title
         if !things.isEmpty || !taught.isEmpty, !list.isEmpty {
-            let answer: Matches = try await ask(Self.matching(things, Array(taught), card, title, list), form: Self.matchesForm, thinking: "low", key, spend)
+            let answer: Matches = try await ask(Self.matching(things, Array(taught), card, title, list), form: Self.matchesForm, thinking: "low", spend)
             func topic(_ item: Int) -> Topic.ID? {
                 guard list.indices.contains(item - Self.firstItem), list[item - Self.firstItem].prerequisite.kind == .topic else { return nil }
                 return list[item - Self.firstItem].prerequisite.id
@@ -127,32 +112,8 @@ final class PrerequisiteFinder {
         store.setPrerequisites(found + (now.prerequisites ?? []).filter { !before.contains($0) }, of: id)
     }
 
-    /// - Parameter key: Gemini's. `nil` to ask Claude.
-    private func ask<Answer: Decodable>(_ content: [Value], form: Value, thinking: String, _ key: String?, _ spend: (Double) -> Void) async throws -> Answer {
-        guard let key else {
-            return try await claude.fill(form, model: Self.claudes.claudeName, instructions: Self.rules, content: content) { [store] in store.pictures.toSend($0, takesHEIC: false) }
-        }
-        let date = now()
-        if let limit = spending.reachedLimit(on: date) {
-            throw Gemini.Failure.other("You've reached your limit of $\(Int(limit)) for \(date.formatted(.dateTime.month(.wide))). You can change it in the settings.")
-        }
-        let request = Gemini.Request(
-            model: Self.model.rawValue, instructions: Self.rules,
-            steps: Conversation.withImages([Gemini.input(content)], from: store.pictures), form: form, thinking: thinking
-        )
-        var text = "", isWhole = false
-        for try await event in gemini.answer(request, key: key) {
-            switch event {
-            case .text(let more): text += more
-            case .finished(let turn):
-                let cost = Self.model.cost(of: turn.usage, on: date)
-                spending.add(cost, on: date)
-                spend(cost)
-                isWhole = !turn.isCutShort
-            }
-        }
-        guard isWhole, let answer = try? JSONDecoder().decode(Answer.self, from: Data(text.utf8)) else { throw Gemini.Failure.cutOff }
-        return answer
+    private func ask<Answer: Decodable>(_ content: [Value], form: Value, thinking: String, _ spend: (Double) -> Void) async throws -> Answer {
+        try await filler.fill(form, rules: Self.rules, content: content, thinking: thinking, spend: spend)
     }
 
     // MARK: What the AI is asked

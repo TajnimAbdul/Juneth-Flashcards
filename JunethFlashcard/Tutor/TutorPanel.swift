@@ -200,7 +200,7 @@ struct TutorPanel: View {
         ZStack {
             Group {
                 // It can have equations in it.
-                if !isListShown, let card = conversation.chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .label.face(look.typeface)) } else { Text(title).textStyle(.label.face(look.typeface)) }
+                if !isListShown, let card = named(conversation.chat) { CardTitle(card: card, style: .label.face(look.typeface)) } else { Text(title).textStyle(.label.face(look.typeface)) }
             }
                 .lineLimit(1)
                 .padding(.horizontal, 12)
@@ -225,8 +225,11 @@ struct TutorPanel: View {
     private var title: String {
         if isListShown { return "Earlier chats" }
         let title = tutor.title(of: conversation.chat)
-        return title.isEmpty || conversation.chat.cardID == nil && conversation.chat.messages.isEmpty ? "Tutor" : title
+        return title.isEmpty ? "Tutor" : title
     }
+
+    /// The card that a chat is called after, as its title can have equations in it.
+    private func named(_ chat: TutorChat) -> Card? { chat.messages.isEmpty ? nil : chat.home.card.flatMap(tutor.store.card) }
 
     private var isNewShown: Bool { !isListShown && conversation.chat.cardID == nil && !conversation.chat.messages.isEmpty }
 
@@ -485,7 +488,12 @@ struct TutorPanel: View {
         (commands.models, commands.levels, commands.contexts, commands.name) = (tutor.models, conversation.levels, tutor.choices(for: card), tutor.name)
         let shape = RoundedRectangle(cornerRadius: 20)
         return VStack(alignment: .leading, spacing: 10) {
-            contextChip
+            if tutor.name(of: conversation.chat) != nil || carriedTitle != nil {
+                HStack(spacing: 6) {
+                    contextChip
+                    carriedChip
+                }
+            }
             if let quote = conversation.draftQuote {
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     QuoteBar(text: quote, look: look)
@@ -544,34 +552,53 @@ struct TutorPanel: View {
     /// What's attached, which is always shown. With nothing attached, there's no chip.
     @ViewBuilder private var contextChip: some View {
         if let name = tutor.name(of: conversation.chat) {
-            HStack(spacing: 6) {
-                HStack(spacing: 6) {
-                    Image(systemName: conversation.chat.context.symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(look.muted)
-                    Group {
-                        // It can have equations in it.
-                        if let card = conversation.chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelSmall.face(look.typeface)) } else { Text(name).textStyle(.labelSmall.face(look.typeface)) }
-                    }
-                    .lineLimit(1)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Context: \(name)")
-                remove("Remove context") { attach(.none) }
+            chip(conversation.chat.context.symbol, "Context: \(name)", help: name, remove: "Remove context", action: { attach(.none) }) {
+                // It can have equations in it.
+                if let card = conversation.chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelSmall.face(look.typeface)) } else { Text(name).textStyle(.labelSmall.face(look.typeface)) }
             }
-            .padding(.leading, 10)
-            .padding(.trailing, 4)
-            .frame(height: 26)
-            .background(look.field, in: .capsule)
-            .overlay(Capsule().strokeBorder(look.border, lineWidth: 0.5).allowsHitTesting(false))
-            .help(name)
-            .transition(.opacity)
         }
+    }
+
+    private var carriedTitle: String? {
+        conversation.carried.flatMap { tutor.store.chats[$0] }.map { chat in chat.home.card.flatMap(tutor.store.card)?.plainTitle ?? tutor.title(of: chat) }
+    }
+
+    /// The chat that the learner comes from. It's gone once its summary has been sent.
+    @ViewBuilder private var carriedChip: some View {
+        if let title = carriedTitle {
+            chip("text.bubble", "From the chat: \(title)", help: "A short summary of the chat \u{201C}\(title)\u{201D} goes along with your next message", remove: "Leave out the last chat") {
+                withAnimation(Motion.state) { conversation.leaveCarried() }
+            } title: {
+                Text("From: \(title)").textStyle(.labelSmall.face(look.typeface))
+            }
+        }
+    }
+
+    private func chip(_ symbol: String, _ label: String, help: String, remove name: String, action: @escaping () -> Void, @ViewBuilder title: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(look.muted)
+                Group(content: title).lineLimit(1)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(label)
+            remove(name, action: action)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: 26)
+        .background(look.field, in: .capsule)
+        .overlay(Capsule().strokeBorder(look.border, lineWidth: 0.5).allowsHitTesting(false))
+        .help(help)
+        .transition(.opacity)
     }
 
     /// What the learner has typed stays in the box, also when this starts a new chat.
     private func attach(_ context: ChatContext) {
         withAnimation(Motion.state) { tutor.attach(context) }
         isWriting = true
-        Announcement.post(tutor.name(of: conversation.chat).map { "Context: \($0)" } ?? "No context")
+        let context = tutor.name(of: conversation.chat).map { "Context: \($0)" } ?? "No context"
+        Announcement.post(carriedTitle.map { "\(context). From the chat: \($0)" } ?? context)
     }
 
     private static let buttonSize: CGFloat = 28
@@ -957,7 +984,7 @@ private struct ChatList: View {
         let shape = RoundedRectangle(cornerRadius: Radius.field), title = tutor.title(of: chat)
         return VStack(alignment: .leading, spacing: 2) {
             Group {
-                if let card = chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelLarge.face(look.typeface)) } else { Text(title.isEmpty ? "Chat" : title).textStyle(.labelLarge.face(look.typeface)) }
+                if let card = chat.home.card.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelLarge.face(look.typeface)) } else { Text(title.isEmpty ? "Chat" : title).textStyle(.labelLarge.face(look.typeface)) }
             }
             .lineLimit(1)
             HStack(spacing: 0) {

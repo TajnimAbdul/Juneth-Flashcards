@@ -60,13 +60,18 @@ extension TypingTests {
         #expect(abs(title.midY - home.midY) < 1)
     }
 
+    /// Once something has been said in it. It follows the title as that changes.
     @Test func theChatHasIt() async throws {
         defer { window.close() }
-        let store = LibraryStore(fileURL: nil), kit = try TutorKit(FakeGemini(), store: store), (screen, cards) = try await titled(["B-tree vs hash index"], store: store, tutor: kit.tutor)
+        let store = LibraryStore(fileURL: nil), kit = try TutorKit(FakeGemini(.says("Hi.")), store: store), (screen, cards) = try await titled(["B-tree vs hash index"], store: store, tutor: kit.tutor)
         defer { screen.window.close() }
         try await screen.press("j", code: 38, .command)
-        #expect(await screen.becomes { screen.find("B-tree vs hash index") != nil && kit.tutor.conversation.chat.cardID == cards[0] })
+        #expect(await screen.becomes { screen.find("New chat") != nil && screen.find("Context: B-tree vs hash index") != nil && kit.tutor.conversation.chat.cardID == cards[0] })
+        await kit.ask("Hi")
+        #expect(await screen.becomes { screen.find("New chat") == nil })
+        #expect(kit.tutor.title(of: kit.tutor.conversation.chat) == "B-tree vs hash index")
         store.setNames([cards[0]: "Which index to use"])
         #expect(kit.tutor.title(of: kit.tutor.conversation.chat) == "Which index to use")
+        #expect(await screen.becomes { screen.find("Context: Which index to use") != nil })
     }
 }

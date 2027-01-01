@@ -32,10 +32,18 @@ Each chat has one context, which the user designed. It's always shown as a chip 
 - **It's only what the AI knows at the start**, not what it may do. All its tools work in every chat, so it can edit a card in another deck, or make cards from Craft notes with nothing attached.
 - **Whole decks are never sent**, as the whole chat goes along with every message. Of a deck with more than 300 cards, only the first 300 are listed.
 - **Opening the chat** on a card starts with This card, and on the home screen with No context. This card and This deck aren't offered there.
-- **Before anything is sent**, changing it only changes the chip.
-- **Attaching more** goes on in the same chat: anything to one with nothing, or a card's deck or all decks to a card. The AI hears it with the next message.
-- **Anything else starts a new chat**, as the AI can't be made to forget. What's been typed moves over, and the old chat stays among the earlier ones.
+- **Each context has its chat of the day.** Attaching something brings back today's chat with it, if there is one.
+- **Without one, attaching more goes on in the same chat:** anything to one with nothing, or a card's deck or all decks to a card. The AI hears it with the next message. Anything else starts a new chat, as the AI can't be made to forget. Before anything is sent, only the chip changes.
+- **A chat belongs to what was attached when the last message was sent.** So once a message has gone with the deck, a card's chat is the deck's, and there's none for the card any more. Until then it's still the card's.
+- **What's been typed** moves over to the other chat, and the old one stays among the earlier ones.
+- **The last chat comes along** as a second chip, "From: …", to any chat with something attached. The next message takes a summary of it with it, of at most 120 words, and the chip is gone. It's said once, as the AI reads it again with the rest of the chat. The cross leaves it out. Going back with nothing new said brings nothing. If it can't be summed up, the message goes without it and the chip comes back.
 - **Answers stay hidden.** The AI hears which cards of an attached deck the learner has seen the answer of in this session, and that all others are hidden.
+
+### What a chat is called
+
+- A chat in which nothing has been said is a "New chat".
+- From the first message on, it's called after its card or deck as that's called now, or "All decks". It changes with the first message that's sent with something else attached.
+- With no context, it's one sentence on what the first message is about, which the AI writes. Until that's there it's the start of the message, and a message of at most 40 letters is a title by itself.
 
 ### One chat for each card
 

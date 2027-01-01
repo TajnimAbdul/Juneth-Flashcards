@@ -139,15 +139,15 @@ struct ChatContextTests {
     }
 
     @Test func anythingElseStartsAnother() async throws {
-        let kit = try TutorKit(FakeGemini(), store: store), tutor = kit.tutor
         let changes: [(from: ChatContext, to: ChatContext)] = [
             (.card(library.bfs), .none), (.card(library.bfs), .deck(library.maths)), (.card(library.bfs), .card(library.tree)), (.deck(library.graphs), .card(library.bfs)),
             (.deck(library.graphs), .deck(library.maths)), (.deck(library.graphs), .none), (.allDecks, .deck(library.graphs)), (.allDecks, .none)
         ]
         for (from, to) in changes {
+            let kit = try TutorKit(FakeGemini(.says("Hi.")), store: store), tutor = kit.tutor
+            for chat in store.chats.all { store.chats.delete(chat.id) }
+            tutor.follow(nil)
             tutor.attach(from)
-            tutor.startNew()
-            kit.server.add(.says("Hi."))
             await kit.ask("Hi")
             let old = tutor.conversation
             (old.draft, old.draftQuote, old.draftPictures) = ("Half a question", "Hi.", [Picture(file: "a.png", width: 2, height: 1)])
@@ -157,7 +157,212 @@ struct ChatContextTests {
             #expect(new.draft == "Half a question" && new.draftQuote == "Hi." && new.draftPictures.count == 1)
             // The old one stays as it was, without what moved over.
             #expect(old.draft.isEmpty && old.draftQuote == nil && old.draftPictures.isEmpty && store.chats[old.id]?.context == from)
+            // With nothing attached, only what the learner writes counts.
+            #expect(new.carried == (to == .none ? nil : old.id))
         }
+    }
+
+    // MARK: Going back
+
+    /// Each context has its chat of the day, which comes back with it.
+    @Test func aContextBringsItsChatBack() async throws {
+        let kit = try TutorKit(FakeGemini(.says("Card."), .says("Nothing.")), store: store), tutor = kit.tutor
+        tutor.follow(library.bfs)
+        await kit.ask("Hi")
+        let card = tutor.conversation.id
+        tutor.attach(.none)
+        await kit.ask("Hm")
+        let none = tutor.conversation.id
+        #expect(none != card)
+        tutor.conversation.draft = "So"
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.id == card && tutor.conversation.chat.messages.count == 2 && tutor.conversation.draft == "So")
+        tutor.attach(.none)
+        #expect(tutor.conversation.id == none && tutor.conversation.draft == "So")
+        // Also from an empty one, and not on another day.
+        tutor.startNew()
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.id == card)
+        tutor.attach(.deck(library.maths))
+        kit.clock.now += 86_400
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.id != card && tutor.conversation.chat.messages.isEmpty)
+    }
+
+    /// Once something has been sent with more attached, it's that context's chat. So there's none for the card any more.
+    @Test func aChatGoesToWhatWasLastSentWith() async throws {
+        let kit = try TutorKit(FakeGemini(.says("Card."), .says("Deck.")), store: store), tutor = kit.tutor
+        tutor.follow(library.bfs)
+        await kit.ask("Hi")
+        let id = tutor.conversation.id
+        // Nothing has been sent with the deck yet, so it's still the card's.
+        tutor.attach(.deck(library.graphs))
+        #expect(tutor.conversation.id == id && tutor.conversation.chat.context == .deck(library.graphs) && tutor.todaysChat(of: library.bfs)?.id == id)
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.id == id && tutor.conversation.chat.context == .card(library.bfs) && tutor.conversation.carried == nil)
+        // Nor if it's left and comes back.
+        tutor.attach(.deck(library.graphs))
+        tutor.follow(library.tree)
+        tutor.follow(library.bfs)
+        #expect(tutor.conversation.id == id && tutor.conversation.chat.context == .card(library.bfs))
+
+        tutor.attach(.deck(library.graphs))
+        await kit.ask("And the deck?")
+        #expect(tutor.conversation.id == id && tutor.todaysChat(of: library.bfs) == nil && tutor.todaysChat(with: .deck(library.graphs))?.id == id)
+        tutor.startNew()
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.id != id && tutor.conversation.chat.messages.isEmpty)
+        // The same as the card comes up again.
+        tutor.follow(library.tree)
+        tutor.follow(library.bfs)
+        #expect(tutor.conversation.id != id && tutor.conversation.chat.messages.isEmpty)
+    }
+
+    /// What's been typed in both isn't lost.
+    @Test func bothDraftsAreKept() async throws {
+        let kit = try TutorKit(FakeGemini(.says("Card."), .says("Maths.")), store: store), tutor = kit.tutor
+        tutor.follow(library.bfs)
+        await kit.ask("Hi")
+        tutor.conversation.draft = "Left here"
+        tutor.follow(library.integral)
+        await kit.ask("Hi")
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.draft == "Left here")
+        tutor.follow(library.integral)
+        tutor.conversation.draft = "Brought along"
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.draft == "Left here\nBrought along")
+    }
+
+    // MARK: Bringing the last chat along
+
+    private static let summary = FakeGemini.Reply.says(#"{"summary":"They asked about BFS, and know what a queue is."}"#)
+
+    /// Talks about the deck, then about a card, and goes back to the deck.
+    private func backAtTheDeck(_ server: FakeGemini) async throws -> (kit: TutorKit, deck: TutorChat.ID, card: TutorChat.ID) {
+        for reply in ["Deck.", "It uses a queue."] { server.add(.says(reply)) }
+        let kit = try TutorKit(server, store: store), tutor = kit.tutor
+        store.setPrerequisites([], of: library.bfs)
+        tutor.follow(library.bfs)
+        tutor.attach(.deck(library.graphs))
+        await kit.ask("Quiz me")
+        let deck = tutor.conversation.id
+        tutor.attach(.card(library.bfs))
+        tutor.conversation.leaveCarried()
+        await kit.ask("How does BFS go?")
+        let card = tutor.conversation.id
+        tutor.attach(.deck(library.graphs))
+        #expect(tutor.conversation.id == deck && card != deck && tutor.conversation.carried == card)
+        return (kit, deck, card)
+    }
+
+    /// It's summed up once, with the next message, and stays there for the tutor to read again.
+    @Test func theLastChatComesAlongOnce() async throws {
+        let server = FakeGemini(), (kit, deck, card) = try await backAtTheDeck(server), tutor = kit.tutor
+        let before = tutor.conversation.chat.steps, forms = server.formRequests.count
+        server.addForm(Self.summary)
+        server.add(.says("Right."))
+        server.add(.says("Sure."))
+        tutor.conversation.draft = "So what's next?"
+        tutor.conversation.send(hasSeenAnswer: false)
+        // The chip goes as it's sent.
+        #expect(tutor.conversation.carried == nil)
+        await kit.settle()
+        let asked = try #require(server.formRequests.last?.said.first)
+        #expect(server.formRequests.count == forms + 1 && asked.contains("Learner: How does BFS go?\n\nTutor: It uses a queue.") && asked.contains("hasn't seen the answer"))
+        let steps = tutor.conversation.chat.steps
+        #expect(Array(steps.prefix(before.count)) == before)
+        let said = (steps[before.count].objectValue?["content"]?.arrayValue ?? []).compactMap { $0.objectValue?["text"]?.stringValue }
+        #expect(said.count { $0.contains("called \"How long does BFS take?\"") && $0.contains("They asked about BFS, and know what a queue is.") } == 1 && said.last == "So what's next?")
+        // Nothing of it is word for word.
+        #expect(!said.joined().contains("It uses a queue."))
+
+        await kit.ask("Go on")
+        #expect(server.formRequests.count == forms + 1 && lastSaid(kit).count { $0.contains("comes here from another chat") } == 1)
+        // Going there and back with nothing new said brings nothing.
+        tutor.attach(.card(library.bfs))
+        #expect(tutor.conversation.id == card && tutor.conversation.carried == deck)
+        tutor.attach(.deck(library.graphs))
+        #expect(tutor.conversation.id == deck && tutor.conversation.carried == nil)
+    }
+
+    @Test func itCanBeLeftOut() async throws {
+        let server = FakeGemini(.says("Right.")), (kit, _, _) = try await backAtTheDeck(server), forms = server.formRequests.count
+        kit.tutor.conversation.leaveCarried()
+        await kit.ask("So?")
+        #expect(server.formRequests.count == forms && !lastSaid(kit).contains { $0.contains("another chat") })
+    }
+
+    /// The answer comes anyway, and the chip is back for the next message.
+    @Test func aSummaryThatFailsIsTriedAgain() async throws {
+        let server = FakeGemini(), (kit, _, card) = try await backAtTheDeck(server), tutor = kit.tutor
+        server.add(.says("Right."))
+        await kit.ask("So?")
+        #expect(kit.answers.last == "Right." && tutor.conversation.carried == card && !lastSaid(kit).contains { $0.contains("another chat") })
+        server.addForm(Self.summary)
+        server.add(.says("I see."))
+        await kit.ask("And?")
+        #expect(tutor.conversation.carried == nil && lastSaid(kit).contains { $0.contains("They asked about BFS") })
+    }
+
+    @Test func aNewChatBringsNothingByItself() async throws {
+        let server = FakeGemini(), (kit, _, _) = try await backAtTheDeck(server)
+        kit.tutor.startNew()
+        #expect(kit.tutor.conversation.carried == nil)
+        kit.tutor.follow(library.tree)
+        #expect(kit.tutor.conversation.carried == nil)
+    }
+
+    // MARK: Titles
+
+    @Test func aChatIsCalledAfterWhatItIsAbout() async throws {
+        let kit = try TutorKit(FakeGemini(.says("Card."), .says("Deck."), .says("All.")), store: store), tutor = kit.tutor
+        var title: String { tutor.title(of: tutor.conversation.chat) }
+        tutor.follow(library.bfs)
+        #expect(title == "New chat")
+        await kit.ask("Hi")
+        #expect(title == "How long does BFS take?")
+        // Only once something has been sent.
+        tutor.attach(.deck(library.graphs))
+        #expect(title == "How long does BFS take?")
+        await kit.ask("And the deck?")
+        #expect(title == "Graphs")
+        tutor.attach(.allDecks)
+        #expect(title == "Graphs")
+        await kit.ask("And the others?")
+        #expect(title == "All decks")
+        // What a deck was called is kept for when it's gone.
+        tutor.startNew()
+        #expect(title == "New chat")
+        tutor.attach(.deck(library.maths))
+        kit.server.add(.says("Hi."))
+        await kit.ask("Hi")
+        store.delete(library.maths)
+        #expect(title == "Maths")
+    }
+
+    /// With nothing attached, the first message is summed up. Until then, and if that fails, it's what the message starts with.
+    @Test func aChatAboutNothingIsCalledAfterTheFirstMessage() async throws {
+        let server = FakeGemini(), kit = try TutorKit(server, store: store), tutor = kit.tutor
+        let long = "I keep mixing up the two ways of going through a graph, can you tell me how I remember which is which?"
+        func ask(_ text: String) async -> String {
+            tutor.follow(nil)
+            tutor.startNew()
+            server.add(.says("Sure."))
+            await kit.ask(text)
+            for _ in 0..<20 { try? await Task.sleep(for: .milliseconds(20)) }
+            return tutor.title(of: tutor.conversation.chat)
+        }
+        server.addForm(.says(#"{"title":"Telling BFS and DFS apart"}"#))
+        #expect(await ask(long) == "Telling BFS and DFS apart")
+        #expect(server.formRequests.last?.said.first?.contains(long) == true && store.chats.all.first?.title == "Telling BFS and DFS apart")
+        // Only the first one counts.
+        server.add(.says("Yes."))
+        await kit.ask("And another question that's a good deal longer than forty letters?")
+        #expect(tutor.title(of: tutor.conversation.chat) == "Telling BFS and DFS apart" && server.formRequests.count == 1)
+        // One that's short needs no summary.
+        #expect(await ask("What is a graph?") == "What is a graph?" && server.formRequests.count == 1)
+        #expect(await ask(long).hasPrefix("I keep mixing up the two ways") && server.formRequests.count == 2)
     }
 
     // MARK: Going from card to card

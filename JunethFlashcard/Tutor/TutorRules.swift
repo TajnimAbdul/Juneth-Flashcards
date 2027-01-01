@@ -192,6 +192,11 @@ nonisolated enum TutorRules {
         """
     }
 
+    /// What came before in another chat, which is said once.
+    static func summary(_ text: String, of title: String) -> String {
+        "<app>\nThe learner comes here from another chat with you, called \"\(title)\". This is what it was about:\n\(text)\n</app>"
+    }
+
     /// For a card whose prerequisites were worked out after the tutor was told about it.
     /// - Parameter prerequisites: `nil` if they couldn't be.
     static func update(prerequisites: Value?) -> String {

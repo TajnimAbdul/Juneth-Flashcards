@@ -142,14 +142,38 @@ extension Tutor {
         }
     }
 
-    /// Changes what's attached. When there's only more of it, the chat carries on. The tutor can't be made to forget anything, so for
-    /// anything else there's a new chat, which what the learner has typed goes along to.
+    /// Changes what's attached. If there's a chat with it from today, that one is back. Otherwise the chat carries on if there's only more
+    /// attached to it, and there's a new one for anything else, as the tutor can't be made to forget. What the learner has typed goes along.
     func attach(_ context: ChatContext) {
         let old = conversation
         guard context != old.chat.context else { return }
-        guard !old.chat.messages.isEmpty, !isMore(context, than: old.chat.context) else { return old.attach(context) }
-        show(fresh(context))
-        conversation.takeDraft(from: old)
+        // Nothing has been sent since something else was attached, so it's still the chat it was.
+        if !old.chat.messages.isEmpty, old.chat.home == context { return old.attach(context) }
+        if let earlier = todaysChat(with: context), earlier.id != old.id {
+            show(earlier)
+        } else if old.chat.messages.isEmpty || isMore(context, than: old.chat.home) {
+            return old.attach(context)
+        } else {
+            show(fresh(context))
+        }
+        conversation.takeOver(from: old)
+    }
+
+    /// What a chat is called: whatever it's about, or what the learner first wrote.
+    func title(of chat: TutorChat) -> String {
+        guard !chat.messages.isEmpty else { return "New chat" }
+        return switch chat.home {
+        case .card(let id): store.card(id)?.title ?? chat.title
+        case .deck(let id): store.deck(id)?.title ?? chat.title
+        case .allDecks: "All decks"
+        case .none: chat.title
+        }
+    }
+
+    /// Whether a chat has anything to bring along to another that isn't there yet.
+    func canBring(_ id: TutorChat.ID, to chat: TutorChat) -> Bool {
+        guard id != chat.id, let count = store.chats[id]?.messages.count else { return false }
+        return count > (chat.brought?.last { $0.chat == id }?.messages ?? 0)
     }
 
     /// Takes a card that was thrown at the chat, and puts its question in the box.

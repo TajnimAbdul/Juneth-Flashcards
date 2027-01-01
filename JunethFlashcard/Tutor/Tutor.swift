@@ -14,6 +14,8 @@ final class Tutor {
     @ObservationIgnored let now: () -> Date
     let craft: Craft
     let prerequisites: PrerequisiteFinder
+    /// For small requests on the side.
+    @ObservationIgnored let filler: FormFiller
     @ObservationIgnored let duplicates: DuplicateFinder
     /// Asks YouTube whether there's such a video.
     @ObservationIgnored let videoExists: (Video) async -> Bool
@@ -42,14 +44,15 @@ final class Tutor {
             settings.set(true, forKey: Self.claudeKey)
             if settings.string(forKey: TutorModel.storageKey) == TutorModel.standard.rawValue { settings.removeObject(forKey: TutorModel.storageKey) }
         }
-        prerequisites = PrerequisiteFinder(store: store, key: key, spending: spending, gemini: gemini, claude: claude, now: now)
+        filler = FormFiller(store: store, key: key, spending: spending, gemini: gemini, claude: claude, now: now)
+        prerequisites = PrerequisiteFinder(store: store, filler: filler)
         conversation = Conversation(TutorChat(title: "", model: "", startedOn: now()))
         conversation.tutor = self
         store.onRestore = { [weak self] in
             guard let self else { return }
             isClaudeOn = self.settings.object(forKey: Self.claudeKey) as? Bool ?? true
         }
-        prerequisites.usesClaude = { [weak self] in self?.hasClaude ?? false }
+        filler.usesClaude = { [weak self] in self?.hasClaude ?? false }
         store.chats.trim { !isToday($0) }
         // Google's terms allow what it found to be kept for two years.
         for chat in store.chats.all where now().timeIntervalSince(chat.lastOn) > 2 * 365 * 86_400 && chat.messages.contains(where: { !$0.sources.isEmpty }) {
@@ -157,9 +160,10 @@ final class Tutor {
     }
 
     /// The one that `follow` would carry on with.
-    func todaysChat(of card: Card.ID?) -> TutorChat? {
-        store.chats.latest { $0.context == Self.standardContext(for: card) && isToday($0) }
-    }
+    func todaysChat(of card: Card.ID?) -> TutorChat? { todaysChat(with: Self.standardContext(for: card)) }
+
+    /// The last one with something attached.
+    func todaysChat(with context: ChatContext) -> TutorChat? { store.chats.latest { $0.home == context && isToday($0) } }
 
     func startNew() { show(fresh(conversation.chat.context)) }
 
@@ -168,6 +172,9 @@ final class Tutor {
         let next = open[chat.id] ?? Conversation(chat)
         next.tutor = self
         open[chat.id] = next
+        // What was attached and never sent is gone once the chat is left.
+        conversation.settle()
+        next.settle()
         // One that nothing was written in isn't kept.
         if conversation.chat.messages.isEmpty { open[conversation.chat.id] = nil }
         conversation = next
@@ -176,11 +183,8 @@ final class Tutor {
     func fresh(_ context: ChatContext) -> TutorChat {
         // One that's still empty will do.
         if conversation.chat.messages.isEmpty, conversation.chat.context == context, !conversation.chat.model.isEmpty { return conversation.chat }
-        return TutorChat(context: context, title: context.card.flatMap(store.card)?.title ?? "New chat", model: currentModel.rawValue, startedOn: now())
+        return TutorChat(context: context, title: "New chat", model: currentModel.rawValue, startedOn: now())
     }
-
-    /// The card's title as it is now, or what the chat was called if there's no such card.
-    func title(of chat: TutorChat) -> String { chat.cardID.flatMap(store.card)?.title ?? chat.title }
 
     private func isToday(_ chat: TutorChat) -> Bool {
         let calendar = Calendar.current
@@ -251,6 +255,10 @@ final class Conversation: Identifiable {
     var draftPictures: [Picture] = []
     /// The card that the learner means, when they threw one at a chat that has its deck.
     private(set) var pointed: Card.ID?
+    /// The chat the learner came from, which is summed up with their next message.
+    private(set) var carried: TutorChat.ID?
+    /// The same once the message has been sent, until that's done.
+    @ObservationIgnored private var bringing: TutorChat.ID?
 
     /// The learner's last message that answered a question of the tutor's right.
     private(set) var rightAnswer: TutorChat.Message.ID?
@@ -299,15 +307,30 @@ final class Conversation: Identifiable {
     func attach(_ context: ChatContext) {
         chat.context = context
         if let pointed, tutor?.has(pointed, context) != true { self.pointed = nil }
+        // Then only what the learner writes counts.
+        if context == .none { carried = nil }
         // One that nothing was written in isn't kept.
         if !chat.messages.isEmpty { save() }
     }
 
-    /// Takes over what was typed in another chat and not sent.
-    func takeDraft(from other: Conversation) {
-        (draft, draftQuote, draftPictures) = (other.draft, other.draftQuote, other.draftPictures)
-        pointed = other.pointed.flatMap { tutor?.has($0, chat.context) == true ? $0 : nil }
-        (other.draft, other.draftQuote, other.draftPictures, other.pointed) = ("", nil, [], nil)
+    /// Goes back to what was attached when something was last sent.
+    func settle() {
+        if chat.context != chat.home { attach(chat.home) }
+    }
+
+    func leaveCarried() { carried = nil }
+
+    /// Takes over what was typed in the chat that the learner comes from and not sent, and the chat itself to be summed up.
+    func takeOver(from other: Conversation) {
+        // Something may have been left here too.
+        if !other.isDraftBlank { draft = isDraftBlank ? other.draft : "\(draft)\n\(other.draft)" }
+        draftQuote = other.draftQuote ?? draftQuote
+        draftPictures += other.draftPictures.filter { picture in !draftPictures.contains { $0.file == picture.file } }
+        pointed = (other.pointed ?? pointed).flatMap { tutor?.has($0, chat.context) == true ? $0 : nil }
+        // With no context, only what the learner writes counts.
+        let source = other.chat.messages.isEmpty ? other.carried : other.id
+        if chat.context != .none, let source, tutor?.canBring(source, to: chat) == true { carried = source }
+        (other.draft, other.draftQuote, other.draftPictures, other.pointed, other.carried) = ("", nil, [], nil, nil)
     }
 
     /// Also for a code block that nothing has been written in.
@@ -379,7 +402,14 @@ final class Conversation: Identifiable {
 
         (hasWarnedOfVideo, newTopics) = (false, 0)
         // Kept for when the card is gone.
-        if let card = chat.cardID.flatMap(tutor.store.card) { chat.title = card.plainTitle } else if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
+        switch chat.context {
+        case .card(let id): chat.title = tutor.store.card(id)?.plainTitle ?? chat.title
+        case .deck(let id): chat.title = tutor.store.deck(id)?.title ?? chat.title
+        case .allDecks: chat.title = "All decks"
+        case .none: if chat.messages.isEmpty { name(after: message.text, tutor) }
+        }
+        // One that couldn't be summed up with the last message is still to come.
+        (bringing, carried) = (carried ?? bringing, nil)
         // They've read the plan, whatever they say to it.
         if chat.messages.last?.plan.isEmpty == false { chat.isPlanSeen = true }
         chat.messages.append(message)
@@ -428,6 +458,20 @@ final class Conversation: Identifiable {
 
     private static func listed(_ attachment: Attachment) -> [String: String] {
         Dictionary(attachment.list.map { ($0.id.uuidString, $0.text) }) { $1 }
+    }
+
+    /// Calls the chat after the learner's first message: what that starts with, until it's been summed up. A short one is a title by itself.
+    private func name(after text: String, _ tutor: Tutor) {
+        chat.title = Self.title(text)
+        guard text.count > ChatSummary.longestPlain, tutor.filler.canWork else { return }
+        Task { [weak self] in
+            var cost = 0.0
+            let title = try? await ChatSummary.title(for: text, with: tutor.filler) { cost += $0 }
+            guard let self else { return }
+            chat.cost += cost
+            if let title { chat.title = title }
+            save()
+        }
     }
 
     /// Asks again after something went wrong.
@@ -494,6 +538,7 @@ final class Conversation: Identifiable {
             throw Gemini.Failure.other("Add your Gemini API key in the settings first.")
         }
         try await tellPrerequisites(tutor)
+        try await tellSummary(tutor)
         for _ in 0..<Self.mostRounds {
             let turn = try await round(tutor, key)
             let calls = turn.steps.compactMap(\.objectValue).filter { $0["type"] == "function_call" }
@@ -531,6 +576,7 @@ final class Conversation: Identifiable {
             throw ClaudeCode.Failure.video
         }
         try await tellPrerequisites(tutor)
+        try await tellSummary(tutor)
         answerNumber += 1
         let number = answerNumber
         (toolsUsed, deletions, mayDelete, isAsking, found, lastCall) = ([], [], nil, false, "", nil)
@@ -612,23 +658,51 @@ final class Conversation: Identifiable {
             try? await tutor.prerequisites.find(id) { [weak self] in self?.chat.cost += $0 }
             try Task.checkCancellation()
         }
-        guard let card = tutor.store.card(id), let deck = tutor.store.deck(containing: id), let last = chat.steps.indices.last,
-              var step = chat.steps[last].objectValue, var content = step["content"]?.arrayValue, !content.isEmpty else { return }
+        guard let card = tutor.store.card(id), let deck = tutor.store.deck(containing: id) else { return }
         let known = MemoryTools.prerequisites(of: card, in: tutor.store)
-        if last == 0 {
+        if chat.steps.count == 1, var step = chat.steps[0].objectValue, var content = step["content"]?.arrayValue, !content.isEmpty {
             content[0] = Gemini.text(TutorRules.opening(.card(card, deck, prerequisites: known, hasSeenAnswer: told.hasSeenAnswer), on: tutor.now()))
+            step["content"] = .array(content)
+            chat.steps[0] = .object(step)
             chat.told?.revision = card.revision
             chat.told?.name = card.name
         } else if known != nil || told.hasPrerequisites == nil {
             // Once is enough to ask for them.
-            // After what the app says about the card.
-            let place = content.prefix { $0.objectValue?["text"]?.stringValue?.hasPrefix("<app>") == true }.count
-            content.insert(Gemini.text(TutorRules.update(prerequisites: known)), at: place)
+            putInMessage(TutorRules.update(prerequisites: known))
         }
-        step["content"] = .array(content)
-        chat.steps[last] = .object(step)
         chat.told?.hasPrerequisites = known != nil
         save()
+    }
+
+    // MARK: From another chat
+
+    /// Sums up the chat that the learner comes from, and says it in the message that's about to be sent. It stays there, so it's only said
+    /// once. If it can't be done, the chat goes along with the next message instead.
+    private func tellSummary(_ tutor: Tutor) async throws {
+        guard let id = bringing else { return }
+        guard let other = tutor.store.chats[id], chat.steps.last?.objectValue?["type"] == "user_input" else { return bringing = nil }
+        activity = "Summing up the last chat"
+        defer { activity = nil }
+        do {
+            let isHidden = other.told.map { !$0.hasSeenAnswer } ?? false
+            let text = try await ChatSummary.sum(up: other, isHidden: isHidden, with: tutor.filler) { chat.cost += $0 }
+            try Task.checkCancellation()
+            putInMessage(TutorRules.summary(text, of: tutor.title(of: other)))
+            chat.brought = (chat.brought ?? []).filter { $0.chat != id } + [.init(chat: id, messages: other.messages.count, text: text)]
+            bringing = nil
+            save()
+        } catch {
+            (carried, bringing) = (id, nil)
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
+        }
+    }
+
+    /// Adds something to the message that's about to be sent, after the rest of what the app says in it.
+    private func putInMessage(_ text: String) {
+        guard let last = chat.steps.indices.last, var step = chat.steps[last].objectValue, var content = step["content"]?.arrayValue else { return }
+        content.insert(Gemini.text(text), at: content.prefix { $0.objectValue?["text"]?.stringValue?.hasPrefix("<app>") == true }.count)
+        step["content"] = .array(content)
+        chat.steps[last] = .object(step)
     }
 
     // MARK: Gemini
