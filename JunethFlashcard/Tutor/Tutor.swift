@@ -263,6 +263,16 @@ final class Conversation: Identifiable {
     var id: TutorChat.ID { chat.id }
     var isAnswering: Bool { state == .thinking || state == .writing }
     var canSend: Bool { !isAnswering && !(isDraftBlank && draftPictures.isEmpty) }
+
+    /// What a card asks when it's thrown at the chat. Until its answer has been seen, the tutor would only offer a hint.
+    static func question(hasSeenAnswer: Bool) -> String { hasSeenAnswer ? "Explain this card" : "Give me a hint" }
+
+    /// Puts a card's question in the box. What the learner has written there stays.
+    func suggest(_ question: String) {
+        let isUntouched = [true, false].contains { Self.question(hasSeenAnswer: $0) == draft }
+        if isDraftBlank || isUntouched { draft = question }
+    }
+
     /// Also for a code block that nothing has been written in.
     private var isDraftBlank: Bool { draft.allSatisfy { $0.isWhitespace || "`~$".contains($0) } }
 

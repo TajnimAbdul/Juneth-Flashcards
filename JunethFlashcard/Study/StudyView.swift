@@ -77,6 +77,12 @@ struct StudyView: View {
     /// How far the painting has followed the card. After a card is deleted, it comes back without it.
     @State private var paintingDrag = CGSize.zero
     @State private var isDragging = false
+    /// How far the card leans, in degrees, after it has hit the chat.
+    @State private var tilt = 0.0
+    /// True while the card is held against the chat, and letting go would ask the tutor about it.
+    @State private var isPushingChat = false
+    /// How many times a card has hit the chat.
+    @State private var chatHits = 0
     /// Goes back to false when a drag is cut short too, which doesn't count as ending it.
     @GestureState private var isHeld = false
     /// True while the card is held with the pointer over the study queue, which is when the trash shows.
@@ -264,7 +270,7 @@ struct StudyView: View {
 
             controls(card, deck, palette, stage: stage, area: area)
                 .contentTransition(.identity)
-            tutorControls(palette, deck.style.typeface ?? .cardDefault, stage: stage)
+            tutorControls(palette, deck.style.typeface ?? .cardDefault, stage: stage, window: window)
 
             if let info, !isFocused, store.card(info.id) != nil {
                 CardInfoPanel(
@@ -346,9 +352,10 @@ struct StudyView: View {
                 .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
                 .onGeometryChange(for: CGRect.self) { preview == nil ? .zero : $0.frame(in: .global) } action: { previewCard = $0 }
                 .scaleEffect(isOverTrash ? Self.trashScale : 1)
+                .pressedOnChat(pressure(in: window), tilt: tilt)
                 .offset(drag)
                 // While editing, a drag selects text.
-                .gesture(moveCard(in: stage), isEnabled: editor == nil && preview == nil)
+                .gesture(moveCard(in: stage, wall: chatWall(in: window)), isEnabled: editor == nil && preview == nil)
                 .onChange(of: isHeld) { if !isHeld, isDragging { letGo() } }
                 .pointerStyle(editor != nil || preview != nil ? nil : isDragging ? .grabActive : .grabIdle)
                 .revealOnAppear(session.turn > 0)
@@ -403,6 +410,7 @@ struct StudyView: View {
         if !session.isComplete {
             silhouette(in: deck, size: cardSize)
                 .scaleEffect(isOverTrash ? Self.trashScale : 1)
+                .pressedOnChat(pressure(in: window), tilt: tilt)
                 .offset(drag)
                 .id(session.turn)
                 .transition(.identity)
@@ -550,22 +558,31 @@ struct StudyView: View {
 
     /// The tutor's button in the bottom right corner of the stage, or its chat, which goes up to the stage's buttons.
     @ViewBuilder
-    private func tutorControls(_ palette: StudyPalette, _ typeface: Typeface, stage: CGRect) -> some View {
+    private func tutorControls(_ palette: StudyPalette, _ typeface: Typeface, stage: CGRect, window: CGSize) -> some View {
         if let tutor {
             if isTutorShown {
-                let frame = tutorFrame(in: stage)
+                let frame = tutorFrame(in: stage), wall = reduceMotion ? nil : chatWall(in: window)
                 TutorPanel(
                     tutor: tutor,
                     look: ChatLook(palette, typeface),
                     isWriting: $isWritingToTutor,
                     hasSeenAnswer: { tutor.conversation.chat.cardID.map(session.hasSeenAnswer) ?? false },
                     openSettings: showSettings,
-                    close: { showTutor(false) }
+                    close: { showTutor(false) },
+                    knock: ChatKnock(
+                        bulge: GlassBulge(
+                            depth: wall?.bulge(at: drag.width) ?? 0,
+                            y: stage.midY + drag.height - frame.minY,
+                            reach: max(120, cardSize.height * 0.6)
+                        ),
+                        offer: isPushingChat ? session.activeID.map(question) : nil,
+                        hits: chatHits
+                    )
                 )
                 // Gives the keys back to the card.
                 .onClickOutside(ignoring: []) { isWritingToTutor = false }
                 .frame(width: frame.width, height: frame.height)
-                .offset(x: frame.minX, y: frame.minY)
+                .offset(x: frame.minX + (wall?.shift(at: drag.width) ?? 0), y: frame.minY)
                 .transition(.offset(x: frame.width + Spacing.xl).combined(with: .opacity))
             } else if !isFocused {
                 TutorButton(tutor: tutor, card: session.activeID ?? stagedID, tint: palette.control, text: palette.text, muted: palette.muted, hoverLight: palette.hoverLight) { showTutor(true) }
@@ -783,25 +800,35 @@ struct StudyView: View {
             .accessibilityHidden(true)
     }
 
-    /// The painting follows the card as it's dragged, then both spring back, unless it's dropped on the trash.
-    private func moveCard(in stage: CGRect) -> some Gesture {
+    /// The painting follows the card as it's dragged, then both spring back, unless it's dropped on the trash. With the chat
+    /// open, a card that's thrown or pushed to the right hits that and bounces off.
+    private func moveCard(in stage: CGRect, wall: ChatWall?) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .global)
             .updating($isHeld) { _, isHeld, _ in isHeld = true }
             .onChanged { value in
                 isDragging = true
                 let limit = CGSize(width: max(120, stage.width * 0.45), height: max(120, stage.height * 0.45))
+                let width = min(limit.width, max(-limit.width, value.translation.width)), wasTouching = wall?.isTouched(at: drag.width)
                 drag = CGSize(
-                    width: min(limit.width, max(-limit.width, value.translation.width)),
+                    width: wall?.travel(width) ?? width,
                     height: min(limit.height, max(-limit.height, value.translation.height))
                 )
                 paintingDrag = drag
+                if let wall, wall.isTouched(at: drag.width), wasTouching == false { Self.tap(.alignment) }
+                let isPushing = wall?.isPushed(by: value.translation.width) ?? false
+                if isPushing != isPushingChat { isPushingChat = isPushing }
                 // Everything beside the stage, and nothing in focus mode, when the stage fills the window.
                 isOverQueue = CGRect(x: 0, y: 0, width: stage.minX, height: stage.maxY + Spacing.md).contains(value.location)
                 let isOver = isTrash(at: value.location)
                 if isOver != isOverTrash { withAnimation(Motion.hover) { isOverTrash = isOver } }
             }
             .onEnded { value in
-                guard isTrash(at: value.location), let id = session.activeID else { return letGo() }
+                guard isTrash(at: value.location), let id = session.activeID else {
+                    if let wall, wall.isHit(from: value.translation, predicted: value.predictedEndTranslation, velocity: value.velocity) {
+                        return throwAtChat(wall, speed: value.velocity.width)
+                    }
+                    return letGo()
+                }
                 isDragging = false
                 delete(id, travel: CGSize(
                     width: trashFrame.midX - stage.midX - drag.width,
@@ -810,13 +837,68 @@ struct StudyView: View {
             }
     }
 
-    private func letGo() {
+    /// - Parameter hasHit: Whether the card comes off the chat, which sends it back harder.
+    private func letGo(hasHit: Bool = false) {
         isDragging = false
-        withAnimation(reduceMotion ? .easeOut(duration: 0.18) : .interpolatingSpring(stiffness: 260, damping: 14)) {
+        isPushingChat = false
+        let spring = hasHit ? Animation.interpolatingSpring(stiffness: 230, damping: 11, initialVelocity: 6) : .interpolatingSpring(stiffness: 260, damping: 14)
+        withAnimation(reduceMotion ? .easeOut(duration: 0.18) : spring) {
             drag = .zero
             paintingDrag = .zero
+            tilt = 0
             isOverTrash = false
         }
+    }
+
+    // MARK: Throwing the card at the chat
+
+    /// `nil` while there's no chat to hit.
+    private func chatWall(in window: CGSize) -> ChatWall? {
+        guard isTutorShown, cardSize.width > 0 else { return nil }
+        let stage = stageFrame(in: window), area = TutorLayout(stage: stage, isOpen: true).card
+        return ChatWall(card: area.midX + cardSize.width / 2, chat: tutorFrame(in: stage).minX)
+    }
+
+    private func pressure(in window: CGSize) -> CGFloat { reduceMotion ? 0 : chatWall(in: window)?.pressure(at: drag.width) ?? 0 }
+
+    /// Sends the card the rest of the way into the chat, where it leaves a question about itself.
+    private func throwAtChat(_ wall: ChatWall, speed: CGFloat) {
+        guard let id = session.activeID else { return letGo() }
+        guard !reduceMotion else {
+            letGo()
+            return askTutor(about: id)
+        }
+        isDragging = false
+        withAnimation(.easeIn(duration: wall.flight(from: drag.width, speed: speed))) {
+            drag.width = wall.deepest
+            paintingDrag.width = wall.deepest
+            // It rocks as it comes off, the other way if it hit lower down.
+            tilt = drag.height > 0 ? -2.2 : 2.2
+        } completion: {
+            if isTutorShown, session.activeID == id {
+                Self.tap(.levelChange)
+                chatHits += 1
+                askTutor(about: id)
+            }
+            // It may have been caught again.
+            if !isDragging { letGo(hasHit: true) }
+        }
+    }
+
+    /// Puts a question about the card in the box, for the learner to send or change.
+    private func askTutor(about id: Card.ID) {
+        guard let tutor else { return }
+        // An earlier chat may be open, or another card's.
+        tutor.follow(id)
+        tutor.conversation.suggest(question(about: id))
+        isWritingToTutor = true
+    }
+
+    private func question(about id: Card.ID) -> String { Conversation.question(hasSeenAnswer: session.hasSeenAnswer(of: id)) }
+
+    /// Felt on a trackpad.
+    private static func tap(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
     }
 
     /// What the add button shows. It stays a trash until a card dropped on it has gone in.

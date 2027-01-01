@@ -282,6 +282,80 @@ extension TypingTests {
         #expect(await screen.becomes { screen.find("Message to the tutor") == nil && screen.find("Enter focus mode") != nil })
     }
 
+    /// Drags the card by its title, and lets go unless it's told not to. `pause` is between two moves: a slow drag isn't a throw.
+    private func dragCard(_ title: String, by width: CGFloat, on screen: StudyScreen, pause: Int = 30, letsGo: Bool = true) async throws {
+        let frame = screen.window.convertFromScreen(try #require(screen.find(title)).frame)
+        let start = CGPoint(x: frame.midX, y: screen.window.contentView!.frame.height - frame.midY)
+        try await screen.mouse(.leftMouseDown, at: start)
+        for step in 1...8 {
+            try await screen.mouse(.leftMouseDragged, at: CGPoint(x: start.x + width * CGFloat(step) / 8, y: start.y))
+            try await screen.settle(pause)
+        }
+        if letsGo { try await screen.mouse(.leftMouseUp, at: CGPoint(x: start.x + width, y: start.y)) }
+    }
+
+    /// A card that's pushed into the chat bounces off, and leaves a question about itself in the box.
+    @Test func aCardThrownAtTheChatAsksAboutItself() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Think of the edges.")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let title = "How long does BFS take?", card = try #require(screen.session.activeID)
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(800)
+        let home = try #require(screen.find(title)).frame
+
+        // Held against the chat, it goes in only a little, and nothing is asked yet.
+        try await dragCard(title, by: 220, on: screen, letsGo: false)
+        try await screen.settle(300)
+        let held = try #require(screen.find(title)).frame.midX - home.midX
+        #expect(held > 36 && held < 90, "\(held)")
+        #expect(kit.tutor.conversation.draft.isEmpty)
+        _ = try Snapshot.draw(screen.window, name: "throw-held")
+        try await screen.mouse(.leftMouseUp, at: CGPoint(x: 640, y: 450))
+        #expect(await screen.becomes { kit.tutor.conversation.draft == "Give me a hint" })
+        #expect(kit.tutor.conversation.chat.cardID == card && kit.server.requests.isEmpty)
+        #expect(await screen.becomes { screen.window.firstResponder is Composer.Field })
+        try await screen.settle(1200)
+        #expect(abs(try #require(screen.find(title)).frame.midX - home.midX) < 1)
+
+        // Once the answer has been up for long enough to be read, it asks something else.
+        try await screen.click("Show answer")
+        try await screen.settle(Int(StudySession.timeToSee * 1000) + 300)
+        try await dragCard("O(n + m)", by: 220, on: screen)
+        #expect(await screen.becomes { kit.tutor.conversation.draft == "Explain this card" })
+        try await screen.settle(1200)
+
+        // The box has the keyboard, so it can be sent at once.
+        try await screen.press("\r", code: 36, .command)
+        #expect(await screen.becomes { kit.answers == ["Think of the edges."] })
+    }
+
+    /// Only a card that gets to the chat asks, and nothing that was written is lost.
+    @Test func aCardThatIsOnlyMovedAsksNothing() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let title = "How long does BFS take?"
+        // With the chat closed, there's nothing to hit.
+        try await dragCard(title, by: 300, on: screen)
+        try await screen.settle(900)
+        #expect(kit.tutor.conversation.draft.isEmpty && screen.find("Message to the tutor") == nil)
+
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(800)
+        for width in [30.0, -200] {
+            try await dragCard(title, by: width, on: screen)
+            try await screen.settle(900)
+            #expect(kit.tutor.conversation.draft.isEmpty, "\(width)")
+        }
+        kit.tutor.conversation.draft = "Is it the same as DFS?"
+        try await dragCard(title, by: 220, on: screen)
+        #expect(await screen.becomes { screen.window.firstResponder is Composer.Field })
+        #expect(kit.tutor.conversation.draft == "Is it the same as DFS?")
+    }
+
     @Test func exitFocusIsBesideTheChat() async throws {
         defer { window.close() }
         let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)

@@ -11,6 +11,8 @@ struct TutorPanel: View {
     let hasSeenAnswer: () -> Bool
     let openSettings: () -> Void
     let close: () -> Void
+    /// What the card on the stage does to the chat, on the study screen.
+    let knock: ChatKnock
 
     @State private var isListShown: Bool
     /// What's selected in one of the answers.
@@ -38,10 +40,10 @@ struct TutorPanel: View {
 
     init(
         tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, hasSeenAnswer: @escaping () -> Bool, openSettings: @escaping () -> Void,
-        close: @escaping () -> Void, isListShown: Bool = false, isUsageShown: Bool = false
+        close: @escaping () -> Void, knock: ChatKnock = ChatKnock(), isListShown: Bool = false, isUsageShown: Bool = false
     ) {
         (self.tutor, self.look, _isWriting, self.hasSeenAnswer) = (tutor, look, isWriting, hasSeenAnswer)
-        (self.openSettings, self.close) = (openSettings, close)
+        (self.openSettings, self.close, self.knock) = (openSettings, close, knock)
         (_isListShown, _isUsageShown) = (State(initialValue: isListShown), State(initialValue: isUsageShown))
         _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
     }
@@ -71,7 +73,7 @@ struct TutorPanel: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(TutorGlass(look: look))
+        .modifier(TutorGlass(look: look, bulge: knock.bulge))
         .overlay { equationPanel }
         // Keeps drags from reaching a card underneath.
         .gesture(DragGesture(minimumDistance: 0), including: .gesture)
@@ -79,6 +81,8 @@ struct TutorPanel: View {
         .foregroundStyle(look.text)
         // Changed in the settings, which are over the chat.
         .onChange(of: TutorModel.chosen(model, from: tutor.models)) { conversation.catchUp() }
+        // Its question is in the box, which the list would hide.
+        .onChange(of: knock.hits) { isListShown = false }
         .onChange(of: conversation.id) {
             selection = nil
             isListShown = false
@@ -298,6 +302,14 @@ struct TutorPanel: View {
                 .overlay(alignment: .topLeading) { commandMenu }
                 .padding(.bottom, 12)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
+                // The blow gets to the box a moment after it's landed on the glass.
+                .keyframeAnimator(initialValue: CGFloat.zero, trigger: knock.hits) { box, x in
+                    box.offset(x: reduceMotion ? 0 : x)
+                } keyframes: { _ in
+                    LinearKeyframe(0, duration: 0.03)
+                    CubicKeyframe(7, duration: 0.07)
+                    SpringKeyframe(0, duration: 0.5, spring: Spring(stiffness: 320, damping: 12))
+                }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomHeight = $0 }
         .padding(.horizontal, 12)
@@ -383,7 +395,7 @@ struct TutorPanel: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in equations.field?.aimEquation() }
                 .overlay(alignment: .topLeading) {
                     if conversation.draft.isEmpty, equations.open == nil {
-                        Text("Ask the tutor").font(Font(look.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
+                        Text(knock.offer ?? "Ask the tutor").font(Font(look.body.nsFont)).foregroundStyle(look.muted).padding(.top, 2).allowsHitTesting(false).accessibilityHidden(true)
                     }
                 }
                 .padding(.horizontal, Spacing.xs)
@@ -520,19 +532,23 @@ struct TutorPanel: View {
 /// A solid sheet in a ring of clear glass, like the editor's menu.
 private struct TutorGlass: ViewModifier {
     let look: ChatLook
+    /// Where the card on the stage meets it.
+    let bulge: GlassBulge
 
     private static let rim: CGFloat = 5
 
     func body(content: Content) -> some View {
         let sheet = RoundedRectangle(cornerRadius: Radius.card), glass = RoundedRectangle(cornerRadius: Radius.card + Self.rim)
+        let bulgingSheet = BulgingRectangle(radius: Radius.card, bulge: bulge, top: Self.rim)
         content
-            .background(look.sheet.color(), in: sheet)
             .clipShape(sheet)
-            .overlay(sheet.strokeBorder(look.border.opacity(0.8), lineWidth: 0.5))
+            // Nothing is written as close to the edge as a dent goes.
+            .background(look.sheet.color(), in: bulgingSheet)
+            .overlay(bulgingSheet.strokeBorder(look.border.opacity(0.8), lineWidth: 0.5).allowsHitTesting(false))
             .padding(Self.rim)
             .contentShape(glass)
             // Behind the sheet and not around it, as what's written in is glass too.
-            .background { Color.clear.glassEffect(.clear, in: glass) }
+            .background { Color.clear.glassEffect(.clear, in: BulgingRectangle(radius: Radius.card + Self.rim, bulge: bulge)) }
     }
 }
 

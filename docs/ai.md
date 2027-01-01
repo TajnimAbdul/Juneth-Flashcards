@@ -324,6 +324,8 @@ The user was asleep, so these were chosen without asking. Change any of them.
 
 The user asked for this afterwards: a `/` in the box opens the card editor's menu with Usage, File, a list behind an arrow for Thinking, Anthropic and Google, and code and equations to put in the message. Those are drawn in the box as they're written, and a click on an equation opens its LaTeX, as on a card. Models show their version: Gemini's is in the name that Google's API has for it, except for Gemini Helium, which has none, and Claude Code says what `sonnet` and `opus` stand for now. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
 
+The user also asked for the chat to feel as physical as the cards. So the card can be thrown at it: it bounces off the glass and leaves a question in the box. That's "Give me a hint" until the answer has been seen, as "Explain this card" would only get the offer of a hint then.
+
 ## 10. Claude, by the learner's own plan
 
 A learner with a Claude plan can have Claude answer in the chat in place of Gemini. The app runs the Claude Code that's installed on the Mac (`claude -p`), signed in as the learner. It counts towards the limits of their plan, and there's nothing to pay for each answer.
