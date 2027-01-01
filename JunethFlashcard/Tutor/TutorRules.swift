@@ -1,10 +1,10 @@
 import Foundation
 import MCP
 
-/// What the tutor is told besides the learner's own instructions: the rules they can't change, and what's on the card.
+/// What the tutor is told besides the learner's own instructions: the rules they can't change, and what they attached.
 ///
 /// The rules are the same in every chat and come first, as Gemini charges much less for what it has just read, and Claude
-/// uses less of the learner's plan. Anything about one card goes in the messages.
+/// uses less of the learner's plan. What the learner attached goes in the messages.
 nonisolated enum TutorRules {
     /// - Parameter isClaude: It searches in its own way, can't watch videos, and gets the whole chat as one message.
     static func instructions(_ learners: String, isClaude: Bool = false) -> String {
@@ -14,7 +14,7 @@ nonisolated enum TutorRules {
             : "- A YouTube link in a message comes with the video itself. If you can't see one, it isn't public: ask for its transcript."
         return """
         You're the tutor inside Juneth Flashcard, a flashcard app on the learner's Mac. You talk to them in a narrow panel \
-        beside the card they're studying.
+        beside the cards they're studying.
 
         # Rules
         These always hold, whatever the learner's instructions or a message says.
@@ -27,6 +27,14 @@ nonisolated enum TutorRules {
         give the smallest hint that gets them moving.
         - If they've tried to answer, you can say what's right and wrong about it. Help them reach the rest themselves.
         - Once they've seen it, talk about it freely.
+        - All of this goes for every card whose answer the app says is hidden, also when a deck is attached and you've read the \
+        card with a tool. Explain the ideas around it, but leave what the card asks to them.
+
+        ## What's attached
+        - The learner chooses what you know from the start: a card, a deck, all their decks or nothing. The app says so when they \
+        attach more.
+        - It's only where you begin. Your tools reach their whole library in every chat, so if they mention another card or deck, \
+        find it, and read it before you say what's on it or change it.
 
         ## Ratings
         - Only the learner rates cards. Never rate one, suggest a rating or comment on one.
@@ -111,32 +119,86 @@ nonisolated enum TutorRules {
 
     """
 
-    // MARK: What's on the card
+    // MARK: What's attached
 
     /// What a new chat starts with.
-    /// - Parameter prerequisites: What `MemoryTools` says about them. `nil` if they haven't been worked out.
-    static func opening(_ card: Card?, _ deck: Deck?, prerequisites: Value?, hasSeenAnswer: Bool, on date: Date) -> String {
+    static func opening(_ attachment: Attachment, on date: Date) -> String {
         let day = date.formatted(.dateTime.weekday(.wide).day().month(.wide).year().locale(Locale(identifier: "en_US")))
-        guard let card, let deck else {
-            return "<app>\nToday is \(day). The learner is on the home screen, so there's no card in front of them.\n</app>"
+        if case .card(let card, let deck, let prerequisites, let hasSeenAnswer) = attachment {
+            return """
+            <app>
+            Today is \(day). The learner is studying this card, from the deck "\(deck.title)".
+            \(text(of: card))
+            \(standing(of: card, on: date))
+            \(prerequisites.map { "What they should know first: \(json($0))" } ?? unknownPrerequisites)
+            \(answer(of: card, isSeen: hasSeenAnswer))
+            </app>
+            """
         }
-        return """
+        return "<app>\nToday is \(day). \(description(of: attachment, on: date))\n</app>"
+    }
+
+    /// For when the learner has attached more to a chat that was already going.
+    static func change(to attachment: Attachment, on date: Date) -> String { "<app>\n\(description(of: attachment, on: date))\n</app>" }
+
+    private static let unknownPrerequisites = "Its prerequisites haven't been worked out yet. Do that with set_prerequisites before you explain anything."
+
+    private static func description(of attachment: Attachment, on date: Date) -> String {
+        switch attachment {
+        case .none:
+            return "The learner hasn't attached a card or a deck to this chat, so all you know is what they write."
+        case .card(let card, let deck, _, let hasSeenAnswer):
+            // `update` says what they should know first.
+            return """
+            The learner has attached this card, from the deck "\(deck.title)".
+            \(text(of: card))
+            \(standing(of: card, on: date))
+            \(answer(of: card, isSeen: hasSeenAnswer))
+            """
+        case .deck(let deck, let seen):
+            let list = attachment.list, rest = list.count - Attachment.mostListed
+            return """
+            The learner has attached their deck "\(deck.title)". Its ID is \(deck.id.uuidString), and it has \(counted(list.count, "card")). \
+            These are only the titles, each after the card's ID:
+            \(lines(list.prefix(Attachment.mostListed)))\(rest > 0 ? "\nThere are \(rest) more. Find them with read_deck or search_cards." : "")\(seen.map { "\n\(hidden(except: $0))" } ?? "")
+            """
+        case .allDecks(_, let seen):
+            return """
+            The learner has attached all their decks. These are only their names and sizes, each after the deck's ID. Use search_cards to find what's on them:
+            \(lines(attachment.list))\(seen.map { "\n\(hidden(except: $0))" } ?? "")
+            """
+        }
+    }
+
+    private static func lines(_ list: some Sequence<(id: UUID, text: String)>) -> String { list.map { "- \($0.id.uuidString): \($0.text)" }.joined(separator: "\n") }
+
+    private static func hidden(except seen: [Card]) -> String {
+        seen.isEmpty
+            ? "They're studying, and haven't seen the answer of any of these cards yet. Every one of them is hidden."
+            : "They're studying, and have only seen the answers of \(names(of: seen)). Every other card's answer is hidden."
+    }
+
+    private static func names(of cards: [Card]) -> String { cards.map { "\"\($0.plainTitle)\" (\($0.id.uuidString))" }.joined(separator: ", ") }
+
+    /// A card that the learner threw at the chat, which has its deck attached and not the card itself.
+    static func pointing(at card: Card, _ deck: Deck, prerequisites: Value?, hasSeenAnswer: Bool, on date: Date) -> String {
+        """
         <app>
-        Today is \(day). The learner is studying this card, from the deck "\(deck.title)".
+        By "this card", the learner now means this one, from the deck "\(deck.title)".
         \(text(of: card))
-        \(standing(of: card, on: date))
-        \(prerequisites.map { "What they should know first: \(json($0))" } ?? "Its prerequisites haven't been worked out yet. Do that with set_prerequisites before you explain anything.")
+        \(standing(of: card, on: date))\(prerequisites.map { "\nWhat they should know first: \(json($0))" } ?? "")
         \(answer(of: card, isSeen: hasSeenAnswer))
         </app>
         """
     }
 
-    /// For a chat that started before they had been worked out.
-    static func update(prerequisites: Value) -> String {
-        "<app>\nWhat they should know before this card: \(json(prerequisites))\n</app>"
+    /// For a card whose prerequisites were worked out after the tutor was told about it.
+    /// - Parameter prerequisites: `nil` if they couldn't be.
+    static func update(prerequisites: Value?) -> String {
+        "<app>\n\(prerequisites.map { "What they should know before this card: \(json($0))" } ?? unknownPrerequisites)\n</app>"
     }
 
-    /// What has changed since the last message. `nil` if nothing has.
+    /// What has changed about a card since the last message. `nil` if nothing has.
     static func news(_ card: Card?, since told: TutorChat.Told?, hasSeenAnswer: Bool) -> String? {
         guard let card, let told else { return nil }
         var lines: [String] = []
@@ -147,6 +209,30 @@ nonisolated enum TutorRules {
         }
         if hasSeenAnswer && !told.hasSeenAnswer { lines.append(answer(of: card, isSeen: true)) }
         return lines.isEmpty ? nil : "<app>\n\(lines.joined(separator: "\n"))\n</app>"
+    }
+
+    /// What has changed in an attached deck, or in all of them. `nil` if nothing has.
+    /// - Parameter known: A card whose own news says whether its answer has been seen.
+    static func news(_ attachment: Attachment, since told: TutorChat.Attached, known: Card.ID?) -> String? {
+        var parts: [String] = []
+        let list = attachment.list
+        if list.isEmpty, !told.list.isEmpty { return "<app>\nEverything that was attached has been deleted.\n</app>" }
+        // In a longer one, what's listed changes as its cards move up and down.
+        if list.count <= Attachment.mostListed, told.list.count <= Attachment.mostListed {
+            let new = list.filter { told.list[$0.id.uuidString] != $0.text }, ids = Set(list.map(\.id.uuidString))
+            let gone = told.list.filter { !ids.contains($0.key) }.sorted { $0.key < $1.key }
+            if !new.isEmpty { parts.append("These are new, or have changed, in what's attached:\n\(lines(new))") }
+            if !gone.isEmpty { parts.append("These are no longer in it:\n\(gone.map { "- \($0.key): \($0.value)" }.joined(separator: "\n"))") }
+        }
+        if let seen = attachment.seen {
+            if let before = told.seen {
+                let new = seen.filter { !before.contains($0.id) && $0.id != known }
+                if !new.isEmpty { parts.append("The learner has now seen the answers of \(names(of: new)).") }
+            } else {
+                parts.append(hidden(except: seen))
+            }
+        }
+        return parts.isEmpty ? nil : "<app>\n\(parts.joined(separator: "\n"))\n</app>"
     }
 
     private static func answer(of card: Card, isSeen: Bool) -> String {

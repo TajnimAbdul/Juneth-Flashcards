@@ -259,3 +259,8 @@ extension NSBitmapImageRep {
         return seen.count
     }
 }
+
+extension Conversation {
+    /// As while studying, with every answer seen or none.
+    func send(hasSeenAnswer: Bool) { send { _ in hasSeenAnswer } }
+}

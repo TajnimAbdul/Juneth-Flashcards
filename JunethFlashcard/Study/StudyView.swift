@@ -81,6 +81,8 @@ struct StudyView: View {
     @State private var tilt = 0.0
     /// True while the card is held against the chat, and letting go would ask the tutor about it.
     @State private var isPushingChat = false
+    /// The chat that was closed while studying, if it goes on from card to card. It's opened again.
+    @State private var keptChat: TutorChat.ID?
     /// How many times a card has hit the chat.
     @State private var chatHits = 0
     /// The painting's, for the letters that hop in the chat.
@@ -191,8 +193,8 @@ struct StudyView: View {
             let last = stagedID
             stagedID = id
             deleteIfBlank(last)
-            // Each card has a chat of its own.
-            if isTutorShown { tutor?.follow(id) }
+            // Each card has a chat of its own, but one with a deck or nothing attached stays.
+            if isTutorShown { tutor?.move(to: id) }
         }
         .onChange(of: isNoteStale) { _, isStale in
             if isStale { dismissNote() }
@@ -568,7 +570,8 @@ struct StudyView: View {
                     tutor: tutor,
                     look: ChatLook(palette, deck.style.typeface ?? .cardDefault),
                     isWriting: $isWritingToTutor,
-                    hasSeenAnswer: { tutor.conversation.chat.cardID.map(session.hasSeenAnswer) ?? false },
+                    card: session.activeID ?? stagedID,
+                    hasSeenAnswer: session.hasSeenAnswer,
                     openSettings: showSettings,
                     close: { showTutor(false) },
                     knock: ChatKnock(
@@ -592,7 +595,7 @@ struct StudyView: View {
                 .offset(x: frame.minX + (wall?.shift(at: drag.width) ?? 0), y: frame.minY)
                 .transition(.offset(x: frame.width + Spacing.xl).combined(with: .opacity))
             } else if !isFocused {
-                TutorButton(tutor: tutor, card: session.activeID ?? stagedID, tint: palette.control, text: palette.text, muted: palette.muted, hoverLight: palette.hoverLight) { showTutor(true) }
+                TutorButton(tutor: tutor, card: session.activeID ?? stagedID, kept: keptChat, tint: palette.control, text: palette.text, muted: palette.muted, hoverLight: palette.hoverLight) { showTutor(true) }
                     .environment(\.colorScheme, palette.sheetScheme)
                     .padding(Spacing.md)
                     .frame(width: stage.width, height: stage.height, alignment: .bottomTrailing)
@@ -619,7 +622,9 @@ struct StudyView: View {
             cancelPreview()
             wantsInspector = false
             beforeTutor = Layout(isFocused: isFocused, isInspectorShown: isInspectorShown, isHistoryShown: isHistoryShown)
-            tutor.follow(session.activeID ?? stagedID)
+            if !(tutor.isStaying && tutor.conversation.id == keptChat) { tutor.follow(session.activeID ?? stagedID) }
+        } else {
+            keptChat = tutor.isStaying ? tutor.conversation.id : nil
         }
         rearrange {
             isTutorShown = isShown
@@ -895,9 +900,7 @@ struct StudyView: View {
     /// Puts a question about the card in the box, for the learner to send or change.
     private func askTutor(about id: Card.ID) {
         guard let tutor else { return }
-        // An earlier chat may be open, or another card's.
-        tutor.follow(id)
-        tutor.conversation.suggest(question(about: id))
+        tutor.take(id, asking: question(about: id))
         isWritingToTutor = true
     }
 

@@ -179,7 +179,7 @@ struct TutorToolTests {
         kit.tutor.conversation.send(hasSeenAnswer: false)
         for _ in 0..<200 where kit.tutor.conversation.question == nil { try await Task.sleep(for: .milliseconds(10)) }
         let look = ChatLook(scheme)
-        let panel = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {})
+        let panel = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), openSettings: {}, close: {})
             .padding(12).background(look.back.mixed(with: look.ink, 0.12).color())
         #expect(try await Snapshot.draw(panel, CGSize(width: 440, height: 640), scheme, name: "delete").colors > 6)
         kit.tutor.conversation.decide(false)

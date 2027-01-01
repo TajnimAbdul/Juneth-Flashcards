@@ -32,6 +32,8 @@ struct TutorButton: View {
     let tutor: Tutor
     /// `nil` on the home screen.
     let card: Card.ID?
+    /// The chat that it opens again whatever the card is, if there is one.
+    let kept: TutorChat.ID?
     let tint: Color?
     let text: Color
     let muted: Color
@@ -44,10 +46,10 @@ struct TutorButton: View {
     static let size: CGFloat = 40
 
     init(
-        tutor: Tutor, card: Card.ID?, tint: Color? = nil, text: Color = .ink, muted: Color = .inkMuted, hoverLight: Color = .hoverLight,
+        tutor: Tutor, card: Card.ID?, kept: TutorChat.ID? = nil, tint: Color? = nil, text: Color = .ink, muted: Color = .inkMuted, hoverLight: Color = .hoverLight,
         open: @escaping () -> Void
     ) {
-        (self.tutor, self.card, self.tint, self.text) = (tutor, card, tint, text)
+        (self.tutor, self.card, self.kept, self.tint, self.text) = (tutor, card, kept, tint, text)
         (self.muted, self.hoverLight, self.open) = (muted, hoverLight, open)
         _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
     }
@@ -55,7 +57,7 @@ struct TutorButton: View {
     var body: some View {
         Button(action: open) {
             ShortcutLabel(shortcut: "⌘J", color: muted) {
-                ModelLogo(model: tutor.model(for: card, or: TutorModel.chosen(model, from: tutor.models)), size: 17)
+                ModelLogo(model: tutor.model(for: card, or: TutorModel.chosen(model, from: tutor.models), kept: kept), size: 17)
                     .foregroundStyle(text)
                     .frame(width: Self.size, height: Self.size)
             }

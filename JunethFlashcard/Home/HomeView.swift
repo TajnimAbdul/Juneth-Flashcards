@@ -30,6 +30,8 @@ struct HomeView: View {
     @State private var isChoosingBackup = false
     @State private var isTutorShown = false
     @State private var isWritingToTutor = false
+    /// The chat that was closed here, if it has something attached. It's opened again.
+    @State private var keptChat: TutorChat.ID?
 
     private static let contentWidth: CGFloat = 1152
 
@@ -116,7 +118,7 @@ struct HomeView: View {
             }
             if isTutorShown {
                 TutorPanel(
-                    tutor: tutor, look: ChatLook(colorScheme), isWriting: $isWritingToTutor, hasSeenAnswer: { false },
+                    tutor: tutor, look: ChatLook(colorScheme), isWriting: $isWritingToTutor,
                     openSettings: showTutorSettings, close: { showTutor(false) }
                 )
                 .frame(width: TutorPanel.idealWidth)
@@ -125,7 +127,7 @@ struct HomeView: View {
                 .padding(.top, TitleBar.height)
                 .transition(.offset(y: Spacing.xl).combined(with: .opacity))
             } else {
-                TutorButton(tutor: tutor, card: nil) { showTutor(true) }.transition(.opacity)
+                TutorButton(tutor: tutor, card: nil, kept: keptChat) { showTutor(true) }.transition(.opacity)
             }
         }
         .padding(isTutorShown ? Spacing.md : Spacing.lg)
@@ -135,7 +137,9 @@ struct HomeView: View {
     private func showTutor(_ isShown: Bool) {
         if isShown {
             finishNaming()
-            tutor?.follow(nil)
+            if let tutor, !(tutor.isStaying && tutor.conversation.id == keptChat) { tutor.follow(nil) }
+        } else {
+            keptChat = tutor.flatMap { $0.isStaying ? $0.conversation.id : nil }
         }
         withAnimation(Motion.settle(0.3)) { isTutorShown = isShown }
         isWritingToTutor = isShown

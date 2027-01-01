@@ -113,7 +113,7 @@ struct TutorChatTests {
         #expect(instructions.contains("Talk like a pirate.") && !instructions.contains(TutorPrompt.standard))
         #expect(instructions.contains("never give it away"))
         #expect(body["model"] == "gemini-4-carbon")
-        #expect(kit.server.requests.first?.said.first?.contains("home screen") == true)
+        #expect(kit.server.requests.first?.said.first?.contains("hasn't attached a card or a deck") == true)
         #expect(kit.tutor.conversation.chat.title == "Hello")
     }
 

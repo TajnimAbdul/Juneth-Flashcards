@@ -8,7 +8,7 @@ Sections 1 to 7 are settled with the user. Section 8 is what the code and outsid
 
 - A button at the bottom right opens a chat, in the middle of a review or in any other session.
 - The learner can ask questions or give commands in it.
-- The AI sees the card on screen, and knows whether the learner has seen its answer.
+- The AI knows what's attached to the chat, which is the card on screen unless the learner changes it. It knows whether they've seen the answer.
 - It can do everything the connector can: read, search, make, edit and delete cards, decks and folders, and read study progress.
 - **Adding and editing** go straight through. **Deleting** asks first.
 
@@ -18,8 +18,28 @@ Sections 1 to 7 are settled with the user. Section 8 is what the code and outsid
 - **From the learner:** text, and pictures, such as a photo of their written proof.
 - The learner can quote part of an answer to ask about it, which they do often.
 
+### What's attached
+
+Each chat has one context, which the user designed. It's always shown as a chip at the top of the box, with a cross to take it off. Context in the `/` menu has what can be attached:
+
+| Context | What the AI is told |
+|---|---|
+| This card | The card, its prerequisites, and whether its answer has been seen |
+| This deck | The deck's name, and its cards' titles with their IDs |
+| All decks | The names, sizes and IDs of the decks |
+| No context | Only what the learner writes. There's no chip |
+
+- **It's only what the AI knows at the start**, not what it may do. All its tools work in every chat, so it can edit a card in another deck, or make cards from Craft notes with nothing attached.
+- **Whole decks are never sent**, as the whole chat goes along with every message. Of a deck with more than 300 cards, only the first 300 are listed.
+- **Opening the chat** on a card starts with This card, and on the home screen with No context. This card and This deck aren't offered there.
+- **Before anything is sent**, changing it only changes the chip.
+- **Attaching more** goes on in the same chat: anything to one with nothing, or a card's deck or all decks to a card. The AI hears it with the next message.
+- **Anything else starts a new chat**, as the AI can't be made to forget. What's been typed moves over, and the old chat stays among the earlier ones.
+- **Answers stay hidden.** The AI hears which cards of an attached deck the learner has seen the answer of in this session, and that all others are hidden.
+
 ### One chat for each card
 
+- This is for chats with a card attached. Any other stays as the learner goes from card to card, and when it's closed and opened again in the same session.
 - Going to the next card starts a new chat by itself.
 - Undoing a rating brings that card's chat back.
 - If the card comes back the same day, as after Again, its chat carries on. On another day it gets a new one.
@@ -229,7 +249,7 @@ A deck of cards, as the user asked, which took the place of one scrolling list. 
 | A card's prerequisites | `Card.prerequisites`. What a card implies is worked out from them |
 | The memory bank | `Library.topics` |
 | Whether the answer has been seen for 2 seconds | `StudySession.hasSeenAnswer`, only while the session lasts |
-| Chats, by card and date | A file each in `chats/`, beside the library |
+| Chats, with their context | A file each in `chats/`, beside the library |
 
 - All but the 2 seconds is saved, so it goes in the backups. So do the system prompt, the model and the monthly limit, in `BackedUpSettings`.
 - `read_card` and `read_deck` return mastery and ratings, to the tutor and to Claude.
@@ -322,9 +342,9 @@ The user was asleep, so these were chosen without asking. Change any of them.
 10. **An earlier day's chat can be read but not carried on**, and Gemini's own steps are deleted from it.
 11. **Costs leave out Google searches**, as Google gives 5,000 a month before charging, and doesn't say how many are left.
 
-The user asked for this afterwards: a `/` in the box opens the card editor's menu with Usage, File, a list behind an arrow for Thinking, Anthropic and Google, and code and equations to put in the message. Those are drawn in the box as they're written, and a click on an equation opens its LaTeX, as on a card. Models show their version: Gemini's is in the name that Google's API has for it, except for Gemini Helium, which has none, and Claude Code says what `sonnet` and `opus` stand for now. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
+The user asked for this afterwards: a `/` in the box opens the card editor's menu with Usage, File, a list behind an arrow for Context, Thinking, Anthropic and Google, and code and equations to put in the message. Those are drawn in the box as they're written, and a click on an equation opens its LaTeX, as on a card. Models show their version: Gemini's is in the name that Google's API has for it, except for Gemini Helium, which has none, and Claude Code says what `sonnet` and `opus` stand for now. Usage shows what all chats have cost this month, and the model button in the box what this chat has. A model that's picked there is used from the next message on, in that chat only. File adds a picture, as the + does.
 
-The user also asked for the chat to feel as physical as the cards. So the card can be thrown at it: it bounces off the glass and leaves a question in the box. That's "Give me a hint" until the answer has been seen, as "Explain this card" would only get the offer of a hint then.
+The user also asked for the chat to feel as physical as the cards. So the card can be thrown at it: it bounces off the glass and leaves a question in the box. That's "Give me a hint" until the answer has been seen, as "Explain this card" would only get the offer of a hint then. A chat that doesn't have the card gets it attached. One that has its deck keeps that, and the AI is told which card "this card" is.
 
 A message has weight too: the box squashes as it's sent, and the message stretches out of it and springs into place, pushing up what was there.
 

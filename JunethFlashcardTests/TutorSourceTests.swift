@@ -304,7 +304,7 @@ struct TutorSourceTests {
         await waitUntil { !kit.tutor.conversation.duplicates.isEmpty }
         await kit.ask("And on the whole chapter")
         let look = ChatLook(scheme)
-        let panel = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {})
+        let panel = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), openSettings: {}, close: {})
             .padding(12).background(look.back.mixed(with: look.ink, 0.12).color())
         #expect(try await Snapshot.draw(panel, CGSize(width: 440, height: 1040), scheme, name: "extras", wait: .milliseconds(900)).colors > 6)
     }

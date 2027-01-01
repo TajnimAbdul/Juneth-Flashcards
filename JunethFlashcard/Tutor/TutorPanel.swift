@@ -7,8 +7,10 @@ struct TutorPanel: View {
     let look: ChatLook
     /// True while the learner writes, when keys are letters and not shortcuts.
     @Binding var isWriting: Bool
-    /// Whether the learner has seen the answer of the card they're on.
-    let hasSeenAnswer: () -> Bool
+    /// The card in front of the learner, or `nil` on the home screen.
+    let card: Card.ID?
+    /// Whether the learner has seen a card's answer. `nil` while they aren't studying.
+    let hasSeenAnswer: ((Card.ID) -> Bool)?
     let openSettings: () -> Void
     let close: () -> Void
     /// What the card on the stage does to the chat, on the study screen.
@@ -54,11 +56,11 @@ struct TutorPanel: View {
     @AppStorage private var model: TutorModel?
 
     init(
-        tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, hasSeenAnswer: @escaping () -> Bool, openSettings: @escaping () -> Void,
+        tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, card: Card.ID? = nil, hasSeenAnswer: ((Card.ID) -> Bool)? = nil, openSettings: @escaping () -> Void,
         close: @escaping () -> Void, knock: ChatKnock = ChatKnock(), hopColors: [RGB] = [],
         isListShown: Bool = false, isUsageShown: Bool = false
     ) {
-        (self.tutor, self.look, _isWriting, self.hasSeenAnswer) = (tutor, look, isWriting, hasSeenAnswer)
+        (self.tutor, self.look, _isWriting, self.card, self.hasSeenAnswer) = (tutor, look, isWriting, card, hasSeenAnswer)
         (self.openSettings, self.close, self.knock) = (openSettings, close, knock)
         self.hopColors = hopColors
         (_isListShown, _isUsageShown) = (State(initialValue: isListShown), State(initialValue: isUsageShown))
@@ -244,7 +246,7 @@ struct TutorPanel: View {
         let recent = Array(conversation.chat.messages.suffix(6).map(\.id).reversed())
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.md) {
-                if conversation.chat.messages.isEmpty { TutorWelcome(tutor: tutor, look: look, hasSeenAnswer: hasSeenAnswer(), openSettings: openSettings, ask: ask) }
+                if conversation.chat.messages.isEmpty { TutorWelcome(tutor: tutor, look: look, hasSeenAnswer: conversation.chat.cardID.flatMap { hasSeenAnswer?($0) } ?? false, openSettings: openSettings, ask: ask) }
                 ForEach(conversation.chat.messages) { message in
                     Group {
                         switch message.sender {
@@ -424,7 +426,7 @@ struct TutorPanel: View {
     private var commandMenu: some View {
         ZStack {
             if commands.isOpen {
-                SlashMenuSheet(commands: commands.commands, selected: commands.selected, palette: look.palette, highlight: commands.highlight, choose: run, visibleRows: 9) {
+                SlashMenuSheet(commands: commands.commands, selected: commands.selected, palette: look.palette, highlight: commands.highlight, choose: run, visibleRows: 10) {
                     switch $0 {
                     case .model(let model): ModelLogo(model: model, size: 13)
                     case .level(let level): LevelSymbol(level: level)
@@ -436,7 +438,7 @@ struct TutorPanel: View {
                         Spacer(minLength: 0)
                         if case .group = command {
                             Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(look.muted).accessibilityHidden(true)
-                        } else if command == .model(chatModel) || command == conversation.level.map(ChatCommand.level) {
+                        } else if command == .model(chatModel) || command == conversation.level.map(ChatCommand.level) || command == tutor.choice(for: card).map(ChatCommand.context) {
                             Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(look.muted).accessibilityLabel("In use")
                         }
                     }
@@ -451,13 +453,20 @@ struct TutorPanel: View {
 
     private func run(_ command: ChatCommand) {
         switch command {
-        case .group(let group): return commands.open(group, at: group == .thinking ? conversation.level.map(ChatCommand.level) : .model(chatModel))
+        case .group(let group):
+            let current: ChatCommand? = switch group {
+            case .context: tutor.choice(for: card).map(ChatCommand.context)
+            case .thinking: conversation.level.map(ChatCommand.level)
+            case .anthropic, .google: .model(chatModel)
+            }
+            return commands.open(group, at: current)
         case .back: return _ = commands.goBack()
         default: commands.take()
         }
         switch command {
         case .usage: showUsage(true)
         case .file: isChoosingPicture = true
+        case .context(let choice): attach(tutor.context(choice, for: card))
         case .model(let model): conversation.use(model)
         case .level(let level): conversation.think(level)
         case .write(let command): equations.field?.write(command)
@@ -473,9 +482,10 @@ struct TutorPanel: View {
 
     private var composer: some View {
         @Bindable var conversation = conversation
-        (commands.models, commands.levels, commands.name) = (tutor.models, conversation.levels, tutor.name)
+        (commands.models, commands.levels, commands.contexts, commands.name) = (tutor.models, conversation.levels, tutor.choices(for: card), tutor.name)
         let shape = RoundedRectangle(cornerRadius: 20)
         return VStack(alignment: .leading, spacing: 10) {
+            contextChip
             if let quote = conversation.draftQuote {
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     QuoteBar(text: quote, look: look)
@@ -529,6 +539,39 @@ struct TutorPanel: View {
                 .accessibilityHidden(true)
         }
         .modifier(FloatingGlass(shape: shape, look: look))
+    }
+
+    /// What's attached, which is always shown. With nothing attached, there's no chip.
+    @ViewBuilder private var contextChip: some View {
+        if let name = tutor.name(of: conversation.chat) {
+            HStack(spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: conversation.chat.context.symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(look.muted)
+                    Group {
+                        // It can have equations in it.
+                        if let card = conversation.chat.cardID.flatMap(tutor.store.card) { CardTitle(card: card, style: .labelSmall.face(look.typeface)) } else { Text(name).textStyle(.labelSmall.face(look.typeface)) }
+                    }
+                    .lineLimit(1)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Context: \(name)")
+                remove("Remove context") { attach(.none) }
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 4)
+            .frame(height: 26)
+            .background(look.field, in: .capsule)
+            .overlay(Capsule().strokeBorder(look.border, lineWidth: 0.5).allowsHitTesting(false))
+            .help(name)
+            .transition(.opacity)
+        }
+    }
+
+    /// What the learner has typed stays in the box, also when this starts a new chat.
+    private func attach(_ context: ChatContext) {
+        withAnimation(Motion.state) { tutor.attach(context) }
+        isWriting = true
+        Announcement.post(tutor.name(of: conversation.chat).map { "Context: \($0)" } ?? "No context")
     }
 
     private static let buttonSize: CGFloat = 28
@@ -618,7 +661,7 @@ struct TutorPanel: View {
         commands.close()
         equations.close()
         let last = conversation.chat.messages.last?.id, top = places.top
-        conversation.send(hasSeenAnswer: hasSeenAnswer())
+        conversation.send(hasSeenAnswer: hasSeenAnswer)
         guard !reduceMotion, let message = conversation.chat.messages.last, message.id != last, message.sender == .you else { return }
         let launch = ChatLaunch(message: message.id, number: sent, box: places.box, top: top)
         (self.launch, sent) = (launch, sent + 1)
@@ -854,7 +897,7 @@ private struct TutorWelcome: View {
                     .foregroundStyle(look.muted)
                 Button(action: openSettings) { ChatCapsule(text: "Open settings", look: look) }.buttonStyle(.plain)
             } else {
-                Text(tutor.conversation.chat.cardID == nil ? "Ask anything, or make cards from a topic, a YouTube link or your Craft notes." : "Ask about this card, or write a command.")
+                Text(invitation)
                     .textStyle(.bodySmall.face(look.typeface))
                     .foregroundStyle(look.muted)
                 VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -869,11 +912,20 @@ private struct TutorWelcome: View {
         .padding(.top, Spacing.sm)
     }
 
-    private var suggestions: [String] {
-        if tutor.conversation.chat.cardID == nil {
-            return ["How is my studying going?"] + (tutor.craft.state == .connected ? ["Make cards from my Craft notes"] : [])
+    private var invitation: String {
+        switch tutor.conversation.chat.context {
+        case .card: "Ask about this card, or write a command."
+        case .deck: "Ask about this deck, or write a command."
+        case .none, .allDecks: "Ask anything, or make cards from a topic, a YouTube link or your Craft notes."
         }
-        return hasSeenAnswer ? ["Explain the answer", "Show me an example"] : ["Give me a hint", "Explain what the question is asking"]
+    }
+
+    private var suggestions: [String] {
+        switch tutor.conversation.chat.context {
+        case .card: hasSeenAnswer ? ["Explain the answer", "Show me an example"] : ["Give me a hint", "Explain what the question is asking"]
+        case .deck: ["Quiz me on this deck", "What does this deck leave out?"]
+        case .none, .allDecks: ["How is my studying going?"] + (tutor.craft.state == .connected ? ["Make cards from my Craft notes"] : [])
+        }
     }
 }
 

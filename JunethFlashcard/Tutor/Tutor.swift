@@ -76,9 +76,12 @@ final class Tutor {
     var currentModel: TutorModel { TutorModel.current(in: settings, from: models) }
 
     /// The one that a card's chat would answer with.
-    /// - Parameter standard: What new chats have.
-    func model(for card: Card.ID?, or standard: TutorModel) -> TutorModel {
-        if conversation.chat.cardID == card, conversation.isModelPicked, let model = TutorModel.named(conversation.chat.model) { return usable(model, or: standard) }
+    /// - Parameters:
+    ///   - standard: What new chats have.
+    ///   - kept: The chat that's opened again whatever the card is, if there is one.
+    func model(for card: Card.ID?, or standard: TutorModel, kept: TutorChat.ID? = nil) -> TutorModel {
+        if let kept, conversation.id == kept { return conversation.model }
+        if conversation.chat.context == Self.standardContext(for: card), conversation.isModelPicked, let model = TutorModel.named(conversation.chat.model) { return usable(model, or: standard) }
         return todaysChat(of: card).flatMap { TutorModel.named($0.model) }.map { usable($0, or: standard) } ?? standard
     }
 
@@ -132,21 +135,33 @@ final class Tutor {
 
     // MARK: Which chat
 
+    /// What's attached when the chat is opened: the card in front of the learner, or nothing on the home screen.
+    private static func standardContext(for card: Card.ID?) -> ChatContext { card.map(ChatContext.card) ?? .none }
+
     /// Brings up a card's chat, or the home screen's for `nil`. It carries on on the day it was started, and the next day
     /// there's a new one.
     func follow(_ card: Card.ID?) {
+        let context = Self.standardContext(for: card)
         // Already there.
-        guard conversation.chat.cardID != card || !isToday(conversation.chat) || conversation.chat.model.isEmpty else { return conversation.catchUp() }
-        show(todaysChat(of: card) ?? fresh(card))
+        guard conversation.chat.context != context || !isToday(conversation.chat) || conversation.chat.model.isEmpty else { return conversation.catchUp() }
+        show(todaysChat(of: card) ?? fresh(context))
         conversation.catchUp()
+    }
+
+    /// Whether the open chat stays as the learner goes from card to card, and when it's closed and opened again. A card's own doesn't.
+    var isStaying: Bool { conversation.chat.context.card == nil && !conversation.chat.model.isEmpty && isToday(conversation.chat) }
+
+    /// For when another card comes up while the chat is open.
+    func move(to card: Card.ID) {
+        if isStaying { conversation.catchUp() } else { follow(card) }
     }
 
     /// The one that `follow` would carry on with.
     func todaysChat(of card: Card.ID?) -> TutorChat? {
-        store.chats.latest { $0.cardID == card && isToday($0) }
+        store.chats.latest { $0.context == Self.standardContext(for: card) && isToday($0) }
     }
 
-    func startNew() { show(fresh(conversation.chat.cardID)) }
+    func startNew() { show(fresh(conversation.chat.context)) }
 
     /// Opens an earlier one, to be read again.
     func show(_ chat: TutorChat) {
@@ -158,10 +173,10 @@ final class Tutor {
         conversation = next
     }
 
-    private func fresh(_ card: Card.ID?) -> TutorChat {
+    func fresh(_ context: ChatContext) -> TutorChat {
         // One that's still empty will do.
-        if conversation.chat.messages.isEmpty, conversation.chat.cardID == card, !conversation.chat.model.isEmpty { return conversation.chat }
-        return TutorChat(cardID: card, title: card.flatMap(store.card)?.title ?? "New chat", model: currentModel.rawValue, startedOn: now())
+        if conversation.chat.messages.isEmpty, conversation.chat.context == context, !conversation.chat.model.isEmpty { return conversation.chat }
+        return TutorChat(context: context, title: context.card.flatMap(store.card)?.title ?? "New chat", model: currentModel.rawValue, startedOn: now())
     }
 
     /// The card's title as it is now, or what the chat was called if there's no such card.
@@ -179,7 +194,7 @@ final class Tutor {
         open[chat.id]?.stop()
         open[chat.id] = nil
         store.chats.delete(chat.id)
-        if conversation.chat.id == chat.id { show(fresh(chat.cardID)) }
+        if conversation.chat.id == chat.id { show(fresh(chat.context)) }
     }
 }
 
@@ -234,6 +249,8 @@ final class Conversation: Identifiable {
     var draft = ""
     var draftQuote: String?
     var draftPictures: [Picture] = []
+    /// The card that the learner means, when they threw one at a chat that has its deck.
+    private(set) var pointed: Card.ID?
 
     /// The learner's last message that answered a question of the tutor's right.
     private(set) var rightAnswer: TutorChat.Message.ID?
@@ -274,6 +291,23 @@ final class Conversation: Identifiable {
     func suggest(_ question: String) {
         let isUntouched = [true, false].contains { Self.question(hasSeenAnswer: $0) == draft }
         if isDraftBlank || isUntouched { draft = question }
+    }
+
+    func point(at card: Card.ID) { pointed = card }
+
+    /// Only while nothing has been sent, or if there's more in it than before: the tutor can't be made to forget anything.
+    func attach(_ context: ChatContext) {
+        chat.context = context
+        if let pointed, tutor?.has(pointed, context) != true { self.pointed = nil }
+        // One that nothing was written in isn't kept.
+        if !chat.messages.isEmpty { save() }
+    }
+
+    /// Takes over what was typed in another chat and not sent.
+    func takeDraft(from other: Conversation) {
+        (draft, draftQuote, draftPictures) = (other.draft, other.draftQuote, other.draftPictures)
+        pointed = other.pointed.flatMap { tutor?.has($0, chat.context) == true ? $0 : nil }
+        (other.draft, other.draftQuote, other.draftPictures, other.pointed) = ("", nil, [], nil)
     }
 
     /// Also for a code block that nothing has been written in.
@@ -322,7 +356,8 @@ final class Conversation: Identifiable {
     // MARK: Asking
 
     /// Sends what's been written.
-    func send(hasSeenAnswer: Bool) {
+    /// - Parameter hasSeenAnswer: Whether the learner has seen a card's answer. `nil` while they aren't studying.
+    func send(hasSeenAnswer: ((Card.ID) -> Bool)?) {
         guard canSend else { return }
         let message = TutorChat.Message(
             sender: .you, text: draft.trimmingCharacters(in: .whitespacesAndNewlines), date: tutor?.now() ?? .now,
@@ -332,20 +367,11 @@ final class Conversation: Identifiable {
         ask(message, hasSeenAnswer: hasSeenAnswer)
     }
 
-    private func ask(_ message: TutorChat.Message, hasSeenAnswer: Bool) {
+    private func ask(_ message: TutorChat.Message, hasSeenAnswer: ((Card.ID) -> Bool)?) {
         guard let tutor else { return }
         // What was done before something went wrong still has to be there to see.
         if !notes.isEmpty { finish() }
-        let card = chat.cardID.flatMap(tutor.store.card)
-        var content: [Value] = []
-        if chat.steps.isEmpty {
-            content.append(Gemini.text(TutorRules.opening(card, chat.cardID.flatMap(tutor.store.deck(containing:)), prerequisites: card.flatMap { MemoryTools.prerequisites(of: $0, in: tutor.store) }, hasSeenAnswer: hasSeenAnswer, on: tutor.now())))
-            content += (card.map { $0.front + $0.back } ?? []).compactMap(\.picture).map(Self.image)
-        } else if let news = TutorRules.news(card, since: chat.told, hasSeenAnswer: hasSeenAnswer) {
-            content.append(Gemini.text(news))
-        }
-        // Once seen, always seen.
-        chat.told = card.map { .init(hasSeenAnswer: hasSeenAnswer || (chat.told?.hasSeenAnswer ?? false), revision: $0.revision, name: $0.name, hasPrerequisites: chat.told?.hasPrerequisites) }
+        var content = tell(tutor, hasSeenAnswer: hasSeenAnswer)
         content += message.pictures.map(Self.image)
         content += LinkCheck.videos(in: message.text).prefix(Self.mostVideos).map(Self.video)
         let quote = message.quote.map { "About this part of your answer:\n> \($0.replacingOccurrences(of: "\n", with: "\n> "))\n\n" } ?? ""
@@ -353,13 +379,55 @@ final class Conversation: Identifiable {
 
         (hasWarnedOfVideo, newTopics) = (false, 0)
         // Kept for when the card is gone.
-        if let card { chat.title = card.plainTitle } else if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
+        if let card = chat.cardID.flatMap(tutor.store.card) { chat.title = card.plainTitle } else if chat.messages.isEmpty, chat.cardID == nil { chat.title = Self.title(message.text) }
         // They've read the plan, whatever they say to it.
         if chat.messages.last?.plan.isEmpty == false { chat.isPlanSeen = true }
         chat.messages.append(message)
         chat.steps.append(Gemini.input(content))
         save()
         run()
+    }
+
+    /// What the app says along with the learner's next message: what's attached, and what has changed since the last one. It always goes
+    /// at the end, as what was sent before has to stay as it is: the models charge much less for what they've read already.
+    private func tell(_ tutor: Tutor, hasSeenAnswer: ((Card.ID) -> Bool)?) -> [Value] {
+        let store = tutor.store, date = tutor.now(), attachment = tutor.attachment(chat.context, hasSeenAnswer: hasSeenAnswer)
+        let isNew = chat.steps.isEmpty || chat.attached?.context != chat.context
+        var texts: [String] = [], shown: [Card] = []
+        if chat.steps.isEmpty {
+            texts.append(TutorRules.opening(attachment, on: date))
+        } else if isNew {
+            texts.append(TutorRules.change(to: attachment, on: date))
+        }
+        if isNew, let card = chat.cardID.flatMap(store.card) { shown.append(card) }
+        if let id = pointed, let card = store.card(id), let deck = store.deck(containing: id) {
+            texts.append(TutorRules.pointing(at: card, deck, prerequisites: MemoryTools.prerequisites(of: card, in: store), hasSeenAnswer: hasSeenAnswer?(id) ?? false, on: date))
+            shown.append(card)
+        }
+        pointed = nil
+
+        // The card that it was told about before, which may be part of more by now.
+        let known = (chat.told?.card).flatMap(store.card)
+        if let known, shown.isEmpty, let news = TutorRules.news(known, since: chat.told, hasSeenAnswer: hasSeenAnswer?(known.id) ?? false) { texts.append(news) }
+        if !isNew, let told = chat.attached, let news = TutorRules.news(attachment, since: told, known: known?.id ?? shown.last?.id) { texts.append(news) }
+
+        if let card = shown.last ?? known {
+            let before = chat.told?.card == card.id ? chat.told : nil
+            // Once seen, always seen.
+            chat.told = .init(
+                card: card.id, hasSeenAnswer: (hasSeenAnswer?(card.id) ?? false) || (before?.hasSeenAnswer ?? false), revision: card.revision, name: card.name,
+                hasPrerequisites: before?.hasPrerequisites
+            )
+        } else {
+            chat.told = nil
+        }
+        let before = isNew ? nil : chat.attached?.seen, seen = attachment.seen?.map(\.id)
+        chat.attached = .init(context: chat.context, list: Self.listed(attachment), seen: seen.map { Array(Set($0).union(before ?? [])) } ?? before)
+        return texts.map(Gemini.text) + shown.flatMap { $0.front + $0.back }.compactMap(\.picture).map(Self.image)
+    }
+
+    private static func listed(_ attachment: Attachment) -> [String: String] {
+        Dictionary(attachment.list.map { ($0.id.uuidString, $0.text) }) { $1 }
     }
 
     /// Asks again after something went wrong.
@@ -537,22 +605,25 @@ final class Conversation: Identifiable {
     /// Works out what the learner should know before the card, unless that's been done, and says so in the message that's
     /// about to be sent. If it can't be done, the tutor is asked to do it instead.
     private func tellPrerequisites(_ tutor: Tutor) async throws {
-        guard let id = chat.cardID, let told = chat.told, told.hasPrerequisites != true, chat.steps.last?.objectValue?["type"] == "user_input" else { return }
+        guard let id = chat.cardID, let told = chat.told, told.card == id, told.hasPrerequisites != true, chat.steps.last?.objectValue?["type"] == "user_input" else { return }
         if tutor.prerequisites.isNeeded(id) {
             activity = "Working out what to know first"
             defer { activity = nil }
             try? await tutor.prerequisites.find(id) { [weak self] in self?.chat.cost += $0 }
             try Task.checkCancellation()
         }
-        guard let card = tutor.store.card(id), let last = chat.steps.indices.last,
+        guard let card = tutor.store.card(id), let deck = tutor.store.deck(containing: id), let last = chat.steps.indices.last,
               var step = chat.steps[last].objectValue, var content = step["content"]?.arrayValue, !content.isEmpty else { return }
         let known = MemoryTools.prerequisites(of: card, in: tutor.store)
         if last == 0 {
-            content[0] = Gemini.text(TutorRules.opening(card, tutor.store.deck(containing: id), prerequisites: known, hasSeenAnswer: told.hasSeenAnswer, on: tutor.now()))
+            content[0] = Gemini.text(TutorRules.opening(.card(card, deck, prerequisites: known, hasSeenAnswer: told.hasSeenAnswer), on: tutor.now()))
             chat.told?.revision = card.revision
             chat.told?.name = card.name
-        } else if let known {
-            content.insert(Gemini.text(TutorRules.update(prerequisites: known)), at: 0)
+        } else if known != nil || told.hasPrerequisites == nil {
+            // Once is enough to ask for them.
+            // After what the app says about the card.
+            let place = content.prefix { $0.objectValue?["text"]?.stringValue?.hasPrefix("<app>") == true }.count
+            content.insert(Gemini.text(TutorRules.update(prerequisites: known)), at: place)
         }
         step["content"] = .array(content)
         chat.steps[last] = .object(step)
@@ -677,7 +748,8 @@ final class Conversation: Identifiable {
             ])
         }
         // It knows what it has just written on the card.
-        if let card = chat.cardID.flatMap(tutor.store.card) { chat.told?.revision = card.revision }
+        if let card = (chat.told?.card).flatMap(tutor.store.card) { chat.told?.revision = card.revision }
+        if let attached = chat.attached { chat.attached?.list = Self.listed(tutor.attachment(attached.context, hasSeenAnswer: nil)) }
         if state == .writing { state = .thinking }
         return results
     }
@@ -809,9 +881,9 @@ final class Conversation: Identifiable {
         }
     }
 
-    /// Where a real link can come from: what the learner has written, and the card.
+    /// Where a real link can come from: what the learner has written, and the card it was told about.
     private func known(_ store: LibraryStore) -> String {
-        let card = chat.cardID.flatMap(store.card).map { $0.front + $0.back } ?? []
+        let card = Set([chat.cardID, chat.told?.card].compactMap(\.self)).compactMap(store.card).flatMap { $0.front + $0.back }
         return (chat.messages.filter { $0.sender == .you }.map(\.text) + card.map(\.text.string) + card.compactMap(\.video).map(\.link.absoluteString)).joined(separator: "\n")
     }
 

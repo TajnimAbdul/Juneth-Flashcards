@@ -43,7 +43,7 @@ struct TutorPictureTests {
     }
 
     private func panel(_ kit: TutorKit, _ look: ChatLook) -> some View {
-        TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {})
+        TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), openSettings: {}, close: {})
             .environment(\.pictures, kit.store.pictures)
             .padding(12)
             .background(look.back.mixed(with: look.ink, 0.12).color())
@@ -81,7 +81,7 @@ struct TutorPictureTests {
         await kit.ask("What should I study first, with the exam in two weeks?")
         let look = ChatLook(scheme)
         func panel(isListShown: Bool) -> some View {
-            TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {}, isListShown: isListShown)
+            TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), openSettings: {}, close: {}, isListShown: isListShown)
                 .padding(12).background(look.back.mixed(with: look.ink, 0.12).color())
         }
         #expect(kit.store.chats.all.count == 3)
@@ -98,7 +98,7 @@ struct TutorPictureTests {
         for (name, spent, limit) in [("nolimit", 0.08, 0.0), ("usage", 1.29, 5), ("over", 4, 5)] {
             kit.tutor.spending.add(spent, on: kit.clock.now)
             kit.settings.set(limit, forKey: TutorSpending.limitKey)
-            let view = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {}, isUsageShown: true)
+            let view = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), openSettings: {}, close: {}, isUsageShown: true)
                 .padding(12).background(look.back.mixed(with: look.ink, 0.12).color())
             #expect(try await Snapshot.draw(view, CGSize(width: 440, height: 620), scheme, name: name).colors > 8)
         }
@@ -504,6 +504,60 @@ extension TypingTests {
         #expect(store.library == saved && kit.tutor.conversation.chat == chat)
     }
 
+    /// What's attached is always in sight, and is changed from the `/` menu or taken off with its cross.
+    @Test func theContextIsInTheBox() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Hi.")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let chat = { kit.tutor.conversation }
+        try await screen.press("j", code: 38, .command)
+        #expect(await screen.becomes { screen.find("Context: How long does BFS take?") != nil && screen.window.firstResponder is Composer.Field })
+        try await screen.settle(600)
+        try await type("so /deck", on: screen)
+        #expect(chat().draft == "so /deck")
+        try await screen.press("\r", code: 36)
+        #expect(await screen.becomes { screen.find("Context: Graphs (2 cards)") != nil })
+        #expect(chat().chat.context == .deck(deck) && chat().draft == "so ")
+        let first = chat().id
+
+        // It stays as another card comes up, and after it's been closed.
+        screen.session.select(screen.session.queue[1])
+        try await screen.settle(600)
+        #expect(chat().id == first && screen.find("Context: Graphs (2 cards)") != nil)
+        for _ in 0..<2 {
+            try await screen.press("j", code: 38, .command)
+            try await screen.settle(700)
+        }
+        #expect(chat().id == first && screen.find("Context: Graphs (2 cards)") != nil)
+
+        // Once something has been said, a new chat starts without it. What's been typed comes along.
+        await kit.ask("Hi")
+        try await screen.settle(400)
+        try await type("but why", on: screen)
+        try await screen.click("Remove context")
+        #expect(await screen.becomes { chat().id != first && screen.find("Remove context") == nil })
+        #expect(chat().chat.context == .none && chat().draft == "but why" && store.chats[first]?.messages.count == 2)
+        // And it's typed on.
+        try await type("?", on: screen)
+        #expect(await screen.becomes { chat().draft == "but why?" })
+    }
+
+    @Test func aCardThrownAtAnotherChatIsAttached() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("Hi.")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let title = "How long does BFS take?", card = try #require(screen.session.activeID)
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(800)
+        try await screen.click("Remove context")
+        #expect(kit.tutor.conversation.chat.context == .none)
+        try await dragCard(title, by: 220, on: screen)
+        #expect(await screen.becomes { kit.tutor.conversation.chat.context == .card(card) && screen.find("Context: \(title)") != nil })
+        #expect(kit.tutor.conversation.draft == "Give me a hint")
+    }
+
     @Test func exitFocusIsBesideTheChat() async throws {
         defer { window.close() }
         let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)
@@ -669,10 +723,10 @@ extension TypingTests {
         #expect(await screen.becomes { kit.tutor.name(of: .opus) == "Claude Opus 5.6" })
         try await screen.settle(400)
         try await type("/", on: screen)
-        #expect(await screen.becomes { ["Usage", "File", "Thinking", "Anthropic", "Google"].allSatisfy { screen.find($0) != nil } })
+        #expect(await screen.becomes { ["Usage", "File", "Context", "Thinking", "Anthropic", "Google"].allSatisfy { screen.find($0) != nil } })
 
         // Right opens Anthropic's, Left goes back, and it's still on Anthropic.
-        try await press(down, down, down, right)
+        try await press(down, down, down, down, right)
         #expect(await screen.becomes { screen.find("Claude Opus 5.6") != nil && screen.find("Claude Sonnet 5.6") != nil && screen.find("Usage") == nil })
         try await press(left)
         #expect(await screen.becomes { screen.find("Usage") != nil && screen.find("Claude Opus 5.6") == nil })
@@ -688,7 +742,7 @@ extension TypingTests {
 
         // The thinking level, from its list and by its name.
         try await type("/", on: screen)
-        try await press(down, down, enter, down, enter)
+        try await press(down, down, down, enter, down, enter)
         #expect(await screen.becomes { kit.tutor.conversation.level == .high && screen.find("High") != nil })
         try await type("/max", on: screen)
         try await press(enter)
@@ -696,11 +750,18 @@ extension TypingTests {
 
         // A model by its name, from the menu or from another's list.
         try await type("/", on: screen)
-        try await press(down, down, down, enter)
+        try await press(down, down, down, down, enter)
         try await type("neo", on: screen)
         try await press(enter)
         #expect(await screen.becomes { kit.tutor.conversation.model == .neon && kit.tutor.conversation.draft.isEmpty })
         #expect(kit.tutor.conversation.level == .xhigh)
+
+        // The context's list starts on the one in use, which has the tick.
+        try await type("/", on: screen)
+        try await press(down, down, right)
+        #expect(await screen.becomes { ["This card", "This deck", "All decks", "No context", "In use"].allSatisfy { screen.count($0) > 0 } && screen.find("Usage") == nil })
+        try await press(down, down, enter)
+        #expect(await screen.becomes { screen.find("Context: All decks") != nil && kit.tutor.conversation.chat.context == .allDecks && kit.tutor.conversation.draft.isEmpty })
     }
 
     @Test func returnStartsALineAndCommandReturnSends() async throws {

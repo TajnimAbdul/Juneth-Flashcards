@@ -240,7 +240,7 @@ struct ClaudeTests {
         let claude = FakeClaude([.says(["Go on."])]), gemini = FakeGemini(), kit = try kit(claude, gemini)
         kit.settings.set("claude-haiku", forKey: TutorModel.storageKey)
         #expect(kit.tutor.currentModel == .sonnet)
-        var chat = TutorChat(cardID: card.id, title: "Old", model: "claude-haiku", startedOn: kit.clock.now)
+        var chat = TutorChat(context: .card(card.id), title: "Old", model: "claude-haiku", startedOn: kit.clock.now)
         chat.messages = [.init(sender: .you, text: "Hello", date: kit.clock.now)]
         kit.tutor.show(chat)
         await kit.ask("And now?")
@@ -595,7 +595,7 @@ struct ClaudeTests {
     @Test(arguments: [ColorScheme.light, .dark]) func howItLooks(scheme: ColorScheme) async throws {
         let look = ChatLook(scheme)
         func draw(_ kit: TutorKit, _ name: String, isListShown: Bool = false) async throws -> NSBitmapImageRep {
-            let view = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), hasSeenAnswer: { false }, openSettings: {}, close: {}, isListShown: isListShown)
+            let view = TutorPanel(tutor: kit.tutor, look: look, isWriting: .constant(false), openSettings: {}, close: {}, isListShown: isListShown)
                 .environment(\.pictures, store.pictures).padding(12).background(look.back.mixed(with: look.ink, 0.12).color())
             return try await Snapshot.draw(view, CGSize(width: 440, height: 460), scheme, name: name)
         }

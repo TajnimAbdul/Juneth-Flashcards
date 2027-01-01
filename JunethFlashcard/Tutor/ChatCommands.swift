@@ -5,10 +5,11 @@ import Observation
 nonisolated enum ChatCommand: Hashable, Sendable {
     /// Has a list of its own, behind an arrow.
     enum Group: Hashable, Sendable {
-        case thinking, anthropic, google
+        case context, thinking, anthropic, google
 
         var name: String {
             switch self {
+            case .context: "Context"
             case .thinking: "Thinking"
             case .anthropic: "Anthropic"
             case .google: "Google"
@@ -20,6 +21,7 @@ nonisolated enum ChatCommand: Hashable, Sendable {
     case group(Group)
     /// Goes back to the whole menu from a group's list.
     case back(Group)
+    case context(ContextChoice)
     case model(TutorModel)
     case level(ThinkingLevel)
     /// Goes in the message, as in the menu on a card.
@@ -28,14 +30,19 @@ nonisolated enum ChatCommand: Hashable, Sendable {
     private static let writing: [EditorCommand] = [.code, .equation, .inlineCode, .inlineEquation]
 
     /// Before anything is typed. A group with nothing in it isn't there.
-    static func start(_ models: [TutorModel], _ levels: [ThinkingLevel] = []) -> [ChatCommand] {
-        [.usage, .file] + (levels.isEmpty ? [] : [.group(.thinking)])
+    static func start(_ models: [TutorModel], _ levels: [ThinkingLevel] = [], _ contexts: [ContextChoice] = []) -> [ChatCommand] {
+        [.usage, .file] + (contexts.isEmpty ? [] : [.group(.context)]) + (levels.isEmpty ? [] : [.group(.thinking)])
             + (models.contains(where: \.isClaude) ? [.group(.anthropic)] : []) + (models.contains { !$0.isClaude } ? [.group(.google)] : [])
             + writing.map(ChatCommand.write)
     }
 
-    static func list(of group: Group, _ models: [TutorModel], _ levels: [ThinkingLevel] = []) -> [ChatCommand] {
-        [.back(group)] + (group == .thinking ? levels.map(ChatCommand.level) : models.filter { $0.isClaude == (group == .anthropic) }.map(ChatCommand.model))
+    static func list(of group: Group, _ models: [TutorModel], _ levels: [ThinkingLevel] = [], _ contexts: [ContextChoice] = []) -> [ChatCommand] {
+        let list = switch group {
+        case .context: contexts.map(ChatCommand.context)
+        case .thinking: levels.map(ChatCommand.level)
+        case .anthropic, .google: models.filter { $0.isClaude == (group == .anthropic) }.map(ChatCommand.model)
+        }
+        return [.back(group)] + list
     }
 
     /// A model's is without its version, which only the tutor knows.
@@ -44,6 +51,7 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         case .usage: "Usage"
         case .file: "File"
         case .group(let group), .back(let group): group.name
+        case .context(let choice): choice.name
         case .model(let model): model.name
         case .level(let level): level.name
         case .write(let command): command.name
@@ -55,6 +63,8 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         switch self {
         case .usage: "gauge.with.dots.needle.33percent"
         case .file: "paperclip"
+        case .group(.context): "text.viewfinder"
+        case .context(let choice): choice.symbol
         case .group(.thinking): "brain"
         // As in the logos: one names its models after music, and the other after elements.
         case .group(.anthropic): "music.note"
@@ -70,6 +80,8 @@ nonisolated enum ChatCommand: Hashable, Sendable {
         switch self {
         case .usage: ["cost", "credits", "spending", "limit"]
         case .file: ["picture", "image", "photo", "attach"]
+        case .group(.context): ["about"]
+        case .context(let choice): choice.aliases
         case .group(.thinking): ["effort", "level", "reasoning"]
         case .group, .back: []
         // Without the "Gemini" or "Claude" that they start with.
@@ -84,11 +96,13 @@ nonisolated enum ChatCommand: Hashable, Sendable {
     /// found without opening it.
     /// - Parameter name: What a model is called, with its version.
     static func matching(
-        _ query: String, models: [TutorModel] = TutorModel.gemini, levels: [ThinkingLevel] = [], name: (TutorModel) -> String = { $0.name(as: nil) }
+        _ query: String, models: [TutorModel] = TutorModel.gemini, levels: [ThinkingLevel] = [], contexts: [ContextChoice] = [],
+        name: (TutorModel) -> String = { $0.name(as: nil) }
     ) -> [ChatCommand] {
-        let query = query.lowercased(), start = start(models, levels)
+        let query = query.lowercased(), start = start(models, levels, contexts)
         guard !query.isEmpty else { return start }
-        let all = start.filter { if case .write = $0 { false } else { true } } + models.map(ChatCommand.model) + levels.map(ChatCommand.level)
+        let all = start.filter { if case .write = $0 { false } else { true } }
+            + contexts.map(ChatCommand.context) + models.map(ChatCommand.model) + levels.map(ChatCommand.level)
         let named = all.filter { command in
             if case .model(let model) = command, name(model).lowercased().hasPrefix(query) { return true }
             return command.name.lowercased().hasPrefix(query)
@@ -112,6 +126,7 @@ final class ChatCommands {
     /// Those that can be switched to.
     @ObservationIgnored var models = TutorModel.gemini
     @ObservationIgnored var levels: [ThinkingLevel] = []
+    @ObservationIgnored var contexts: [ContextChoice] = []
     /// What a model is called.
     @ObservationIgnored var name: (TutorModel) -> String = { $0.name(as: nil) }
 
@@ -132,7 +147,7 @@ final class ChatCommands {
         guard let start else { return }
         guard let field, let query = query(in: field, after: start) else { return close() }
         // Anything typed looks through all of them, and once it's deleted, the open list is back.
-        let matches = query.isEmpty && group != nil ? ChatCommand.list(of: group!, models, levels) : ChatCommand.matching(query, models: models, levels: levels, name: name)
+        let matches = query.isEmpty && group != nil ? ChatCommand.list(of: group!, models, levels, contexts) : ChatCommand.matching(query, models: models, levels: levels, contexts: contexts, name: name)
         guard matches != commands else { return }
         (commands, selected) = (matches, 0)
         announce()
@@ -151,7 +166,7 @@ final class ChatCommands {
     func open(_ group: ChatCommand.Group, at current: ChatCommand? = nil) {
         forgetQuery()
         self.group = group
-        commands = ChatCommand.list(of: group, models, levels)
+        commands = ChatCommand.list(of: group, models, levels, contexts)
         selected = current.flatMap(commands.firstIndex) ?? min(1, commands.count - 1)
         announce()
     }
@@ -160,7 +175,7 @@ final class ChatCommands {
     @discardableResult func goBack() -> Bool {
         guard isOpen, let group, commands.first == .back(group) else { return false }
         self.group = nil
-        commands = ChatCommand.start(models, levels)
+        commands = ChatCommand.start(models, levels, contexts)
         selected = commands.firstIndex(of: .group(group)) ?? 0
         announce()
         return true
