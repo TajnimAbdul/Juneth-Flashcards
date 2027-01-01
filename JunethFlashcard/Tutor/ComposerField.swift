@@ -39,6 +39,7 @@ extension Composer {
         /// Where the open equation is, and what was there before it was opened: nothing for a new one.
         private var opened: (place: Int, before: NSAttributedString)?
         private var known: (width: CGFloat, height: CGFloat)?
+        private let caretGlide = CaretGlide()
 
         init() {
             let storage = NSTextContentStorage(), manager = NSTextLayoutManager()
@@ -165,10 +166,13 @@ extension Composer {
             equations?.open = nil
             var draft = ChatDraft(reading: markdown)
             draft.endInLine()
-            textStorage.setAttributedString(draft.styled(look))
             (undos, redos, last.step) = ([], [], .own)
             known = nil
-            setSelectedRange(NSRange(location: textStorage.length, length: 0))
+            // It hasn't been typed, so the caret has no way to go.
+            caretGlide.jump {
+                textStorage.setAttributedString(draft.styled(look))
+                setSelectedRange(NSRange(location: textStorage.length, length: 0))
+            }
         }
 
         func show(_ look: ChatLook) {
@@ -214,6 +218,11 @@ extension Composer {
         }
 
         // MARK: Where the caret is
+
+        override func didAddSubview(_ view: NSView) {
+            super.didAddSubview(view)
+            caretGlide.follow(view, in: self)
+        }
 
         private var text: NSString { string as NSString }
         private var caret: Int { selectedRange().location }
@@ -527,8 +536,11 @@ extension Composer {
                 replace(old, with: latex.isEmpty ? plain("") : equation(latex, isBlock: open.isBlock))
                 isNoting = true
             }
-            window?.makeFirstResponder(self)
-            setSelectedRange(NSRange(location: min(text.length, opened.place + (isBefore || latex.isEmpty ? 0 : 1)), length: 0))
+            // From the panel, as from another block on a card.
+            caretGlide.jump {
+                window?.makeFirstResponder(self)
+                setSelectedRange(NSRange(location: min(text.length, opened.place + (isBefore || latex.isEmpty ? 0 : 1)), length: 0))
+            }
             if let problem = Latex.problem(in: latex) { Announcement.post("This equation can’t be drawn. \(problem)") }
         }
 

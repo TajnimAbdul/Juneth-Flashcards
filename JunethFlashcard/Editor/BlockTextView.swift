@@ -79,22 +79,6 @@ final class BlockHost: NSView {
     private func glide(from shift: CGFloat) { text.layer?.glide(from: shift, duration: PageStyle.springDuration) }
 }
 
-private extension CALayer {
-    /// Slides sideways to where the layer already is. A slide still under way carries on underneath, so quick
-    /// ones run together.
-    func glide(from shift: CGFloat, duration: Double) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let spring = CASpringAnimation(perceptualDuration: duration, bounce: 0)
-        spring.keyPath = "position.x"
-        spring.isAdditive = true
-        spring.fromValue = shift
-        spring.toValue = 0
-        spring.duration = spring.settlingDuration
-        // A name of its own, or it would take the place of the one before.
-        add(spring, forKey: "glide \(UUID())")
-    }
-}
-
 /// Types into itself, and leaves everything that reaches past its own block to the `PageEditor`. A block
 /// without text, such as a separator or an image, has one too, never seen and always empty, to take the keys while it's
 /// selected.
@@ -113,13 +97,11 @@ final class BlockTextView: NSTextView {
     /// Runs while the page is kept scrolled to the caret, up to a time.
     private var followLink: CADisplayLink?
     private var following: CFTimeInterval = 0
-    private var caretObservation: NSKeyValueObservation?
+    private let caretGlide = CaretGlide()
     /// Shows neither a caret nor selected text.
     var isQuiet = false {
         didSet { if isQuiet != oldValue { colorCaret() } }
     }
-    /// True while the caret comes in from another block. It's wherever it was last here, not where it's coming from.
-    private var isArriving = false
 
     init(id: Block.ID, editor: PageEditor, kind: Block.Kind) {
         self.id = id
@@ -234,10 +216,18 @@ final class BlockTextView: NSTextView {
         if text != written { setText(text) }
         isAdopting = true
         defer { isAdopting = false }
-        isArriving = !isFirstResponder
-        defer { isArriving = false }
-        if isArriving { window?.makeFirstResponder(self) }
-        if selectedRange() != NSRange(selection) { setSelectedRange(NSRange(selection)) }
+        func select() {
+            if selectedRange() != NSRange(selection) { setSelectedRange(NSRange(selection)) }
+        }
+        if isFirstResponder {
+            select()
+        } else {
+            // From another block. The caret is wherever it was last here, not where it's coming from.
+            caretGlide.jump {
+                window?.makeFirstResponder(self)
+                select()
+            }
+        }
         if let look, typing != nil || text.isEmpty { typingAttributes = look.attributes(editor.page.typingStyles) }
         keepCaretInSight()
     }
@@ -317,24 +307,9 @@ final class BlockTextView: NSTextView {
 
     // MARK: Caret
 
-    /// The system's own caret is a view, which it moves along with the text.
     override func didAddSubview(_ view: NSView) {
         super.didAddSubview(view)
-        guard let caret = view as? NSTextInsertionIndicator else { return }
-        caretObservation = caret.observe(\.frame, options: [.old, .new]) { [weak self] caret, change in
-            guard let old = change.oldValue, let new = change.newValue else { return }
-            MainActor.assumeIsolated { self?.glide(caret, from: old, to: new) }
-        }
-    }
-
-    /// Slides the caret along its line. On another line, or where the pointer has put it, it's there at once.
-    private func glide(_ caret: NSView, from old: CGRect, to new: CGRect) {
-        let isOnSameLine = old.height > 0 && abs(old.midY - new.midY) < 1
-        guard isOnSameLine, old.minX != new.minX, !isArriving, isFirstResponder else { return }
-        switch NSApp.currentEvent?.type {
-        case .leftMouseDown, .leftMouseDragged, .leftMouseUp: return
-        default: caret.layer?.glide(from: old.minX - new.minX, duration: PageStyle.caretGlide)
-        }
+        caretGlide.follow(view, in: self)
     }
 
     // MARK: Typing

@@ -321,3 +321,58 @@ extension TypingTests {
         #expect(home.control("Message to the tutor") == nil)
     }
 }
+
+extension TypingTests {
+    /// As on a card: the letter is there at once, and the caret slides after it, but only along its line.
+    @Test func theBoxsCaretGlidesAlongItsLine() async throws {
+        defer { window.close() }
+        let box = try await box()
+        defer { box.screen.window.close() }
+        func caret() throws -> (layer: CALayer, frame: CGRect, glides: Int) {
+            let caret = try #require(box.field.subviews.first { $0 is NSTextInsertionIndicator }), layer = try #require(caret.layer)
+            return (layer, caret.frame, (layer.animationKeys() ?? []).count { layer.animation(forKey: $0) is CASpringAnimation })
+        }
+        /// Without the wait of `box.type`, in which the caret would get there.
+        func key(_ letter: String, _ code: UInt16 = 0) throws {
+            box.screen.window.sendEvent(try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: box.screen.window.windowNumber, context: nil,
+                characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code
+            )))
+        }
+        try await box.type("One")
+        try await Task.sleep(for: .seconds(1))
+        // A caret that a click has moved doesn't glide, and the app's last event may be one from another test.
+        while [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(NSApp.currentEvent?.type) {
+            NSApp.postEvent(try #require(NSEvent.otherEvent(
+                with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
+            )), atStart: false)
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let before = try caret()
+        #expect(before.glides == 0)
+        try key("m")
+        let after = try caret()
+        #expect(box.shown == "Onem" && after.glides == 1 && after.frame.minX > before.frame.minX)
+        try await Task.sleep(for: .milliseconds(30))
+        let midway = try #require(after.layer.presentation()).frame.minX
+        #expect(before.frame.minX < midway && midway < after.frame.minX)
+        // Quick letters run together, and a new line has nothing left of that.
+        try key("m")
+        #expect(try caret().glides == 2)
+        try key("\r", 36)
+        #expect(try caret().glides == 0)
+        #expect(try caret().frame.minY > after.frame.minY)
+        // Back along the line, over code that's drawn as it's closed.
+        try await box.type("a `b`")
+        try await box.screen.settle(600)
+        try key("\u{F702}", 123)
+        #expect(try caret().glides == 1)
+        // What the app puts there hasn't been typed.
+        try await box.screen.settle(600)
+        box.kit.tutor.conversation.draft = "Give me a hint"
+        #expect(await box.screen.becomes { box.shown == "Give me a hint" })
+        #expect(try caret().glides == 0)
+        try await box.screen.settle(300)
+        #expect(try caret().glides == 0)
+    }
+}
