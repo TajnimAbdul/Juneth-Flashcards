@@ -83,6 +83,8 @@ struct StudyView: View {
     @State private var isPushingChat = false
     /// How many times a card has hit the chat.
     @State private var chatHits = 0
+    /// The painting's, for the letters that hop in the chat.
+    @State private var paintingColors: [RGB] = []
     /// Goes back to false when a drag is cut short too, which doesn't count as ending it.
     @GestureState private var isHeld = false
     /// True while the card is held with the pointer over the study queue, which is when the trash shows.
@@ -270,7 +272,7 @@ struct StudyView: View {
 
             controls(card, deck, palette, stage: stage, area: area)
                 .contentTransition(.identity)
-            tutorControls(palette, deck.style.typeface ?? .cardDefault, stage: stage, window: window)
+            tutorControls(deck, palette, stage: stage, window: window)
 
             if let info, !isFocused, store.card(info.id) != nil {
                 CardInfoPanel(
@@ -558,13 +560,13 @@ struct StudyView: View {
 
     /// The tutor's button in the bottom right corner of the stage, or its chat, which goes up to the stage's buttons.
     @ViewBuilder
-    private func tutorControls(_ palette: StudyPalette, _ typeface: Typeface, stage: CGRect, window: CGSize) -> some View {
+    private func tutorControls(_ deck: Deck, _ palette: StudyPalette, stage: CGRect, window: CGSize) -> some View {
         if let tutor {
             if isTutorShown {
                 let frame = tutorFrame(in: stage), wall = reduceMotion ? nil : chatWall(in: window)
                 TutorPanel(
                     tutor: tutor,
-                    look: ChatLook(palette, typeface),
+                    look: ChatLook(palette, deck.style.typeface ?? .cardDefault),
                     isWriting: $isWritingToTutor,
                     hasSeenAnswer: { tutor.conversation.chat.cardID.map(session.hasSeenAnswer) ?? false },
                     openSettings: showSettings,
@@ -577,8 +579,13 @@ struct StudyView: View {
                         ),
                         offer: isPushingChat ? session.activeID.map(question) : nil,
                         hits: chatHits
-                    )
+                    ),
+                    hopColors: paintingColors
                 )
+                .task(id: deck.painting) {
+                    paintingColors = []
+                    if let painting = deck.painting, let image = await ArtworkImages.shared.backdrop(of: painting) { paintingColors = await image.strongestColors() }
+                }
                 // Gives the keys back to the card.
                 .onClickOutside(ignoring: []) { isWritingToTutor = false }
                 .frame(width: frame.width, height: frame.height)

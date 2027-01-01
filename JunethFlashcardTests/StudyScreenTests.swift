@@ -576,9 +576,9 @@ extension StudyScreen {
     }
 
     /// From the window's top left.
-    func mouse(_ type: NSEvent.EventType, at point: CGPoint) async throws {
+    func mouse(_ type: NSEvent.EventType, at point: CGPoint, _ flags: NSEvent.ModifierFlags = []) async throws {
         NSApp.postEvent(try #require(NSEvent.mouseEvent(
-            with: type, location: CGPoint(x: point.x, y: window.contentView!.frame.height - point.y), modifierFlags: [],
+            with: type, location: CGPoint(x: point.x, y: window.contentView!.frame.height - point.y), modifierFlags: flags,
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
             eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1
         )), atStart: false)

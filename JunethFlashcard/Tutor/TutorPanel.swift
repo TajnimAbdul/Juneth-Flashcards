@@ -13,6 +13,8 @@ struct TutorPanel: View {
     let close: () -> Void
     /// What the card on the stage does to the chat, on the study screen.
     let knock: ChatKnock
+    /// The colours that the letters of the answer to a right one take in the air.
+    let hopColors: [RGB]
 
     @State private var isListShown: Bool
     /// What's selected in one of the answers.
@@ -30,6 +32,10 @@ struct TutorPanel: View {
     /// How many have been sent like that.
     @State private var sent = 0
     @State private var places = ChatPlaces()
+    /// The letters that hop, and the right answer they're for.
+    @State private var hop: (answer: TutorChat.Message.ID, letters: LetterHop)?
+    /// Seeing a right answer without giving one is only for trying it out, so its button is hidden until the Control key is held.
+    @State private var isControlHeld = false
     /// When the learner last chose between two cards.
     @State private var settledAt = Date.distantPast
 
@@ -45,10 +51,12 @@ struct TutorPanel: View {
 
     init(
         tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, hasSeenAnswer: @escaping () -> Bool, openSettings: @escaping () -> Void,
-        close: @escaping () -> Void, knock: ChatKnock = ChatKnock(), isListShown: Bool = false, isUsageShown: Bool = false
+        close: @escaping () -> Void, knock: ChatKnock = ChatKnock(), hopColors: [RGB] = [],
+        isListShown: Bool = false, isUsageShown: Bool = false
     ) {
         (self.tutor, self.look, _isWriting, self.hasSeenAnswer) = (tutor, look, isWriting, hasSeenAnswer)
         (self.openSettings, self.close, self.knock) = (openSettings, close, knock)
+        self.hopColors = hopColors
         (_isListShown, _isUsageShown) = (State(initialValue: isListShown), State(initialValue: isUsageShown))
         _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
     }
@@ -86,11 +94,16 @@ struct TutorPanel: View {
         .foregroundStyle(look.text)
         // Changed in the settings, which are over the chat.
         .onChange(of: TutorModel.chosen(model, from: tutor.models)) { conversation.catchUp() }
+        // Another chat may have had one before.
+        .onChange(of: Praise(chat: conversation.id, message: conversation.rightAnswer)) { old, new in
+            if let message = new.message, new.chat == old.chat { praise(message) }
+        }
         // Its question is in the box, which the list would hide.
         .onChange(of: knock.hits) { isListShown = false }
         .onChange(of: conversation.id) {
             selection = nil
             launch = nil
+            hop = nil
             isListShown = false
             commands.close()
             equations.close()
@@ -104,9 +117,23 @@ struct TutorPanel: View {
         }
         .onAppear { tutor.closePopup = { [commands, equations] in Self.closePopup(commands, equations) } }
         .onDisappear { equations.close() }
+        .onModifierKeysChanged(mask: .control) { _, keys in isControlHeld = keys.contains(.control) }
         .task(id: tutor.hasClaude) { await tutor.learnModels() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Tutor")
+    }
+
+    private var lastSaid: TutorChat.Message? { conversation.chat.messages.last { $0.sender == .you } }
+
+    private struct Praise: Equatable {
+        let chat: TutorChat.ID
+        let message: TutorChat.Message.ID?
+    }
+
+    /// Has the tutor's answer to it hop, also what's still to be written.
+    private func praise(_ message: TutorChat.Message.ID) {
+        guard !reduceMotion else { return }
+        hop = (message, LetterHop(colors: LetterHop.readable(hopColors, on: look.sheet).map(\.nsColor)))
     }
 
     /// Closes the `/` menu or an equation, if one is open.
@@ -209,7 +236,10 @@ struct TutorPanel: View {
                 duplicates(of: nil)
                 if !conversation.notes.isEmpty { DoneList(notes: conversation.notes, look: look) }
                 // Its links haven't been checked yet.
-                if !conversation.reply.isEmpty { ChatText(markdown: conversation.reply, look: look, hasLinks: false) }
+                if !conversation.reply.isEmpty {
+                    let hop = hop?.answer == conversation.chat.messages.last?.id ? hop?.letters : nil
+                    ChatText(markdown: conversation.reply, look: look, hasLinks: false, hop: hop).padding(.vertical, hop == nil ? 0 : -LetterHop.room)
+                }
                 if !conversation.plan.isEmpty { PlanBox(plan: conversation.plan, look: look, agree: nil) }
                 if let question = conversation.question { DeleteQuestion(question: question, look: look) { conversation.decide($0) } }
                 switch conversation.state {
@@ -260,9 +290,14 @@ struct TutorPanel: View {
     }
 
     private func answer(_ text: String, id: TutorChat.Message.ID) -> some View {
-        ChatText(markdown: text, look: look) { selected in
+        let hop = hop.flatMap { hop in
+            let messages = conversation.chat.messages, next = messages.firstIndex { $0.id == hop.answer }.map { $0 + 1 }
+            return next.map { messages.indices.contains($0) && messages[$0].id == id } == true ? hop.letters : nil
+        }
+        return ChatText(markdown: text, look: look, hop: hop) { selected in
             if let selected { selection = Selection(message: id, text: selected) } else if selection?.message == id { selection = nil }
         }
+        .padding(.vertical, hop == nil ? 0 : -LetterHop.room)
     }
 
     private func failure(_ problem: String) -> some View {
@@ -297,18 +332,20 @@ struct TutorPanel: View {
     private var bottom: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if isUsageShown { UsagePanel(tutor: tutor, look: look) { showUsage(false) }.transition(.opacity) }
+            if isControlHeld, let lastSaid {
+                let show = { praise(lastSaid.id) }
+                Button(action: show) { floating("Right answer", "sparkles") }
+                    .buttonStyle(.plain)
+                    .overlay { ControlClick(action: show).accessibilityHidden(true) }
+                    .transition(.opacity)
+            }
             if let selection {
                 Button {
                     conversation.draftQuote = selection.text
                     self.selection = nil
                     isWriting = true
                 } label: {
-                    Label("Ask about the selected part", systemImage: "text.quote")
-                        .textStyle(.label.face(look.typeface))
-                        .padding(.horizontal, 12)
-                        .frame(height: 28)
-                        .lightsUp(in: .capsule, look.hoverLight)
-                        .modifier(FloatingGlass(shape: .capsule, look: look))
+                    floating("Ask about the selected part", "text.quote")
                 }
                 .buttonStyle(.plain)
                 .transition(.opacity)
@@ -337,6 +374,17 @@ struct TutorPanel: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bottomHeight = $0 }
         .padding(.horizontal, 12)
         .animation(Motion.state, value: selection)
+        .animation(Motion.state, value: isControlHeld)
+    }
+
+    /// A button over the box to write in.
+    private func floating(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .textStyle(.label.face(look.typeface))
+            .padding(.horizontal, 12)
+            .frame(height: 28)
+            .lightsUp(in: .capsule, look.hoverLight)
+            .modifier(FloatingGlass(shape: .capsule, look: look))
     }
 
     /// The editor's menu, on top of the box.
@@ -869,4 +917,20 @@ private struct ChatList: View {
         .background(look.ink.color(chat.id == tutor.conversation.id ? 0.08 : 0), in: shape)
         .accessibilityElement(children: .combine)
     }
+}
+
+/// Takes clicks with the Control key held, which macOS makes right-clicks, so a button ignores them.
+private struct ControlClick: NSViewRepresentable {
+    let action: () -> Void
+
+    final class Catcher: NSView {
+        var action: () -> Void = {}
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) { action() }
+        override func rightMouseDown(with event: NSEvent) { action() }
+    }
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { view.action = action }
 }

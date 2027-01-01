@@ -260,6 +260,56 @@ private final class RoundedBlock: NSTextBlock {
 
 /// Draws the pills behind code in a line. The system's own background is a box as high as the line.
 private final class PillLayoutManager: NSLayoutManager {
+    var hop: LetterHop?
+    /// The time it's drawn for.
+    var now = 0.0
+    /// The colour of the letter that's being drawn, if it's in the air.
+    private var tint: CGColor?
+
+    private func moving(in glyphs: NSRange) -> NSRange? {
+        guard let hop, let textStorage, let moving = hop.moving(at: now, letters: textStorage.length) else { return nil }
+        let part = NSIntersectionRange(glyphRange(forCharacterRange: NSRange(moving), actualCharacterRange: nil), glyphs)
+        return part.length > 0 ? part : nil
+    }
+
+    /// Leaves out the letters in the air, as the text view cuts off what's drawn here where its text ends.
+    override func drawGlyphs(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
+        guard let moving = moving(in: glyphs) else { return super.drawGlyphs(forGlyphRange: glyphs, at: origin) }
+        let before = NSRange(location: glyphs.location, length: moving.location - glyphs.location), after = NSRange(location: NSMaxRange(moving), length: NSMaxRange(glyphs) - NSMaxRange(moving))
+        for still in [before, after] where still.length > 0 { super.drawGlyphs(forGlyphRange: still, at: origin) }
+    }
+
+    /// Draws the letters in the air, one by one.
+    func drawHop(at origin: CGPoint) {
+        guard let hop, let textStorage, let moving = moving(in: NSRange(location: 0, length: numberOfGlyphs)), let context = NSGraphicsContext.current?.cgContext else { return }
+        for glyph in moving.location..<NSMaxRange(moving) {
+            let letter = characterIndexForGlyph(at: glyph), pose = hop.pose(of: letter, at: now), one = NSRange(location: glyph, length: 1)
+            guard let container = textContainer(forGlyphAt: glyph, effectiveRange: nil) else { continue }
+            let line = lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil), place = location(forGlyphAt: glyph)
+            // It turns and stretches around the middle of its foot.
+            let foot = CGPoint(x: origin.x + boundingRect(forGlyphRange: one, in: container).midX, y: origin.y + line.minY + place.y)
+            context.saveGState()
+            context.translateBy(x: foot.x, y: foot.y + pose.y)
+            context.rotate(by: pose.angle)
+            context.scaleBy(x: pose.width, y: pose.height)
+            context.translateBy(x: -foot.x, y: -foot.y)
+            if let color = hop.color(of: letter), let ink = textStorage.attribute(.foregroundColor, at: letter, effectiveRange: nil) as? NSColor {
+                tint = ink.blended(withFraction: pose.tint, of: color)?.cgColor
+            }
+            super.drawGlyphs(forGlyphRange: one, at: origin)
+            tint = nil
+            context.restoreGState()
+        }
+    }
+
+    override func showCGGlyphs(
+        _ glyphs: UnsafePointer<CGGlyph>, positions: UnsafePointer<CGPoint>, count: Int, font: NSFont, textMatrix: CGAffineTransform,
+        attributes: [NSAttributedString.Key: Any] = [:], in context: CGContext
+    ) {
+        if let tint { context.setFillColor(tint) }
+        super.showCGGlyphs(glyphs, positions: positions, count: count, font: font, textMatrix: textMatrix, attributes: attributes, in: context)
+    }
+
     override func drawBackground(forGlyphRange glyphs: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphs, at: origin)
         guard let textStorage else { return }
@@ -287,6 +337,8 @@ struct ChatText: NSViewRepresentable {
     var hasLinks = true
     /// Whether the learner wrote it. Then only code and equations are drawn, and it's no wider than it has to be.
     var isSaid = false
+    /// Set on the answer to something the learner got right. It then takes `LetterHop.room` more above and below.
+    var hop: LetterHop?
     /// Called with what's selected, or `nil` once nothing is.
     var onSelect: (String?) -> Void = { _ in }
 
@@ -301,6 +353,7 @@ struct ChatText: NSViewRepresentable {
     func updateNSView(_ view: ChatTextView, context: Context) {
         context.coordinator.onSelect = onSelect
         view.show(markdown, look, hasLinks: hasLinks)
+        view.hop = hop
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: ChatTextView, context: Context) -> CGSize? {
@@ -330,6 +383,60 @@ struct ChatText: NSViewRepresentable {
         private var known: (width: CGFloat, height: CGFloat)?
         /// The view doesn't hold on to it by itself.
         private var ownStorage: NSTextStorage?
+        private var link: CADisplayLink?
+        /// Where letters were in the air.
+        private var stirred = CGRect.null
+
+        var hop: LetterHop? {
+            didSet {
+                guard hop !== oldValue else { return }
+                (layoutManager as? PillLayoutManager)?.hop = hop
+                textContainerInset = CGSize(width: 0, height: hop == nil ? 0 : LetterHop.room)
+                known = nil
+                needsDisplay = true
+                startHopping()
+            }
+        }
+
+        private func startHopping() {
+            guard link == nil, window != nil, let hop, let textStorage, !hop.isOver(at: CACurrentMediaTime(), letters: textStorage.length) else { return }
+            link = displayLink(target: self, selector: #selector(stepHop))
+            link?.add(to: .main, forMode: .common)
+        }
+
+        private func stopHopping() {
+            link?.invalidate()
+            link = nil
+        }
+
+        @objc private func stepHop() {
+            guard let hop, let textStorage, let layout = layoutManager as? PillLayoutManager, let textContainer else { return stopHopping() }
+            let now = CACurrentMediaTime(), letters = textStorage.length
+            hop.advance(to: now, letters: letters)
+            layout.now = now
+            var moved = CGRect.null
+            if let moving = hop.moving(at: now, letters: letters) {
+                let box = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: NSRange(moving), actualCharacterRange: nil), in: textContainer)
+                moved = CGRect(x: 0, y: box.minY, width: bounds.width, height: box.height).insetBy(dx: 0, dy: -LetterHop.room).offsetBy(dx: 0, dy: textContainerInset.height)
+            }
+            let changed = stirred.union(moved)
+            if !changed.isNull { setNeedsDisplay(changed) }
+            stirred = moved
+            if hop.isOver(at: now, letters: letters) { stopHopping() }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            // It leaves the context cut down to its text, and letters hop out of that.
+            NSGraphicsContext.saveGraphicsState()
+            super.draw(dirtyRect)
+            NSGraphicsContext.restoreGraphicsState()
+            (layoutManager as? PillLayoutManager)?.drawHop(at: textContainerOrigin)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { stopHopping() } else { startHopping() }
+        }
 
         init() {
             // The first text system, as only it has tables.
@@ -360,6 +467,7 @@ struct ChatText: NSViewRepresentable {
             linkTextAttributes = [.foregroundColor: look.link.nsColor, .underlineStyle: NSUnderlineStyle.single.rawValue, .cursor: NSCursor.pointingHand]
             selectedTextAttributes = [.backgroundColor: look.ink.nsColor.withAlphaComponent(0.2)]
             textStorage?.setAttributedString(ChatTypeset.text(markdown, look, hasLinks: hasLinks, isSaid: isSaid))
+            startHopping()
             setAccessibilityLabel(isSaid ? "You: \(markdown)" : "Tutor's answer")
         }
 
@@ -368,7 +476,7 @@ struct ChatText: NSViewRepresentable {
             guard let layoutManager, let textContainer else { return 0 }
             if textContainer.size.width != width { textContainer.size = CGSize(width: width, height: .greatestFiniteMagnitude) }
             layoutManager.ensureLayout(for: textContainer)
-            let height = ceil(layoutManager.usedRect(for: textContainer).height)
+            let height = ceil(layoutManager.usedRect(for: textContainer).height) + 2 * textContainerInset.height
             known = (width, height)
             return height
         }

@@ -328,6 +328,10 @@ The user also asked for the chat to feel as physical as the cards. So the card c
 
 A message has weight too: the box squashes as it's sent, and the message stretches out of it and springs into place, pushing up what was there.
 
+After a right answer to one of the tutor's questions, the letters of what the tutor says to it hop one after another, in the colours of the deck's painting. It takes the place of praise, which the tutor is told to leave out. It only comes when the tutor records the answer as right, and nothing happens to the card. Holding Control shows a button over the box that plays it without an answer, for trying it out.
+
+Three others were tried, and the user didn't want them: a gold light that flew to the card and sent ripples through the painting, the message torn out of the chat, and the message painted with what's behind it.
+
 ## 10. Claude, by the learner's own plan
 
 A learner with a Claude plan can have Claude answer in the chat in place of Gemini. The app runs the Claude Code that's installed on the Mac (`claude -p`), signed in as the learner. It counts towards the limits of their plan, and there's nothing to pay for each answer.

@@ -399,6 +399,90 @@ extension TypingTests {
         }
     }
 
+    /// The letters of what the tutor says to a right answer hop. Nothing happens to the card.
+    @Test func theLettersHopAfterARightAnswer() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), topic = store.topic(named: "big O"), server = FakeGemini(.says("What does big O mean?"))
+        let kit = try TutorKit(server, store: store), screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        let title = "How long does BFS take?", content = screen.window.contentView!
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        await kit.ask("Hi")
+        let home = try #require(screen.find(title)).frame
+        /// What was said and the tutor's answer to it. The answer gets another view once it's all there, so they're always looked up.
+        func pair(_ grade: String) throws -> (said: ChatText.ChatTextView, answer: ChatText.ChatTextView) {
+            (
+                try #require(views(ChatText.SaidView.self, in: content).first { $0.string == "An upper bound, \(grade)" }),
+                try #require(views(ChatText.AnswerView.self, in: content).first { $0.string == "Go on, \(grade)." })
+            )
+        }
+        func answer(_ grade: String) async throws -> (said: ChatText.ChatTextView, answer: ChatText.ChatTextView) {
+            server.add(.calls(("record_topic_result", MemoryTools.json(["topic_id": .string(topic.id.uuidString), "result": .string(grade), "question": "What is it?"]))))
+            server.add(.says("Go on, \(grade)."))
+            await kit.ask("An upper bound, \(grade)")
+            try await screen.settle(200)
+            return try pair(grade)
+        }
+        let wrong = try await answer("wrong")
+        #expect(wrong.answer.hop == nil)
+        let hop = try #require(try await answer("right").answer.hop)
+        #expect(await screen.becomes { hop.isOver(at: CACurrentMediaTime(), letters: "Go on, right.".count) })
+        // The message itself has to have landed.
+        try await screen.settle(900)
+        let right = try pair("right"), before = try pair("wrong")
+        // The room for hopping doesn't move anything.
+        #expect(right.answer.textContainerInset.height == LetterHop.room && abs(right.answer.frame.height - before.answer.frame.height - 2 * LetterHop.room) < 1)
+        let gaps = [before, right].map { pair in
+            let said = pair.said.convert(pair.said.bounds, to: nil), answer = pair.answer.convert(pair.answer.bounds, to: nil)
+            return said.minY - answer.maxY + pair.answer.textContainerInset.height
+        }
+        #expect(abs(gaps[0] - gaps[1]) < 1, "\(gaps)")
+        #expect(screen.find(title)?.frame == home)
+        // The next message is one of its own, and what was said before doesn't hop again.
+        let next = try await answer("partly")
+        #expect(next.answer.hop == nil)
+    }
+
+    /// It's only for trying it out.
+    @Test func holdingControlShowsAButtonForTheRightAnswer() async throws {
+        defer { window.close() }
+        let (store, deck) = library(), kit = try TutorKit(FakeGemini(.says("What does big O mean?")), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        func hold(_ isHeld: Bool) throws {
+            NSApp.postEvent(try #require(NSEvent.keyEvent(
+                with: .flagsChanged, location: .zero, modifierFlags: isHeld ? .control : [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: screen.window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 59
+            )), atStart: false)
+        }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        // There's no answer to hop yet.
+        try hold(true)
+        try await screen.settle(400)
+        #expect(screen.find("Right answer") == nil)
+        try hold(false)
+        await kit.ask("Hi")
+        let saved = store.library, chat = kit.tutor.conversation.chat
+        try hold(true)
+        #expect(await screen.becomes { screen.find("Right answer") != nil })
+        try await screen.settle(1400)
+        let button = screen.window.convertFromScreen(try #require(screen.find("Right answer")).frame)
+        let point = CGPoint(x: button.midX, y: screen.window.contentView!.frame.height - button.midY)
+        var hops: [LetterHop] = []
+        // As often as it's clicked, and however macOS passes on a click with Control held.
+        for (down, up) in [(NSEvent.EventType.leftMouseDown, NSEvent.EventType.leftMouseUp), (.rightMouseDown, .rightMouseUp), (.leftMouseDown, .leftMouseUp)] {
+            try await screen.mouse(down, at: point, .control)
+            try await screen.mouse(up, at: point, .control)
+            #expect(await screen.becomes { views(ChatText.AnswerView.self, in: screen.window.contentView!).contains { $0.hop != nil && $0.hop !== hops.last } })
+            hops.append(try #require(views(ChatText.AnswerView.self, in: screen.window.contentView!).compactMap(\.hop).first))
+        }
+        try hold(false)
+        #expect(await screen.becomes { screen.find("Right answer") == nil })
+        #expect(store.library == saved && kit.tutor.conversation.chat == chat)
+    }
+
     @Test func exitFocusIsBesideTheChat() async throws {
         defer { window.close() }
         let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)

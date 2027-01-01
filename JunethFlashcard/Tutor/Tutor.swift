@@ -235,6 +235,9 @@ final class Conversation: Identifiable {
     var draftQuote: String?
     var draftPictures: [Picture] = []
 
+    /// The learner's last message that answered a question of the tutor's right.
+    private(set) var rightAnswer: TutorChat.Message.ID?
+
     @ObservationIgnored weak var tutor: Tutor?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var decision: CheckedContinuation<Bool, Never>?
@@ -663,6 +666,10 @@ final class Conversation: Identifiable {
             if isAdding, tutor.store.library.topics.count > topics { newTopics += 1 }
             if call.tool == "set_prerequisites", !result.isError { chat.told?.hasPrerequisites = true }
             if call.tool == "add_cards", !result.isError { newCards += Self.cards(in: result.text) }
+            if call.tool == "record_topic_result", !result.isError, call.arguments["result"]?.stringValue == Topic.Grade.right.rawValue,
+               let answer = chat.messages.last(where: { $0.sender == .you }) {
+                rightAnswer = answer.id
+            }
             if let note = result.note { notes.append(note) }
             results.append([
                 "type": "function_result", "name": .string(call.tool), "call_id": step["id"] ?? "", "is_error": .bool(result.isError),
