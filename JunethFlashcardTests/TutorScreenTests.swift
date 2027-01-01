@@ -356,6 +356,49 @@ extension TypingTests {
         #expect(kit.tutor.conversation.draft == "Is it the same as DFS?")
     }
 
+    /// A message that's sent flies out of the box to its place, and comes to rest there, in an empty chat and in a full one.
+    @Test(arguments: [false, true]) func aSentMessageFliesToItsPlace(isFull: Bool) async throws {
+        defer { window.close() }
+        let (store, deck) = library(), long = String(repeating: "It looks at every edge twice, once from each end. ", count: 40)
+        let kit = try TutorKit(FakeGemini(.says(isFull ? long : "Yes."), .says("No.", pause: .milliseconds(300))), store: store)
+        let screen = try await StudyScreen(store: store, deck: deck, tutor: kit.tutor)
+        defer { screen.window.close() }
+        try await screen.press("j", code: 38, .command)
+        try await screen.settle(700)
+        if isFull {
+            await kit.ask("Why is that?")
+            try await screen.settle(400)
+        }
+        /// How far down the window a text in the chat is, as it's drawn.
+        func y(of text: String) throws -> CGFloat? {
+            let content = try #require(screen.window.contentView)
+            return views(ChatText.ChatTextView.self, in: content).first { $0.string.hasPrefix(text) }.map { $0.convert($0.bounds, to: content).minY }
+        }
+        try await type("Is it fast?", on: screen)
+        let before = try y(of: "It looks at")
+        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: screen.window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        if !screen.window.performKeyEquivalent(with: event) { screen.window.sendEvent(event) }
+        var path: [CGFloat] = [], older: [CGFloat] = []
+        for _ in 0..<40 {
+            try await screen.settle(8)
+            if let y = try y(of: "Is it fast?") { path.append(y) }
+            if let y = try y(of: "It looks at") { older.append(y) }
+        }
+        await kit.settle()
+        try await screen.settle(1600)
+        #expect(kit.tutor.conversation.draft.isEmpty)
+        // It starts in the box, which is at the bottom, and ends above it.
+        let end = try #require(try y(of: "Is it fast?"))
+        #expect(try #require(path.first) > 740 && path.contains { $0 < 790 && $0 > end + 20 } && abs(try #require(path.last) - end) < 8, "\(path) \(end)")
+        #expect(path.allSatisfy { $0 > end - 12 })
+        if isFull {
+            // What was there is pushed up from where it was, and doesn't jump.
+            let before = try #require(before), rest = try #require(older.last), first = try #require(older.first)
+            #expect(before > rest + 60 && first > rest + (before - rest) * 0.6, "\(before) \(older)")
+            #expect(zip(older, older.dropFirst()).contains { $0 < before - 10 && $0 > rest + 10 && $1 < $0 }, "\(before) \(older)")
+        }
+    }
+
     @Test func exitFocusIsBesideTheChat() async throws {
         defer { window.close() }
         let (store, deck) = library(), kit = try TutorKit(FakeGemini(), store: store)

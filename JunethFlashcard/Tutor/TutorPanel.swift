@@ -25,6 +25,11 @@ struct TutorPanel: View {
     @State private var isUsageShown: Bool
     @State private var commands = ChatCommands()
     @State private var equations = ChatEquation()
+    /// The message that's on its way from the box to its place.
+    @State private var launch: ChatLaunch?
+    /// How many have been sent like that.
+    @State private var sent = 0
+    @State private var places = ChatPlaces()
     /// When the learner last chose between two cards.
     @State private var settledAt = Date.distantPast
 
@@ -85,6 +90,7 @@ struct TutorPanel: View {
         .onChange(of: knock.hits) { isListShown = false }
         .onChange(of: conversation.id) {
             selection = nil
+            launch = nil
             isListShown = false
             commands.close()
             equations.close()
@@ -175,22 +181,29 @@ struct TutorPanel: View {
     // MARK: Messages
 
     private var messages: some View {
-        ScrollView {
+        // Further up, they all move as one.
+        let recent = Array(conversation.chat.messages.suffix(6).map(\.id).reversed())
+        return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 if conversation.chat.messages.isEmpty { TutorWelcome(tutor: tutor, look: look, hasSeenAnswer: hasSeenAnswer(), openSettings: openSettings, ask: ask) }
                 ForEach(conversation.chat.messages) { message in
-                    switch message.sender {
-                    case .you: LearnersMessage(message: message, look: look)
-                    case .tutor:
-                        if !message.notes.isEmpty { DoneList(notes: message.notes, look: look) }
-                        if !message.text.isEmpty { answer(message.text, id: message.id) }
-                        if !message.plan.isEmpty {
-                            let isOpen = message.id == conversation.chat.messages.last?.id && !conversation.isAnswering && tutor.canCarryOn(conversation.chat)
-                            PlanBox(plan: message.plan, look: look, agree: isOpen ? { ask("Make them") } : nil)
+                    Group {
+                        switch message.sender {
+                        case .you: LearnersMessage(message: message, look: look, launch: message.id == launch?.message ? launch : nil)
+                        case .tutor:
+                            if !message.notes.isEmpty { DoneList(notes: message.notes, look: look) }
+                            if !message.text.isEmpty { answer(message.text, id: message.id) }
+                            if !message.plan.isEmpty {
+                                let isOpen = message.id == conversation.chat.messages.last?.id && !conversation.isAnswering && tutor.canCarryOn(conversation.chat)
+                                PlanBox(plan: message.plan, look: look, agree: isOpen ? { ask("Make them") } : nil)
+                            }
+                            if !message.sources.isEmpty || message.suggestions != nil { SourceList(message: message, look: look) }
+                            duplicates(of: message.id)
                         }
-                        if !message.sources.isEmpty || message.suggestions != nil { SourceList(message: message, look: look) }
-                        duplicates(of: message.id)
                     }
+                    .pushed(by: launch, sent: sent, order: recent.firstIndex(of: message.id) ?? recent.count)
+                    // Over what comes after it, which it passes on its way.
+                    .zIndex(message.id == launch?.message ? 1 : 0)
                 }
                 // What's being written, and what the learner has to decide on, always comes last.
                 duplicates(of: nil)
@@ -200,11 +213,13 @@ struct TutorPanel: View {
                 if !conversation.plan.isEmpty { PlanBox(plan: conversation.plan, look: look, agree: nil) }
                 if let question = conversation.question { DeleteQuestion(question: question, look: look) { conversation.decide($0) } }
                 switch conversation.state {
-                case .thinking: if conversation.question == nil { ThinkingDots(look: look, activity: conversation.activity) }
-                case .failed(let problem): failure(problem)
+                case .thinking: if conversation.question == nil { ThinkingDots(look: look, activity: conversation.activity).fadesIn(after: launch) }
+                case .failed(let problem): failure(problem).fadesIn(after: launch)
                 case .idle, .writing: EmptyView()
                 }
             }
+            .coordinateSpace(.named(chatSpace))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { [places] in places.top = $0 }
             .padding(.horizontal, Self.margin)
             .padding(.top, Spacing.sm)
             .padding(.bottom, Spacing.md + covered)
@@ -299,11 +314,19 @@ struct TutorPanel: View {
                 .transition(.opacity)
             }
             composer
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { [places] in places.box = $0 }
+                // It gives as the message pushes off.
+                .keyframeAnimator(initialValue: CGFloat.zero, trigger: sent) { box, squash in
+                    box.scaleEffect(x: 1 + 0.014 * squash, y: 1 - 0.09 * squash, anchor: .bottom)
+                } keyframes: { _ in
+                    CubicKeyframe(1, duration: 0.08)
+                    SpringKeyframe(0, duration: 0.55, spring: Spring(stiffness: 300, damping: 12))
+                }
                 .overlay(alignment: .topLeading) { commandMenu }
                 .padding(.bottom, 12)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { composerHeight = $0 }
                 // The blow gets to the box a moment after it's landed on the glass.
-                .keyframeAnimator(initialValue: CGFloat.zero, trigger: knock.hits) { box, x in
+                .keyframeAnimator(initialValue: CGFloat.zero, trigger: knock.hits) { [reduceMotion] box, x in
                     box.offset(x: reduceMotion ? 0 : x)
                 } keyframes: { _ in
                     LinearKeyframe(0, duration: 0.03)
@@ -514,7 +537,16 @@ struct TutorPanel: View {
     private func send() {
         commands.close()
         equations.close()
+        let last = conversation.chat.messages.last?.id, top = places.top
         conversation.send(hasSeenAnswer: hasSeenAnswer())
+        guard !reduceMotion, let message = conversation.chat.messages.last, message.id != last, message.sender == .you else { return }
+        let launch = ChatLaunch(message: message.id, number: sent, box: places.box, top: top)
+        (self.launch, sent) = (launch, sent + 1)
+        // Or it would fly again when the chat comes back from behind the list of chats.
+        Task {
+            try? await Task.sleep(for: ChatLaunch.duration)
+            if self.launch == launch { self.launch = nil }
+        }
     }
 
     private func ask(_ question: String) {
@@ -619,6 +651,8 @@ private struct QuoteBar: View {
 private struct LearnersMessage: View {
     let message: TutorChat.Message
     let look: ChatLook
+    /// Set while it's on its way from the box.
+    let launch: ChatLaunch?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
@@ -628,8 +662,7 @@ private struct LearnersMessage: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(look.bubble, in: .rect(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(look.border))
+        .modifier(LaunchedBubble(look: look, launch: launch))
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 40)
         .accessibilityElement(children: .combine)

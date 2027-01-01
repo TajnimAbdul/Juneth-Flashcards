@@ -326,6 +326,8 @@ The user asked for this afterwards: a `/` in the box opens the card editor's men
 
 The user also asked for the chat to feel as physical as the cards. So the card can be thrown at it: it bounces off the glass and leaves a question in the box. That's "Give me a hint" until the answer has been seen, as "Explain this card" would only get the offer of a hint then.
 
+A message has weight too: the box squashes as it's sent, and the message stretches out of it and springs into place, pushing up what was there.
+
 ## 10. Claude, by the learner's own plan
 
 A learner with a Claude plan can have Claude answer in the chat in place of Gemini. The app runs the Claude Code that's installed on the Mac (`claude -p`), signed in as the learner. It counts towards the limits of their plan, and there's nothing to pay for each answer.
