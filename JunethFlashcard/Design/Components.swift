@@ -155,16 +155,20 @@ struct ShortcutLabel<Content: View>: View {
     }
 }
 
-/// The app's name in a top bar, as the label of a button that leads home.
+/// The app's name in a top bar, as the label of a button that leads home. Under the pointer, its letters turn into circles.
 struct AppTitle: View {
     var hoverLight = Color.hoverLight
 
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
-        Text(AppInfo.shortName)
-            .textStyle(.titleLarge)
+        NameCircles(progress: isHovered ? 1 : 0)
             .padding(.horizontal, Spacing.sm)
             .frame(height: TitleBar.controlHeight)
             .lightsUp(in: .capsule, hoverLight)
+            .onHover { isHovered = $0 }
+            .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.2), value: isHovered)
             // Keeps the name itself where it would be without the room for the light.
             .padding(.horizontal, -Spacing.sm)
     }

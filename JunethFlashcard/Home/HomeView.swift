@@ -365,10 +365,10 @@ private struct HomeHeader: View {
     var body: some View {
         HStack(spacing: Spacing.sm) {
             Button(action: goHome) {
-                AppTitle().foregroundStyle(Color.ink)
+                // Without the light when it leads nowhere. It still has to feel the pointer, for the circles.
+                AppTitle(hoverLight: folder != nil || isSearching ? .hoverLight : .clear).foregroundStyle(Color.ink)
             }
             .buttonStyle(.plain)
-            .allowsHitTesting(folder != nil || isSearching)
             .help(folder == nil && !isSearching ? "" : "Back to all decks")
 
             if let folder {

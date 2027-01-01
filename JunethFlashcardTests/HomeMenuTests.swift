@@ -388,6 +388,20 @@ struct HomeMenuTests {
     /// How wide a button in the top bar is.
     private func width(_ label: String) throws -> CGFloat { try #require(window.control(label)).frame.width.rounded() }
 
+    /// The name makes room for its circles, which are no two the same size and go by the alphabet.
+    @Test func theNameTurnsIntoCirclesUnderThePointer() async throws {
+        defer { window.close() }
+        let sizes = LetterCircles.diameters(of: "Juneth")
+        #expect(zip("juneth", sizes).sorted { $0.1 < $1.1 }.map(\.0) == Array("ehjntu") && Set(sizes).count == 6)
+        let title = try #require(window.control(AppInfo.shortName)).frame, closed = title.width
+        try await hover(TitleBar.contentInset + 20, TitleBar.height / 2)
+        try await settle()
+        #expect(try width(AppInfo.shortName) > closed + 5)
+        try await hover(600, 600)
+        try await settle()
+        #expect(try abs(width(AppInfo.shortName) - closed) <= 1)
+    }
+
     @Test func onlyTheCircleUnderThePointerIsOpen() async throws {
         defer { window.close() }
         let circle = TitleBar.controlHeight, edge = window.frame.width - Spacing.md
