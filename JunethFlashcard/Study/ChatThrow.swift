@@ -90,6 +90,9 @@ nonisolated struct GlassBulge: Equatable, Animatable {
 
 /// A rounded rectangle whose left edge can bulge.
 nonisolated struct BulgingRectangle: InsettableShape {
+    /// The least room the edge takes to come all the way out, and to go back in. With less, it would have a kink.
+    private static let shortestSide: CGFloat = 130
+
     let radius: CGFloat
     var bulge: GlassBulge
     /// How far down the glass its own top is, as `bulge` is measured from there.
@@ -116,11 +119,15 @@ nonisolated struct BulgingRectangle: InsettableShape {
         let plain = RoundedRectangle(cornerRadius: radius).path(in: rect)
         // The corners stay as they are. They're smoothed, so they take more of the edge than their radius.
         let corner = radius * 1.6, y = rect.minY + bulge.y - top - inset
-        let start = max(rect.minY + corner, y - bulge.reach), end = min(rect.maxY - corner, y + bulge.reach)
-        guard abs(bulge.depth) > 0.05, end - start > 20 else { return plain }
-        let middle = min(end - 10, max(start + 10, y)), tip = rect.minX - bulge.depth
+        let highest = rect.minY + corner, lowest = rect.maxY - corner, side = min(Self.shortestSide, (lowest - highest) / 2)
+        guard side > 10 else { return plain }
+        // It follows the card only as far as there's room for both sides, and goes flat as the card leaves it behind.
+        let middle = min(lowest - side, max(highest + side, y)), reach = max(side, bulge.reach)
+        let near = 1 - min(1, abs(y - middle) / reach), depth = bulge.depth * near * near * (3 - 2 * near) * side / Self.shortestSide
+        guard abs(depth) > 0.05 else { return plain }
+        let start = max(highest, middle - reach), end = min(lowest, middle + reach), tip = rect.minX - depth
         // Closed on the side that joins it to the sheet, or that's cut away.
-        let back = rect.minX + (bulge.depth > 0 ? 1 : -1) * 4
+        let back = rect.minX + (depth > 0 ? 1 : -1) * 4
         var wave = Path()
         wave.move(to: CGPoint(x: back, y: start))
         wave.addLine(to: CGPoint(x: rect.minX, y: start))
@@ -134,7 +141,7 @@ nonisolated struct BulgingRectangle: InsettableShape {
         )
         wave.addLine(to: CGPoint(x: back, y: end))
         wave.closeSubpath()
-        return bulge.depth > 0 ? plain.union(wave) : plain.subtracting(wave)
+        return depth > 0 ? plain.union(wave) : plain.subtracting(wave)
     }
 }
 

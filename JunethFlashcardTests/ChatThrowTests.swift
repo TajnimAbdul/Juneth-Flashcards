@@ -66,4 +66,17 @@ struct ChatThrowTests {
             }
         }
     }
+
+    /// However high or low the card is, the edge has no kink next to its corners.
+    @Test(arguments: [14, -9] as [CGFloat], [CGFloat(300), 500, 700]) func theEdgeIsAlwaysSmooth(depth: CGFloat, height: CGFloat) {
+        for y in stride(from: CGFloat(-300), through: height + 300, by: 10) {
+            let path = BulgingRectangle(radius: 24, bulge: GlassBulge(depth: depth, y: y, reach: 200)).path(in: CGRect(x: 0, y: 0, width: 400, height: height))
+            // Where the edge is, a point at a time, between the corners.
+            let edge = stride(from: CGFloat(40), through: height - 40, by: 4).map { y in
+                stride(from: CGFloat(-16), through: 12, by: 0.1).first { path.contains(CGPoint(x: $0, y: y)) } ?? 12
+            }
+            let steepest = zip(edge, edge.dropFirst()).map { abs($1 - $0) / 4 }.max() ?? 0
+            #expect(steepest < 0.26, "\(steepest) with the card at \(y)")
+        }
+    }
 }
