@@ -78,20 +78,10 @@ final class Tutor {
     /// The one that new chats have.
     var currentModel: TutorModel { TutorModel.current(in: settings, from: models) }
 
-    /// The one that a card's chat would answer with.
-    /// - Parameters:
-    ///   - standard: What new chats have.
-    ///   - kept: The chat that's opened again whatever the card is, if there is one.
-    func model(for card: Card.ID?, or standard: TutorModel, kept: TutorChat.ID? = nil) -> TutorModel {
-        if let kept, conversation.id == kept { return conversation.model }
-        if conversation.chat.context == Self.standardContext(for: card), conversation.isModelPicked, let model = TutorModel.named(conversation.chat.model) { return usable(model, or: standard) }
-        return todaysChat(of: card).flatMap { TutorModel.named($0.model) }.map { usable($0, or: standard) } ?? standard
-    }
-
     /// The model itself, or the one for new chats if the learner has turned Claude off since. Only then, and with a key: Gemini costs
     /// something, so if Claude can't answer for any other reason, the chat says so and asks.
-    func usable(_ model: TutorModel, or standard: TutorModel? = nil) -> TutorModel {
-        model.isClaude && !isClaudeOn && hasGemini ? standard ?? currentModel : model
+    func usable(_ model: TutorModel) -> TutorModel {
+        model.isClaude && !isClaudeOn && hasGemini ? currentModel : model
     }
 
     // MARK: What the services say about their models

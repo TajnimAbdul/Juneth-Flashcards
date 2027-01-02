@@ -337,7 +337,6 @@ struct TutorChatTests {
         // As when the panel is closed and opened again.
         tutor.follow(cards[0].id)
         #expect(tutor.conversation.chat.model == "gemini-4-neon" && tutor.currentModel == .helium)
-        #expect(tutor.model(for: cards[0].id, or: .helium) == .neon && tutor.model(for: cards[1].id, or: .helium) == .helium)
         tutor.follow(cards[1].id)
         #expect(tutor.conversation.chat.model == "gemini-helium")
         tutor.follow(cards[0].id)

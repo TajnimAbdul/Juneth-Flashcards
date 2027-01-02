@@ -127,7 +127,7 @@ struct HomeView: View {
                 .padding(.top, TitleBar.height)
                 .transition(.offset(y: Spacing.xl).combined(with: .opacity))
             } else {
-                TutorButton(tutor: tutor, card: nil, kept: keptChat) { showTutor(true) }.transition(.opacity)
+                TutorButton { showTutor(true) }.transition(.opacity)
             }
         }
         .padding(isTutorShown ? Spacing.md : Spacing.lg)

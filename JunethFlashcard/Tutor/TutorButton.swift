@@ -27,40 +27,26 @@ struct ModelLogo: View {
     private func note(_ symbol: String) -> some View { Image(systemName: symbol).font(.system(size: size, weight: .semibold)).fixedSize() }
 }
 
-/// Opens the chat, from the bottom right corner. It shows the model that the chat has.
+/// Opens the chat, from the bottom right corner. It has the tutor's logo, which moves as the pointer comes to it.
 struct TutorButton: View {
-    let tutor: Tutor
-    /// `nil` on the home screen.
-    let card: Card.ID?
-    /// The chat that it opens again whatever the card is, if there is one.
-    let kept: TutorChat.ID?
-    let tint: Color?
-    let text: Color
-    let muted: Color
-    let hoverLight: Color
+    var tint: Color?
+    var text = Color.ink
+    var muted = Color.inkMuted
+    var hoverLight = Color.hoverLight
     let open: () -> Void
 
-    /// What the learner chose for new chats.
-    @AppStorage private var model: TutorModel?
+    @State private var isHovered = false
 
     static let size: CGFloat = 40
-
-    init(
-        tutor: Tutor, card: Card.ID?, kept: TutorChat.ID? = nil, tint: Color? = nil, text: Color = .ink, muted: Color = .inkMuted, hoverLight: Color = .hoverLight,
-        open: @escaping () -> Void
-    ) {
-        (self.tutor, self.card, self.kept, self.tint, self.text) = (tutor, card, kept, tint, text)
-        (self.muted, self.hoverLight, self.open) = (muted, hoverLight, open)
-        _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
-    }
 
     var body: some View {
         Button(action: open) {
             ShortcutLabel(shortcut: "⌘J", color: muted) {
-                ModelLogo(model: tutor.model(for: card, or: TutorModel.chosen(model, from: tutor.models), kept: kept), size: 17)
+                TutorLogo(isHovered: isHovered)
                     .foregroundStyle(text)
                     .frame(width: Self.size, height: Self.size)
             }
+            .onHover { isHovered = $0 }
             .glassCapsule(tint: tint, hoverLight: hoverLight)
         }
         .buttonStyle(.plain)

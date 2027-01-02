@@ -189,12 +189,12 @@ struct ClaudeTests {
         await kit.ask("Hint?")
         kit.tutor.isClaudeOn = false
         #expect(kit.tutor.canHaveClaude && kit.tutor.models == TutorModel.gemini && kit.tutor.currentModel == .helium)
-        // A chat that Claude has begun shows the model that would go on with it, also on the button.
-        #expect(kit.tutor.conversation.model == .helium && kit.tutor.model(for: card.id, or: .helium) == .helium)
+        // A chat that Claude has begun shows the model that would go on with it.
+        #expect(kit.tutor.conversation.model == .helium)
         // Until it does, the chat is still Claude's.
         #expect(kit.tutor.conversation.chat.model == "claude-sonnet")
         kit.tutor.isClaudeOn = true
-        #expect(kit.tutor.conversation.model == .sonnet && kit.tutor.model(for: card.id, or: .sonnet) == .sonnet)
+        #expect(kit.tutor.conversation.model == .sonnet)
         kit.tutor.isClaudeOn = false
         await kit.ask("And now?")
         #expect(kit.answers == ["Hi.", "Hello."] && claude.requests.count == 1 && kit.tutor.conversation.chat.model == "gemini-helium")
@@ -245,7 +245,7 @@ struct ClaudeTests {
         kit.tutor.show(chat)
         await kit.ask("And now?")
         #expect(kit.answers == ["Go on."] && claude.requests.map(\.model) == ["sonnet"] && gemini.requests.isEmpty)
-        #expect(kit.tutor.model(for: card.id, or: .opus) == .sonnet)
+        #expect(kit.tutor.conversation.model == .sonnet)
     }
 
     @Test func sonnetTakesOverFromHeliumOnce() throws {
