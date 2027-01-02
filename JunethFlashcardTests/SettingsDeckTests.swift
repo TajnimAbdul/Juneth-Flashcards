@@ -202,6 +202,15 @@ extension TypingTests {
         try await screen.settle(300)
         #expect(field.visibleRect.maxY > field.bounds.maxY - 30, "\(field.visibleRect) of \(field.bounds)")
 
+        // Further up, the line stays clear of where the card fades out.
+        let middle = (field.string as NSString).range(of: "## Explaining")
+        field.setSelectedRange(NSRange(location: middle.location, length: 0))
+        field.insertText("New ", replacementRange: field.selectedRange())
+        try await screen.settle(300)
+        let layout = try #require(field.layoutManager), container = try #require(field.textContainer)
+        let line = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: middle, actualCharacterRange: nil), in: container)
+        #expect(line.minY >= field.visibleRect.minY + CardFade.height - 1 && line.maxY <= field.visibleRect.maxY - CardFade.height + 1, "\(line) in \(field.visibleRect)")
+
         // Cleared, it's the standard one again.
         field.insertText("", replacementRange: NSRange(location: 0, length: field.string.utf16.count))
         try await screen.settle()

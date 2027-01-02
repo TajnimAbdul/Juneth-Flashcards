@@ -55,6 +55,9 @@ struct Flashcard: View {
                                 .padding(.vertical, PageView.margin.height)
                         }
                         .scrollBounceBehavior(.basedOnSize)
+                        // A new line shows at once, while the card is still growing to hold it.
+                        .scrollClipDisabled(fits)
+                        .fadesWhereItGoesOn(!fits)
                         .contentShape(.rect)
                         .onContinuousHover(coordinateSpace: .global) { phase in
                             if case .active(let point) = phase { editor.hover(at: point) } else { editor.hover(at: nil) }
@@ -64,15 +67,13 @@ struct Flashcard: View {
                         }
                         .padding(.horizontal, -PageView.margin.width)
                         .padding(.vertical, -PageView.margin.height)
-                        // A new line shows at once, while the card is still growing to hold it.
-                        .scrollClipDisabled(fits)
                         .onChange(of: fits, initial: true) { _, fits in editor.fits = fits }
                         .transition(.identity)
                     } else {
                         // Scrolls only when the text is taller than the stage.
                         ViewThatFits(in: .vertical) {
                             readPage(side, prompt: label, unwritten: unwritten)
-                            ScrollView { readPage(side, prompt: label, unwritten: unwritten) }
+                            ScrollView { readPage(side, prompt: label, unwritten: unwritten) }.fadesWhereItGoesOn()
                         }
                         .id(preview?.version.id)
                         .transition(.identity)

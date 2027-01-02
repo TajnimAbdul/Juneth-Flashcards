@@ -47,13 +47,14 @@ struct SettingsCard: View {
                             .environment(\.settingsLook, SettingsLook(palette, face, appScheme: colorScheme))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    // It scrolls out at the card's own edge, so it shows that there's more.
+                    // It scrolls out at the card's own edge.
                     .padding(.bottom, Spacing.card)
                 }
                 .scrollPosition($scroll)
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollIndicators(.automatic)
                 .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { scrolled($1) }
+                .fadesWhereItGoesOn()
             }
             .id(section)
             .transition(.opacity)

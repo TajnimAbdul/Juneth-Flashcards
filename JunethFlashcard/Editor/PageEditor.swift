@@ -474,8 +474,8 @@ final class PageEditor: Identifiable {
     /// Scrolls to the end of the selection that's moving, on a page that doesn't fit.
     private func showHead() {
         guard !fits, let block = page.blocks.first(where: { $0.id == page.head }), let row = row(block) else { return }
-        if row.upperBound > viewport.maxY { scroll(by: min(row.upperBound - viewport.maxY, row.lowerBound - viewport.minY) + Spacing.sm) }
-        if row.lowerBound < viewport.minY { scroll(by: row.lowerBound - viewport.minY - Spacing.sm) }
+        if row.upperBound > viewport.maxY { scroll(by: min(row.upperBound - viewport.maxY, row.lowerBound - viewport.minY) + CardFade.height) }
+        if row.lowerBound < viewport.minY { scroll(by: row.lowerBound - viewport.minY - CardFade.height) }
     }
 
     func startTextDrag() {

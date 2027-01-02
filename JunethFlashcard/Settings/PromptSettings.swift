@@ -170,6 +170,15 @@ private struct PromptEditor: NSViewRepresentable {
             scrollRangeToVisible(selectedRange())
         }
 
+        /// Clear of where the card fades out. The original only scrolls a scroll view of the text's own.
+        override func scrollRangeToVisible(_ range: NSRange) {
+            guard let layoutManager, let textContainer else { return }
+            let end = NSRange(location: NSMaxRange(range), length: 0), isLast = end.location >= (textStorage?.length ?? 0)
+            var line = layoutManager.extraLineFragmentRect
+            if !isLast || line.isEmpty { line = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: end, actualCharacterRange: nil), in: textContainer) }
+            scrollToVisible(line.insetBy(dx: 0, dy: -CardFade.height))
+        }
+
         // The card scrolls, not this.
         override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
     }

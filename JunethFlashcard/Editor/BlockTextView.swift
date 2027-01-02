@@ -483,7 +483,8 @@ final class BlockTextView: NSTextView {
         guard editor.page.selectedBlocks == nil else { return }
         // A page that fits has nothing to scroll, even if the card is still growing to hold it.
         guard !editor.fits || !(textContainer?.widthTracksTextView ?? true) else { return }
-        scrollToVisible(frame(of: range).insetBy(dx: -1, dy: editor.fits ? 0 : -Spacing.sm))
+        // Clear of where the card fades out.
+        scrollToVisible(frame(of: range).insetBy(dx: -1, dy: editor.fits ? 0 : -CardFade.height))
     }
 
     /// Typing scrolls to the caret before there's room for the new letter, so this does it again after.
