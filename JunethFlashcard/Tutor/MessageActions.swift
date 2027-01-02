@@ -90,6 +90,21 @@ struct CopyButton: View {
     }
 }
 
+/// When a message was sent.
+struct MessageTime: View {
+    let date: Date
+    let look: ChatLook
+
+    var body: some View {
+        Text(date, format: .dateTime.hour().minute())
+            .textStyle(.labelSmall.face(look.typeface))
+            .monospacedDigit()
+            .foregroundStyle(look.muted)
+            .padding(.horizontal, 6)
+            .help(date.formatted(date: .complete, time: .shortened))
+    }
+}
+
 extension View {
     /// Out of sight and out of reach until it's shown, while it keeps its room.
     func comesOut(_ isShown: Bool) -> some View {

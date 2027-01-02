@@ -25,6 +25,14 @@ nonisolated struct ClaudeCode: Sendable {
         var levels: [ThinkingLevel]
     }
 
+    /// In tokens.
+    struct Usage: Hashable, Sendable {
+        var input = 0
+        var output = 0
+        /// What the API would charge for it, in dollars. Only known at the end.
+        var cost: Double?
+    }
+
     enum Event: Sendable {
         /// More of the answer.
         case text(String)
@@ -32,6 +40,8 @@ nonisolated struct ClaudeCode: Sendable {
         case started
         /// The model that's really answering.
         case model(String)
+        /// What the answer has taken so far.
+        case used(Usage)
         /// It wants to use one of the app's tools, which comes to the app by another way.
         case wants(ToolCall)
         /// It has asked for everything it wants for now.
@@ -242,6 +252,9 @@ nonisolated extension ClaudeCode {
         private var isCutShort = false
         private var problem: Failure?
         private var resetsOn: Date?
+        /// What its messages have taken, without the one it's writing.
+        private var used = Usage()
+        private var writing = Usage()
         /// Which of its searches are still going.
         private var searches: Set<String> = []
 
@@ -258,6 +271,11 @@ nonisolated extension ClaudeCode {
                 if limit?["status"] == "rejected" { resetsOn = limit?["resetsAt"]?.numberValue.map(Date.init(timeIntervalSince1970:)) }
             case "result":
                 isDone = true
+                if let usage = line["usage"]?.objectValue, let cost = line["total_cost_usd"]?.numberValue {
+                    var whole = Self.usage(usage)
+                    whole.cost = cost
+                    pass(.used(whole))
+                }
                 if line["subtype"] == "error_max_turns" { throw Failure.tooLong }
                 guard line["is_error"]?.boolValue == true else { return pass(.finished(isCutShort: isCutShort)) }
                 throw problem ?? failure(nil, line["result"]?.stringValue ?? line["errors"]?.arrayValue?.compactMap(\.stringValue).joined(separator: " ") ?? "")
@@ -270,6 +288,11 @@ nonisolated extension ClaudeCode {
             switch event["type"]?.stringValue {
             case "message_start":
                 if let model = event["message"]?.objectValue?["model"]?.stringValue, model.hasPrefix("claude-") { pass(.model(model)) }
+                if let usage = event["message"]?.objectValue?["usage"]?.objectValue {
+                    (used.input, used.output) = (used.input + writing.input, used.output + writing.output)
+                    writing = Self.usage(usage)
+                    pass(.used(soFar))
+                }
                 pass(.started)
             case "message_stop": pass(.asked)
             case "content_block_start":
@@ -282,8 +305,20 @@ nonisolated extension ClaudeCode {
                 pass(.text(words))
             case "message_delta":
                 if event["delta"]?.objectValue?["stop_reason"] == "max_tokens" { isCutShort = true }
+                if let count = event["usage"]?.objectValue?["output_tokens"]?.intValue {
+                    writing.output = count
+                    pass(.used(soFar))
+                }
             default: break
             }
+        }
+
+        private var soFar: Usage { Usage(input: used.input + writing.input, output: used.output + writing.output) }
+
+        /// Claude counts what it had read before apart from the rest.
+        private static func usage(_ counts: [String: Value]) -> Usage {
+            func count(_ name: String) -> Int { counts[name]?.intValue ?? 0 }
+            return Usage(input: count("input_tokens") + count("cache_creation_input_tokens") + count("cache_read_input_tokens"), output: count("output_tokens"))
         }
 
         private mutating func take(message line: [String: Value], _ pass: (Event) -> Void) {

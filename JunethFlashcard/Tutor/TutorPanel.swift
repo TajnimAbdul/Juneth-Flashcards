@@ -136,6 +136,7 @@ private struct ChatPage: View {
     /// The same with the usage over it.
     @State private var bottomHeight: CGFloat = 0
     @State private var isUsageShown: Bool
+    @State private var openUsage = OpenUsage()
     @State private var commands = ChatCommands()
     /// The message that's on its way from the box to its place.
     @State private var launch: ChatLaunch?
@@ -185,6 +186,7 @@ private struct ChatPage: View {
             if !canWrite { earlierNote }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlayPreferenceValue(DotsPlace.self) { usageCard($0) }
         // Changed in the settings, which are over the chat.
         .onChange(of: TutorModel.chosen(model, from: tutor.models)) { conversation.catchUp() }
         .onChange(of: Start(chat: conversation.id, isWritten: !conversation.reply.isEmpty)) { old, new in
@@ -200,6 +202,7 @@ private struct ChatPage: View {
             (hop, spread) = (nil, nil)
             commands.close()
             equations.close()
+            openUsage.message = nil
         }
         .fileImporter(isPresented: $isChoosingPicture, allowedContentTypes: [.image], allowsMultipleSelection: true) { result in
             add((try? result.get() ?? [])?.compactMap { url in
@@ -208,7 +211,7 @@ private struct ChatPage: View {
                 return try? Data(contentsOf: url)
             } ?? [])
         }
-        .onAppear { tutor.closePopup = { [commands, equations] in Self.closePopup(commands, equations) } }
+        .onAppear { tutor.closePopup = { [commands, equations, openUsage] in Self.closePopup(commands, equations, openUsage) } }
         .onAppear(perform: PaintBrush.prepare)
         .onModifierKeysChanged(mask: .control) { _, keys in isControlHeld = keys.contains(.control) }
     }
@@ -250,9 +253,10 @@ private struct ChatPage: View {
         hop = (message, LetterHop(colors: LetterHop.readable(hopColors, on: look.sheet).map(\.nsColor)))
     }
 
-    /// Closes the `/` menu or an equation, if one is open.
-    private static func closePopup(_ commands: ChatCommands, _ equations: ChatEquation) -> Bool {
-        let isOpen = commands.isOpen || equations.open != nil
+    /// Closes the `/` menu, an equation or an answer's usage, if one is open.
+    private static func closePopup(_ commands: ChatCommands, _ equations: ChatEquation, _ usage: OpenUsage) -> Bool {
+        let isOpen = commands.isOpen || equations.open != nil || usage.message != nil
+        usage.message = nil
         commands.close()
         equations.close()
         return isOpen
@@ -340,6 +344,8 @@ private struct ChatPage: View {
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .defaultScrollAnchor(.top, for: .alignment)
         .scrollIndicators(.automatic)
+        // It would be left behind.
+        .onScrollPhaseChange { _, phase in if phase == .interacting { show(usageOf: nil) } }
         .mask(alignment: .top) {
             VStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12)
@@ -357,10 +363,38 @@ private struct ChatPage: View {
 
     /// What's under an answer. The last one always has its buttons, and the others under the pointer.
     @ViewBuilder private func answerActions(_ message: TutorChat.Message, isHovered: Bool) -> some View {
-        let isLast = message.id == conversation.chat.messages.last?.id
-        if !message.text.isEmpty { CopyButton(name: "Copy answer", look: look) { tutor.copy(message) }.comesOut(isLast || isHovered) }
+        let isLast = message.id == conversation.chat.messages.last?.id, isOpen = openUsage.message == message.id
+        if !message.text.isEmpty { CopyButton(name: "Copy answer", look: look) { tutor.copy(message) }.comesOut(isLast || isHovered || isOpen) }
         if isLast, conversation.canRegenerate {
             MessageButton(symbol: "arrow.uturn.down", name: "Write another answer", look: look, isMirrored: true) { conversation.regenerate(hasSeenAnswer: hasSeenAnswer) }
+        }
+        HStack(spacing: 2) {
+            MessageTime(date: message.date, look: look)
+            MessageButton(symbol: "ellipsis", name: "AI usage", look: look, isOn: isOpen) { show(usageOf: isOpen ? nil : message.id) }
+                .anchorPreference(key: DotsPlace.self, value: .bounds) { isOpen ? $0 : nil }
+        }
+        .comesOut(isHovered || isOpen)
+    }
+
+    private func show(usageOf message: TutorChat.Message.ID?) { withAnimation(Motion.queue) { openUsage.message = message } }
+
+    /// What one answer took, over its dots or under them, wherever there's room.
+    private func usageCard(_ dots: Anchor<CGRect>?) -> some View {
+        GeometryReader { page in
+            if let dots, let message = conversation.chat.messages.first(where: { $0.id == openUsage.message }) {
+                let place = page[dots], origin = page.frame(in: .global).origin, gap: CGFloat = 6
+                let isOver = place.minY > page.size.height / 2
+                let left = min(max(12, place.midX - AnswerUsageCard.width / 2), page.size.width - AnswerUsageCard.width - 12)
+                AnswerUsageCard(usage: message.usage, name: tutor.name, look: look) {
+                    show(usageOf: nil)
+                    showUsage(true)
+                }
+                // The dots close it themselves.
+                .onClickOutside(ignoring: [place.offsetBy(dx: origin.x, dy: origin.y)]) { show(usageOf: nil) }
+                .transition(reduceMotion ? .opacity : .scale(scale: 0.94, anchor: isOver ? .bottom : .top).combined(with: .opacity))
+                .frame(height: isOver ? max(0, place.minY - gap) : nil, alignment: .bottom)
+                .offset(x: left, y: isOver ? 0 : place.maxY + gap)
+            }
         }
     }
 
@@ -566,7 +600,7 @@ private struct ChatPage: View {
                     }
                 }
             }
-            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: { if !Self.closePopup(commands, equations) { close() } }, addImages: add, commands: commands, run: run, equations: equations,
+            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: { if !Self.closePopup(commands, equations, openUsage) { close() } }, addImages: add, commands: commands, run: run, equations: equations,
                      typed: conversation.typed, hopColors: LetterHop.readable(hopColors, on: look.sheet).map(\.nsColor))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in equations.field?.aimEquation() }
                 .overlay(alignment: .topLeading) {

@@ -283,6 +283,8 @@ final class Conversation: Identifiable {
     @ObservationIgnored private var hasWarnedOfVideo = false
     /// What Gemini is answering right now, and since when. Only a whole answer says what it cost.
     @ObservationIgnored private var asked: (model: TutorModel, size: Int, since: Date)?
+    /// What the answer that's being written has taken so far, also when it had to be tried again.
+    @ObservationIgnored private var usage: AnswerUsage?
     /// How much of this chat Gemini read last, which costs less to read again.
     @ObservationIgnored private var lastRead = 0
     /// How often the tutor can use its tools for one answer.
@@ -411,7 +413,7 @@ final class Conversation: Identifiable {
         let quote = message.quote.map { "About this part of your answer:\n> \($0.replacingOccurrences(of: "\n", with: "\n> "))\n\n" } ?? ""
         content.append(Gemini.text(quote + (message.text.isEmpty ? "(Only a picture.)" : message.text)))
 
-        (hasWarnedOfVideo, newTopics) = (false, 0)
+        (hasWarnedOfVideo, newTopics, usage) = (false, 0, nil)
         // Kept for when the card is gone.
         switch chat.context {
         case .card(let id): chat.title = tutor.store.card(id)?.plainTitle ?? chat.title
@@ -506,6 +508,8 @@ final class Conversation: Identifiable {
         countUnfinished()
         decide(false)
         guard isAnswering else { return }
+        // Claude only says what it has written at the end, so it's guessed: a token is about four letters.
+        if let taken = usage, taken.isOnPlan, taken.isEstimated { usage?.output = max(taken.output, reply.count / 4) }
         if !reply.isEmpty || !notes.isEmpty {
             // The models only take back their own steps whole, so they're told in words.
             let done = notes.isEmpty ? "" : "\nBefore that, you did this: \(notes.map(\.text).joined(separator: ", "))."
@@ -613,6 +617,7 @@ final class Conversation: Identifiable {
         pointed = nil
         putInMessage(tell(tutor, hasSeenAnswer: hasSeenAnswer))
         pointed = next
+        usage = nil
         save()
         run()
     }
@@ -656,6 +661,7 @@ final class Conversation: Identifiable {
         let answer = tutor.claude.answer(request) { [weak self] call in
             await self?.use(call, for: number) ?? ToolReply(text: "The chat was closed.", isError: true)
         }
+        let before = usage
         for try await event in answer {
             try Task.checkCancellation()
             switch event {
@@ -663,6 +669,9 @@ final class Conversation: Identifiable {
                 (state, activity) = (.writing, nil)
                 reply += text
             case .model(let id): tutor.learn(id, of: model)
+            case .used(let count):
+                let new = AnswerUsage(model: model.rawValue, input: count.input, output: count.output, cost: count.cost, isOnPlan: true, isEstimated: count.cost == nil)
+                usage = before.map { $0 + new } ?? new
             case .started: (deletions, mayDelete, isAsking) = ([], nil, true)
             case .wants(let call): if TutorTools.isDeletion(call) { deletions.append(call) }
             case .asked: isAsking = false
@@ -712,6 +721,13 @@ final class Conversation: Identifiable {
         return reply
     }
 
+    /// Counts what something on the side has cost.
+    private func prepare(_ cost: Double) {
+        chat.cost += cost
+        let new = AnswerUsage(model: model.rawValue, isOnPlan: usage?.isOnPlan ?? model.isClaude, preparation: cost)
+        usage = usage.map { $0 + new } ?? new
+    }
+
     // MARK: Prerequisites
 
     /// Works out what the learner should know before the card, unless that's been done, and says so in the message that's
@@ -721,7 +737,7 @@ final class Conversation: Identifiable {
         if tutor.prerequisites.isNeeded(id) {
             activity = "Working out what to know first"
             defer { activity = nil }
-            try? await tutor.prerequisites.find(id) { [weak self] in self?.chat.cost += $0 }
+            try? await tutor.prerequisites.find(id) { [weak self] in self?.prepare($0) }
             try Task.checkCancellation()
         }
         guard let card = tutor.store.card(id), let deck = tutor.store.deck(containing: id) else { return }
@@ -751,7 +767,7 @@ final class Conversation: Identifiable {
         defer { activity = nil }
         do {
             let isHidden = other.told.map { !$0.hasSeenAnswer } ?? false
-            let text = try await ChatSummary.sum(up: other, isHidden: isHidden, with: tutor.filler) { chat.cost += $0 }
+            let text = try await ChatSummary.sum(up: other, isHidden: isHidden, with: tutor.filler) { prepare($0) }
             try Task.checkCancellation()
             putInMessage(TutorRules.summary(text, of: tutor.title(of: other)))
             chat.brought = (chat.brought ?? []).filter { $0.chat != id } + [.init(chat: id, messages: other.messages.count, last: other.messages.last?.id, text: text)]
@@ -829,6 +845,7 @@ final class Conversation: Identifiable {
                 let cost = model.cost(of: turn.usage, on: date)
                 chat.cost += cost
                 tutor.spending.add(cost, on: date)
+                count(turn.usage, of: model, cost)
                 (asked, lastRead) = (nil, turn.usage.input)
                 if let id = turn.model { tutor.learn(id, of: model) }
                 result = turn
@@ -846,11 +863,16 @@ final class Conversation: Identifiable {
         guard let asked, let tutor else { return }
         self.asked = nil
         let date = tutor.now()
-        let cost = asked.model.cost(
-            of: .init(input: asked.size, cached: min(lastRead, asked.size), output: asked.model.written(in: date.timeIntervalSince(asked.since))), on: date
-        )
+        let taken = Gemini.Usage(input: asked.size, cached: min(lastRead, asked.size), output: asked.model.written(in: date.timeIntervalSince(asked.since)))
+        let cost = asked.model.cost(of: taken, on: date)
         chat.cost += cost
         tutor.spending.add(cost, on: date)
+        count(taken, of: asked.model, cost, isEstimated: true)
+    }
+
+    private func count(_ taken: Gemini.Usage, of model: TutorModel, _ cost: Double, isEstimated: Bool = false) {
+        let new = AnswerUsage(model: model.rawValue, input: taken.input + taken.toolUse, output: taken.output + taken.thought, cost: cost, isEstimated: isEstimated)
+        usage = usage.map { $0 + new } ?? new
     }
 
     // MARK: Using the app
@@ -936,12 +958,12 @@ final class Conversation: Identifiable {
     private func finish() {
         if !reply.isEmpty || !notes.isEmpty || !plan.isEmpty {
             chat.messages.append(.init(
-                sender: .tutor, text: reply, date: tutor?.now() ?? .now, notes: notes, sources: sources, suggestions: suggestions, plan: plan, changes: changes
+                sender: .tutor, text: reply, date: tutor?.now() ?? .now, notes: notes, sources: sources, suggestions: suggestions, plan: plan, usage: usage, changes: changes
             ))
         } else if !changes.isEmpty, let index = lastQuestion {
             chat.messages[index].left = LibraryChange.combined(chat.messages[index].left + changes)
         }
-        changes = []
+        (changes, usage) = ([], nil)
         if !plan.isEmpty { chat.isPlanSeen = nil }
         let made = newCards
         (state, reply, notes, activity) = (.idle, "", [], nil)

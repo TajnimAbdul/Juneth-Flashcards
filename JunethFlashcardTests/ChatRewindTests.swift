@@ -232,3 +232,44 @@ extension TypingTests {
         #expect(await screen.becomes { kit.answers == ["It takes linear time.", "Linear, in short."] })
     }
 }
+
+extension TypingTests {
+    /// The time and the dots only come out under the pointer, and the dots open what the answer took.
+    @Test func anAnswersUsageOpensFromTheDots() async throws {
+        defer { window.close() }
+        let row = try await RowKit(FakeGemini(.says("It takes linear time."), .says("O of n plus m.")))
+        defer { row.screen.window.close() }
+        let screen = row.screen, kit = row.kit
+        await kit.ask("How long?")
+        await kit.ask("In symbols?")
+        try await screen.settle(2500)
+        #expect(screen.find("AI usage") == nil && screen.count("Copy answer") == 1)
+
+        // On the last one, its other buttons are there already.
+        try await row.hover("Write another answer")
+        #expect(await screen.becomes { screen.find("AI usage") != nil })
+        _ = try Snapshot.draw(screen.window, name: "hover-last")
+        try await screen.click("AI usage")
+        #expect(await screen.becomes { screen.find("View AI usage") != nil })
+        try await screen.settle(500)
+        #expect(screen.find("Input, 1,000 tokens") != nil && screen.find("Output, 200 tokens") != nil)
+        _ = try Snapshot.draw(screen.window, name: "usage-open")
+        // Escape closes only that.
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("View AI usage") == nil })
+        #expect(screen.find("Message to the tutor") != nil)
+
+        // An earlier one has its own, without the button for another answer.
+        let place = try row.place(of: "It takes linear time.")
+        try await row.window.hover(at: CGPoint(x: place.midX, y: place.midY))
+        #expect(await screen.becomes { screen.count("Copy answer") == 2 && screen.count("AI usage") == 1 })
+        #expect(screen.count("Write another answer") == 1)
+        _ = try Snapshot.draw(screen.window, name: "hover-earlier")
+        try await screen.click("AI usage")
+        #expect(await screen.becomes { screen.find("View AI usage") != nil })
+        try await screen.settle(500)
+        _ = try Snapshot.draw(screen.window, name: "usage-earlier")
+        try await screen.click("View AI usage")
+        #expect(await screen.becomes { screen.find("Close usage") != nil && screen.find("View AI usage") == nil })
+    }
+}

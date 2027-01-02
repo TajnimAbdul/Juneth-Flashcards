@@ -21,6 +21,8 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
         var suggestions: String?
         /// The cards it would like to make, if they're many.
         var plan: [PlannedCards] = []
+        /// What the answer took. `nil` in those from before this was kept.
+        var usage: AnswerUsage?
         /// What the tutor changed in the library for this answer, so that it can be undone.
         var changes: [LibraryChange] = []
         /// For what the learner said: how the chat was just before, so that it can go back there.
@@ -182,6 +184,7 @@ nonisolated extension TutorChat.Message {
         sources = try container.decodeIfPresent([TutorChat.Source].self, forKey: .sources) ?? []
         suggestions = try container.decodeIfPresent(String.self, forKey: .suggestions)
         plan = try container.decodeIfPresent([TutorChat.PlannedCards].self, forKey: .plan) ?? []
+        usage = try container.decodeIfPresent(AnswerUsage.self, forKey: .usage)
         changes = try container.decodeIfPresent([LibraryChange].self, forKey: .changes) ?? []
         start = try container.decodeIfPresent(TutorChat.Start.self, forKey: .start)
         left = try container.decodeIfPresent([LibraryChange].self, forKey: .left) ?? []
