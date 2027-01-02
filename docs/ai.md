@@ -45,6 +45,24 @@ Each chat has one context, which the user designed. It's always shown as a chip 
 - From the first message on, it's called after its card or deck as that's called now, or "All decks". It changes with the first message that's sent with something else attached.
 - With no context, it's one sentence on what the first message is about, which the AI writes. Until that's there it's the start of the message, and a message of at most 40 letters is a title by itself.
 
+### Under each message
+
+The user designed this after Raycast's AI chat, without its button for branching.
+
+| Message | Always there | Under the pointer |
+|---|---|---|
+| The last answer | Copy, Write another answer | The time, three dots |
+| Any other answer | | Copy, the time, three dots |
+| What the learner said | | The time, Copy, Edit |
+
+- **The three dots** show what that answer alone took: its tokens, and its cost. Costs on a Claude plan are in section 10. Answers from before this was added have nothing to show.
+- **Write another answer** asks exactly the same again. Cards that the first answer made stay, and the AI is told about them, so that it doesn't make them twice.
+- **Edit** puts the message back in the box, with its pictures and quote, and fades what comes after it. Once it's sent, everything after it is gone, and the AI gets only what came before. Escape or the chip's cross leaves it as it was.
+- **If the AI has changed the library since**, the learner is asked first, as in Claude Code: undo that too, or keep it. If it's kept, the AI is told about it.
+- **Undoing** moves cards it made to Recently deleted, brings back what it deleted, and puts back what it edited. Anything the learner has changed or rated since stays, and the message says so.
+- **What it noted in the memory bank** is undone without asking, as it came from the message that's gone.
+- **Only today's chats** can be changed. Earlier ones can be copied from, and show their usage.
+
 ### One chat for each card
 
 - This is for chats with a card attached. Any other stays as the learner goes from card to card, and when it's closed and opened again in the same session.
@@ -259,7 +277,7 @@ A deck of cards, as the user asked, which took the place of one scrolling list. 
 | Whether the answer has been seen for 2 seconds | `StudySession.hasSeenAnswer`, only while the session lasts |
 | Chats, with their context | A file each in `chats/`, beside the library |
 
-- All but the 2 seconds is saved, so it goes in the backups. So do the system prompt, the model and the monthly limit, in `BackedUpSettings`.
+- All but the 2 seconds is saved, so it goes in the backups. So do the system prompt, the model, the monthly limit and what Claude's usage shows, in `BackedUpSettings`.
 - `read_card` and `read_deck` return mastery and ratings, to the tutor and to Claude.
 
 ### The API key
@@ -394,6 +412,7 @@ From then on, there's a switch for it in the settings, "Use your Claude plan", a
 - **Stopping.** Claude Code runs for one answer at a time. The script stops it once the app closes its end, which also happens if the app quits or crashes.
 - **What was said before.** Each answer gets the whole chat as one message, in parts that say who wrote them. Claude's answers are steps of their own kind in the chat, and Gemini is told about them in words, as it refuses steps of its own kind that it didn't write. So the model can be switched at any point.
 - **Speed.** On the user's Mac, whole answers in a chat took 4 to 16 seconds with Sonnet. It takes longer when it searches the web, or has to work out the card's prerequisites first.
+- **Usage.** Claude Code says how many tokens each answer took, and what Anthropic's API would charge for it. "Claude usage" in the settings chooses whether the three dots show only the tokens or that price too, marked as not charged, as the user asked. It starts with the tokens. One that was stopped has no price, and what it wrote is estimated from its length.
 - **The login** is never read by the app or the script. Claude Code looks after it.
 
 ### Decided while building it
