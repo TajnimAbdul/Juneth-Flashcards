@@ -11,27 +11,7 @@ import Testing
 struct HomeMenuTests {
     private let store = LibraryStore(fileURL: nil)
     private let opened = Opened()
-    private let window = Panel(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 1200), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-
-    /// Can say that the pointer is somewhere it isn't, which SwiftUI asks before it takes anything as a hover.
-    private final class Panel: NSPanel {
-        var pointer: CGPoint?
-        override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
-        private var realMouse: Any?
-
-        /// Or the real pointer could end a hover as it moves.
-        func ignoreRealMouse() {
-            realMouse = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] in
-                $0.window === self ? nil : $0
-            }
-        }
-
-        override func close() {
-            realMouse.map(NSEvent.removeMonitor)
-            realMouse = nil
-            super.close()
-        }
-    }
+    private let window = PointerWindow(contentRect: CGRect(x: 0, y: 0, width: 1300, height: 1200), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
 
     /// What was opened to study.
     private final class Opened {
@@ -52,8 +32,7 @@ struct HomeMenuTests {
         let home = HomeView(studyToday: { _ in }, study: { (opened.deck, opened.card) = ($0.id, $1) }, openSettings: { opened.settings += 1 })
         // As the view is put in, it notes whether the pointer is inside, and it ignores every move until it is.
         window.pointer = CGPoint(x: 1, y: 1)
-        window.ignoreRealMouse()
-        window.contentView = NSHostingView(rootView: home.standardTitleBar().environment(store))
+        window.show(home.standardTitleBar().environment(store))
         window.orderBack(nil)
         try await settle()
     }
@@ -370,20 +349,7 @@ struct HomeMenuTests {
 
     // MARK: The buttons in the top bar
 
-    /// Moves the pointer as far as the window knows. The real one stays where it is.
-    private func hover(_ x: CGFloat, _ y: CGFloat) async throws {
-        let event = try #require(NSEvent.mouseEvent(
-            with: .mouseMoved, location: CGPoint(x: x, y: window.frame.height - y), modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 0, pressure: 0
-        ))
-        // Nothing is hovered over in a window that's under another, and it takes a moment to come up.
-        window.orderFrontRegardless()
-        try await Task.sleep(for: .milliseconds(100))
-        window.pointer = event.locationInWindow
-        window.contentView?.mouseMoved(with: event)
-        try await settle()
-    }
+    private func hover(_ x: CGFloat, _ y: CGFloat) async throws { try await window.hover(at: CGPoint(x: x, y: y)) }
 
     /// How wide a button in the top bar is.
     private func width(_ label: String) throws -> CGFloat { try #require(window.control(label)).frame.width.rounded() }

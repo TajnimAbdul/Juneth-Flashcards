@@ -41,21 +41,31 @@ struct GreetingTests {
 
     /// Once it has rolled into place, it looks just as if it had been there from the start, and nothing is left of the old one.
     @Test(arguments: [1, 9]) func theNewOneSettlesInItsPlace(index: Int) async throws {
-        let size = CGSize(width: 900, height: 140), shown = Shown(Greeting.anytime[index - 1])
-        let window = NSPanel(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+        let shown = Shown(Greeting.anytime[index - 1]), window = window(shown), other = self.window(Shown(Greeting.anytime[index]))
+        defer { [window, other].forEach { $0.close() } }
+        /// How much of the picture isn't as if the new one had been there from the start.
+        func difference() throws -> Double { try self.difference(Snapshot.draw(window, name: "greeting"), Snapshot.draw(other, name: "greeting-fresh")) }
+        try await Task.sleep(for: .milliseconds(300))
+        // Both are there, and not the same.
+        var last = try difference()
+        #expect(last > 0.01)
+        shown.greeting = Greeting.anytime[index]
+        // It takes longer while other tests run. Twice in a row, as it goes a little too far before it settles.
+        var matches = 0
+        for _ in 0..<100 where matches < 2 {
+            try await Task.sleep(for: .milliseconds(200))
+            last = try difference()
+            matches = last < 0.002 ? matches + 1 : 0
+        }
+        #expect(matches == 2, "\(last) of it is different")
+    }
+
+    private func window(_ shown: Shown) -> NSWindow {
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 900, height: 140), styleMask: [.titled, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Stage(shown: shown))
         window.orderBack(nil)
-        defer { window.close() }
-        try await Task.sleep(for: .milliseconds(300))
-        let before = try Snapshot.draw(window, name: "greeting-before")
-        shown.greeting = Greeting.anytime[index]
-        try await Task.sleep(for: .seconds(2.5))
-        let after = try Snapshot.draw(window, name: "greeting-after")
-        window.contentView = NSHostingView(rootView: Stage(shown: Shown(shown.greeting)))
-        try await Task.sleep(for: .milliseconds(300))
-        let fresh = try Snapshot.draw(window, name: "greeting-fresh")
-        #expect(difference(after, fresh) < 0.002 && difference(before, fresh) > 0.01)
+        return window
     }
 
     /// The share of the picture that isn't the same in both.

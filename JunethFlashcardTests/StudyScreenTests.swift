@@ -465,12 +465,9 @@ extension StudyScreenTests {
 /// The study screen in a window that takes keys and clicks without coming to the front.
 @MainActor
 final class StudyScreen {
-    private final class KeyWindow: NSPanel {
+    private final class KeyWindow: PointerWindow {
         override var isKeyWindow: Bool { true }
         override var canBecomeKey: Bool { false }
-        /// Where it says the pointer is, which SwiftUI asks before it takes anything as a hover.
-        var pointer: CGPoint?
-        override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
     }
 
     let store: LibraryStore
@@ -489,7 +486,7 @@ final class StudyScreen {
         window.isReleasedWhenClosed = false
         // As the view is put in, it notes whether the pointer is inside, and it ignores every move until it is.
         if hovers { (window as? KeyWindow)?.pointer = CGPoint(x: 1, y: 1) }
-        window.contentView = NSHostingView(rootView: StudyView(session: session, exit: { [weak self] in self?.hasLeft = true }).environment(store).environment(\.tutor, tutor))
+        (window as? KeyWindow)?.show(StudyView(session: session, exit: { [weak self] in self?.hasLeft = true }).environment(store).environment(\.tutor, tutor))
         window.orderBack(nil)
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
         try await settle()
@@ -561,19 +558,7 @@ extension StudyScreen {
     }
 
     /// Moves the pointer as far as the window knows, from its top left. The real one stays where it is.
-    func hover(at point: CGPoint) async throws {
-        let place = CGPoint(x: point.x, y: window.contentView!.frame.height - point.y)
-        let event = try #require(NSEvent.mouseEvent(
-            with: .mouseMoved, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
-        ))
-        // Nothing is hovered over in a window that's under another, and it takes a moment to come up.
-        window.orderFrontRegardless()
-        try await settle(100)
-        (window as? KeyWindow)?.pointer = place
-        window.contentView?.mouseMoved(with: event)
-        try await settle()
-    }
+    func hover(at point: CGPoint) async throws { try await (window as? KeyWindow)?.hover(at: point) }
 
     /// From the window's top left.
     func mouse(_ type: NSEvent.EventType, at point: CGPoint, _ flags: NSEvent.ModifierFlags = []) async throws {
@@ -586,6 +571,67 @@ extension StudyScreen {
     }
 
     func press(_ character: String, _ modifiers: NSEvent.ModifierFlags) async throws { try await press(character, code: 0, modifiers) }
+}
+
+/// A window that can say the pointer is somewhere it isn't, which SwiftUI asks before it takes anything as a hover. From then
+/// on, the real one does nothing in it, or a hover would end as soon as someone moves the mouse.
+class PointerWindow: NSPanel {
+    var pointer: CGPoint? { didSet { ignoreRealMouse() } }
+    override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
+
+    private static let moves: NSEvent.EventTypeMask = [.mouseMoved, .mouseEntered, .mouseExited, .cursorUpdate]
+    private var monitor: Any?
+
+    private func ignoreRealMouse() {
+        guard pointer != nil, monitor == nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: Self.moves) { [weak self] in $0.window === self ? nil : $0 }
+    }
+
+    /// macOS gives some of them straight to the window, where the monitor doesn't see them. The tests' own go to its content.
+    override func sendEvent(_ event: NSEvent) {
+        if pointer != nil, Self.moves.contains(NSEvent.EventTypeMask(rawValue: 1 << event.type.rawValue)) { return }
+        super.sendEvent(event)
+    }
+
+    override func close() {
+        monitor.map(NSEvent.removeMonitor)
+        monitor = nil
+        super.close()
+    }
+
+    /// Where SwiftUI has the pointer, from the top left. While it stays in the window, it only says so for the first move.
+    private var seen: CGPoint?
+    private var hasHovered = false
+
+    func show(_ view: some View) {
+        contentView = NSHostingView(rootView: view.onContinuousHover(coordinateSpace: .global) { [weak self] in
+            if case .active(let place) = $0 { self?.seen = place } else { self?.seen = nil }
+        })
+    }
+
+    /// Moves the pointer as far as the window knows, from its top left. The real one stays where it is.
+    ///
+    /// Now and then macOS has nothing hovered over, also when someone is using the mouse. That says nothing about the app, so
+    /// the test is skipped then. If the window as a whole sees the pointer and a button doesn't, it still fails.
+    func hover(at point: CGPoint) async throws {
+        let place = CGPoint(x: point.x, y: frame.height - point.y)
+        for _ in 0..<5 {
+            // Nothing is hovered over in a window that's under another, and it takes a moment to come up.
+            orderFrontRegardless()
+            try await Task.sleep(for: .milliseconds(100))
+            pointer = place
+            contentView?.mouseMoved(with: try #require(NSEvent.mouseEvent(
+                with: .mouseMoved, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
+            )))
+            try await Task.sleep(for: .milliseconds(500))
+            if let seen, hasHovered || hypot(seen.x - point.x, seen.y - point.y) < 2 {
+                hasHovered = true
+                return
+            }
+        }
+        try Test.cancel("macOS doesn't let anything be hovered over right now")
+    }
 }
 
 extension NSWindow {

@@ -8,26 +8,9 @@ extension TypingTests {
     /// The settings in a window, as `StudyScreen` has the study screen.
     @MainActor
     final class SettingsScreen {
-        private final class KeyWindow: NSPanel {
+        private final class KeyWindow: PointerWindow {
             override var isKeyWindow: Bool { true }
             override var canBecomeKey: Bool { false }
-            /// Where SwiftUI is told that the pointer is, which it asks before it takes anything as a hover.
-            var pointer: CGPoint?
-            override var mouseLocationOutsideOfEventStream: NSPoint { pointer ?? super.mouseLocationOutsideOfEventStream }
-            private var realMouse: Any?
-
-            /// Or the real pointer could end a hover as it moves.
-            func ignoreRealMouse() {
-                realMouse = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] in
-                    $0.window === self ? nil : $0
-                }
-            }
-
-            override func close() {
-                realMouse.map(NSEvent.removeMonitor)
-                realMouse = nil
-                super.close()
-            }
         }
 
         /// The app's own screen, with the settings open.
@@ -53,9 +36,8 @@ extension TypingTests {
             if inApp {
                 // It notes whether the pointer is inside as the view is put in, and ignores every move until it is.
                 panel.pointer = CGPoint(x: 1, y: 1)
-                panel.ignoreRealMouse()
                 (window.titlebarAppearsTransparent, window.titleVisibility) = (true, .hidden)
-                window.contentView = NSHostingView(rootView: Opened { [weak self] in self?.hasClosed = true }.standardTitleBar()
+                panel.show(Opened { [weak self] in self?.hasClosed = true }.standardTitleBar()
                     .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings))
             } else {
                 window.contentView = NSHostingView(rootView: SettingsView(key: kit.key, isStudying: false, start: start) { [weak self] in self?.hasClosed = true }
@@ -101,17 +83,8 @@ extension TypingTests {
             )), atStart: false)
         }
 
-        /// As in `HomeMenuTests`. Nothing is hovered over in a window that's under another.
-        func hover(_ point: CGPoint) async throws {
-            window.orderFrontRegardless()
-            try await settle(100)
-            panel.pointer = point
-            window.contentView?.mouseMoved(with: try #require(NSEvent.mouseEvent(
-                with: .mouseMoved, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0
-            )))
-            try await settle(300)
-        }
+        /// From the window's bottom left, as the clicks here.
+        func hover(_ point: CGPoint) async throws { try await panel.hover(at: CGPoint(x: point.x, y: panel.frame.height - point.y)) }
 
         /// What a right-click there would open.
         func menu(at point: CGPoint) throws -> NSMenu? {

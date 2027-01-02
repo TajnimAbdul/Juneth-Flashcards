@@ -151,14 +151,19 @@ struct PrerequisiteTests {
         let server = FakeGemini(), kit = try TutorKit(server, store: store)
         server.addForm(Self.needs([("time complexity", ["big O", "asymptotic notation"]), ("FIFO", ["first in, first out", "queue"])] + (0..<13).map { ("step \($0) of \(subjects[$0 % 8])", ["rule"]) }))
         server.addForm(Self.matches())
-        let start = ContinuousClock.now
         try await kit.tutor.prerequisites.find(cards[0])
-        #expect(ContinuousClock.now - start < .seconds(5))
         let list = try #require(server.formRequests.last?.said.joined())
         #expect(list.contains("Topic: what big O means") && list.contains("Flashcard: What is a queue?"))
         #expect(list.components(separatedBy: "Flashcard: ").count + list.components(separatedBy: "Topic: ").count - 2 <= KnowledgeSearch.most)
         // About 2,500 tokens at most.
         #expect(list.count < 10_000)
+
+        // The time that this thread has worked, as by the clock it takes longer while other tests run.
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        let search = KnowledgeSearch(topics: store.library.topics, cards: store.decks.flatMap(\.cards))
+        let found = search.shortlist(for: (0..<15).map { ["step \($0) of \(subjects[$0 % 8])", "rule"] })
+        let seconds = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
+        #expect(!found.isEmpty && seconds < 1, "\(seconds) seconds")
     }
 
     /// The same idea in other words, with names of the kind that Gemini gives.
