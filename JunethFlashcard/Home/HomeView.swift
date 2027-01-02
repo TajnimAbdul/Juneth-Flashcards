@@ -69,10 +69,6 @@ struct HomeView: View {
                     )
                 }
 
-            SettingsButton(open: showSettings)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(Spacing.lg)
-
             if let tutor { tutorControls(tutor) }
         }
         // Anywhere that has no menu of its own. The tiles add these choices to theirs.
@@ -427,28 +423,5 @@ private struct ReviewGreeting: View {
         return shown == 1
             ? "Showing the card in your review queue"
             : "Showing below the first \(shown) cards from your review queue"
-    }
-}
-
-private struct SettingsButton: View {
-    let open: () -> Void
-
-    @Environment(LibraryStore.self) private var store
-
-    var body: some View {
-        Button(action: open) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Color.ink)
-                .glassCircle(40)
-        }
-        .buttonStyle(.plain)
-        .overlay(alignment: .topTrailing) {
-            if store.backupFolder.hasProblem {
-                Circle().fill(Color.hard).frame(width: 10, height: 10).allowsHitTesting(false).accessibilityHidden(true)
-            }
-        }
-        .help(store.backupFolder.hasProblem ? "Settings. Backups aren't being copied." : "Settings")
-        .accessibilityLabel(store.backupFolder.hasProblem ? "Settings, backups aren't being copied" : "Settings")
     }
 }

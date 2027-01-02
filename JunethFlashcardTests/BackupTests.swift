@@ -484,6 +484,9 @@ final class BackupFolderTests {
         try FileManager.default.removeItem(at: cloud)
         store.prepareToQuit()
         #expect(store.backupFolder.hasProblem && store.backupFolder.isChosen)
+        // The settings' tile has a dot for it.
+        let home = HomeView(studyToday: { _ in }, study: { _, _ in }, openSettings: {}).environment(store)
+        #expect(try await Snapshot.draw(home, CGSize(width: 1300, height: 1500), .light, name: "backup-problem").colors > 3)
         // Backups on this Mac carry on.
         old.pass(days: 1)
         let next = old.open()

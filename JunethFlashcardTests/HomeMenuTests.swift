@@ -113,10 +113,11 @@ struct HomeMenuTests {
 
     // MARK: Settings
 
-    @Test func theGearAsksForTheSettings() async throws {
+    /// They have a tile, so there's no button for them in the corner.
+    @Test func theCornerHasNoButtonForTheSettings() async throws {
         defer { window.close() }
         try await click(CGPoint(x: 44, y: window.frame.height - 44))
-        #expect(opened.settings == 1)
+        #expect(opened.settings == 0 && window.control("Settings") == nil)
     }
 
     /// They're a deck too, just before the bin, but it can't be renamed, moved or deleted.

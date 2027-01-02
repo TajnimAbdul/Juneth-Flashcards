@@ -48,6 +48,13 @@ struct DeckGrid: View {
             }
             if folder == nil {
                 DeckTile(deck: store.settingsDeck, nameField: nil, progress: store.settingsReveal, open: openSettings)
+                    .overlay(alignment: .topTrailing) {
+                        if store.backupFolder.hasProblem {
+                            Circle().fill(Color.hard).frame(width: 12, height: 12).padding(Spacing.sm).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .help(store.backupFolder.hasProblem ? "Backups aren't being copied" : "")
+                    .accessibilityHint(store.backupFolder.hasProblem ? "Backups aren't being copied" : "")
                     .contextMenu {
                         Button("Open", systemImage: "arrow.up.forward.square", action: openSettings)
                         Divider()
