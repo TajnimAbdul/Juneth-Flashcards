@@ -390,14 +390,17 @@ final class Conversation: Identifiable {
     // MARK: Asking
 
     /// Sends what's been written. If it's a changed message and the tutor has done something in the app since, the learner is asked first.
+    /// What it only noted about them came from the message that's gone, so that's undone without asking.
     /// - Parameters:
     ///   - undoing: What they said to that.
     ///   - hasSeenAnswer: Whether the learner has seen a card's answer. `nil` while they aren't studying.
     func send(undoing: Bool? = nil, hasSeenAnswer: ((Card.ID) -> Bool)?) {
         guard canSend else { return }
+        var undoing = undoing
         if undoing == nil, let editing, let tutor {
             let done = doneSince(editing).filter { tutor.store.standing(of: $0) == .asLeft }
-            if !done.isEmpty { return undoQuestion = UndoQuestion(done: done.summary) }
+            if !done.allSatisfy(\.isOnTheSide) { return undoQuestion = UndoQuestion(done: done.summary) }
+            undoing = true
         }
         undoQuestion = nil
         let changed = editing, next = setAside
@@ -478,6 +481,7 @@ final class Conversation: Identifiable {
     private static func notes(undone: [LibraryChange], left: [LibraryChange]) -> [TutorChat.Note] {
         func text(_ changes: [LibraryChange]) -> String { changes.summary.map { $0.text.prefix(1).lowercased() + $0.text.dropFirst() }.joined(separator: ", ") }
         var notes: [TutorChat.Note] = []
+        let undone = undone.filter { !$0.isOnTheSide }, left = left.filter { !$0.isOnTheSide }
         if !undone.isEmpty { notes.append(.init(symbol: "arrow.uturn.backward", text: "Undone: \(text(undone))")) }
         if !left.isEmpty { notes.append(.init(symbol: "pin", text: "Kept, as you've changed it since: \(text(left))")) }
         return notes

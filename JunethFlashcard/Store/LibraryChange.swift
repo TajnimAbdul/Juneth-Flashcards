@@ -27,6 +27,15 @@ nonisolated enum LibraryChange: Codable, Hashable, Sendable {
     /// What's known about a topic in the memory bank. `nil` if it wasn't there before, or isn't after.
     case noted(Topic.ID, name: String, from: Topic?, to: Topic?)
 
+    /// Whether it's only about what the learner knows. The chat never says that the tutor noted that, which it often does.
+    var isOnTheSide: Bool {
+        switch self {
+        case .noted: true
+        case .editedCard(_, let from, let to): from.text.isSame(as: to.text) && from.name == to.name
+        case .madeCard, .madeDeck, .madeFolder, .deleted: false
+        }
+    }
+
     /// Everything that's different in one library from how it was.
     static func between(_ old: Library, _ new: Library) -> [LibraryChange] {
         guard old != new else { return [] }

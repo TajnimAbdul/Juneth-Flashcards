@@ -293,8 +293,8 @@ struct ChatRewindTests {
         #expect(!questions.contains("One") && conversation.chat.messages.map(\.text) == ["Make a card", "New."])
     }
 
-    /// What was noted about the learner came from the message that's gone.
-    @Test func testResultsAreUndoneToo() async throws {
+    /// What was noted about the learner came from the message that's gone. They aren't asked, as the chat never said that it was.
+    @Test func testResultsAreUndoneWithoutAsking() async throws {
         let topic = store.topic(named: "what a cycle is")
         store.record(.right, for: topic.id)
         let before = try #require(store.topic(topic.id))
@@ -306,10 +306,9 @@ struct ChatRewindTests {
         conversation.edit(conversation.chat.messages[2].id)
         conversation.draft = "A closed path"
         conversation.send(hasSeenAnswer: false)
-        #expect(conversation.undoQuestion?.done.map(\.text) == ["Noted what you know about 1 topic"])
-        conversation.send(undoing: true) { _ in false }
+        #expect(conversation.undoQuestion == nil && conversation.isAnswering)
         await kit.settle()
-        #expect(store.topic(topic.id) == before && kit.answers == ["What is a cycle?", "Right."])
+        #expect(conversation.chat.messages[2].notes.isEmpty && store.topic(topic.id) == before && kit.answers == ["What is a cycle?", "Right."])
     }
 
     /// Claude asks for the app's tools in another way, and that counts just the same.
