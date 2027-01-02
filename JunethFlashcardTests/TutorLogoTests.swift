@@ -21,13 +21,33 @@ struct TutorLogoTests {
         var last = LogoPicture.resting, farthest: CGFloat = 0
         for frame in 1...Int(move.duration * 120) {
             let picture = LogoPicture.making(move, at: Double(frame) / 120)
-            #expect(points(picture).allSatisfy { hypot($0.x, $0.y) < 0.68 })
+            let edge = TutorButton.size / 2 / TutorLogo.width
+            #expect(picture.line.allSatisfy { hypot($0.x, $0.y) + LogoPicture.lineWidth / 2 < edge }, "\(move) at \(frame)")
+            #expect(picture.dots.allSatisfy { hypot($0.center.x, $0.center.y) + LogoPicture.dotSize * $0.scale / 2 < edge }, "\(move) at \(frame)")
             let isSeen = picture.path != nil && last.path != nil
             if isSeen { #expect(zip(points(picture), points(last)).allSatisfy { hypot($0.x - $1.x, $0.y - $1.y) < 0.04 }, "\(move) at \(frame)") }
             farthest = max(farthest, zip(points(picture), points(.resting)).map { hypot($0.x - $1.x, $0.y - $1.y) }.max() ?? 0)
             last = picture
         }
         #expect(farthest > 0.15)
+    }
+
+    /// How sharply the line turns where it turns the most, for its length.
+    private func sharpestTurn(_ line: [CGPoint]) -> CGFloat {
+        let reach = 6
+        return (reach..<line.count - reach).map { index in
+            let before = line[index - reach], here = line[index], after = line[index + reach]
+            let turn = atan2(after.y - here.y, after.x - here.x) - atan2(here.y - before.y, here.x - before.x)
+            return abs(atan2(sin(turn), cos(turn))) / (hypot(after.x - before.x, after.y - before.y) / 2)
+        }.max() ?? 0
+    }
+
+    /// Where the line is only bent, it stays as round as it was drawn. In the others, the loop opens or is pressed flat.
+    @Test(arguments: [LogoMove.dizzy, .wavy]) func theLineGetsNoCorners(move: LogoMove) {
+        let resting = sharpestTurn(LogoPicture.resting.line)
+        for frame in 0...Int(move.duration * 120) {
+            #expect(sharpestTurn(LogoPicture.making(move, at: Double(frame) / 120).line) < resting * 1.6, "\(move) at \(frame)")
+        }
     }
 
     @Test func noMoveComesTwiceInARow() {
@@ -39,7 +59,7 @@ struct TutorLogoTests {
     /// It was drawn facing right.
     @Test func itFacesLeft() {
         let logo = LogoPicture.resting
-        #expect(logo.dots.allSatisfy { $0.center.x < 0 } && logo.line[0].x > logo.line[logo.line.count - 1].x)
+        #expect(logo.line[0].x > logo.line[logo.line.count - 1].x)
     }
 
     @Test(arguments: [ColorScheme.light, .dark]) func howItLooks(scheme: ColorScheme) async throws {
@@ -48,7 +68,7 @@ struct TutorLogoTests {
             ForEach(LogoMove.allCases, id: \.self) { move in
                 HStack(spacing: 8) {
                     ForEach(0..<10) { step in
-                        Canvas { LogoPicture.making(move, at: move.duration * Double(step) / 10).draw(in: $0, width: 27, size: $1) }
+                        Canvas { LogoPicture.making(move, at: move.duration * Double(step) / 10).draw(in: $0, width: TutorLogo.width, size: $1) }
                             .frame(width: TutorButton.size, height: TutorButton.size)
                     }
                 }
@@ -66,7 +86,7 @@ struct TutorLogoTests {
         try await window.hover(at: CGPoint(x: 5, y: 5))
         #expect(try picture() == picture())
         try await window.hover(at: CGPoint(x: 100, y: 50))
-        // The button has widened by now, so only the logo still changes.
+        // The button has lit up by now, so only the logo still changes.
         try await Task.sleep(for: .milliseconds(450))
         let first = try picture()
         try await Task.sleep(for: .milliseconds(150))

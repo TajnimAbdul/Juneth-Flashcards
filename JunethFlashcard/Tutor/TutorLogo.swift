@@ -2,13 +2,13 @@ import SwiftUI
 
 /// The moves that the tutor's logo makes under the pointer.
 nonisolated enum LogoMove: CaseIterable, Sendable {
-    /// One loop after the other is pulled up tall, and let go.
-    case flexible
+    /// The dots whirl around each other, and the line sways round after them.
+    case dizzy
     /// The line runs off out of its end, and is written again.
     case organic
-    /// The loops are pulled out into one long wave, and coil up again.
+    /// The loop is pulled out into a wave, and coils up again.
     case stretchy
-    /// A wave runs along the line.
+    /// It sways from side to side, the top after the foot.
     case wavy
     /// The line is pushed down, and springs up.
     case bouncy
@@ -16,19 +16,20 @@ nonisolated enum LogoMove: CaseIterable, Sendable {
     /// In seconds.
     var duration: Double {
         switch self {
-        case .flexible: 1.5
+        case .dizzy: 1.8
         case .organic: 1.5
         case .stretchy: 1.6
-        case .wavy: 1.3
+        case .wavy: 1.5
         case .bouncy: 1.2
         }
     }
 
     /// Any but the last one, at random.
-    static func next(after last: LogoMove?) -> LogoMove { allCases.filter { $0 != last }.randomElement() ?? .flexible }
+    static func next(after last: LogoMove?) -> LogoMove { allCases.filter { $0 != last }.randomElement() ?? .dizzy }
 }
 
-/// The logo at one moment: a line and two dots. It was drawn by hand, and is as wide as 1 with its middle at zero.
+/// The logo at one moment: a line and two dots. It was drawn by hand, and is as wide as 1 with its middle at zero. The drawing has
+/// another, larger loop, which is left out as it was too much for a small button.
 nonisolated struct LogoPicture: Equatable {
     struct Dot: Equatable {
         var center: CGPoint
@@ -44,14 +45,14 @@ nonisolated struct LogoPicture: Equatable {
     static let lineWidth: CGFloat = 46 / width
     static let dotSize: CGFloat = 63.8 / width
 
-    static let resting = LogoPicture(line: restingLine, dots: [606.5, 458.1].map { Dot(center: place(CGPoint(x: $0, y: 169))) })
+    static let resting = LogoPicture(line: restingLine, dots: [600, 446].map { Dot(center: place(CGPoint(x: $0, y: 160))) })
 
     /// - Parameter time: In seconds, since the move began. It starts and ends at rest.
     static func making(_ move: LogoMove, at time: Double) -> LogoPicture {
         guard time > 0, time < move.duration else { return resting }
         var picture = resting
         switch move {
-        case .flexible: picture.pull(at: time)
+        case .dizzy: picture.whirl(at: time)
         case .organic: picture.write(at: time)
         case .stretchy: picture.stretch(at: time)
         case .wavy: picture.wave(at: time)
@@ -82,17 +83,24 @@ nonisolated struct LogoPicture: Equatable {
 
     // MARK: The moves
 
-    private mutating func pull(at time: Double) {
-        // The loops' tops, from the first that was written to the last.
-        for (index, top) in Self.tops.enumerated() {
-            let start = 0.13 * Double(index)
-            let height = CGFloat(Self.ease(time - start, 0.32) - Self.spring(time - start - 0.42, speed: 15, damping: 0.3)) * Self.end(time, 1.5)
-            for point in line.indices {
-                let near = Self.hill(CGFloat(point) / CGFloat(line.count - 1) - top, 0.075)
-                line[point].y -= 0.24 * height * near
-            }
-            // The dots are over the last two, and are pushed up with them.
-            if index > 0 { dots[2 - index].center.y -= 0.2 * height }
+    private mutating func whirl(at time: Double) {
+        /// Twice around, and a little too far before it comes to rest.
+        func angle(at time: Double) -> CGFloat { 4 * .pi * (1 + CGFloat(Self.spring(time, speed: 4, damping: 0.78) - 1) * Self.end(time, 1.8)) }
+        let turned = angle(at: time), followed = angle(at: time - 0.07)
+        // The line goes round after the dots, with its foot where it is.
+        let ground = line.map(\.y).max() ?? 0
+        for index in line.indices {
+            let height = (ground - line[index].y) / 0.9
+            line[index].x -= 0.13 * height * sin(followed)
+            line[index].y = ground - (ground - line[index].y) * (1 - 0.05 * (1 - cos(followed)))
+        }
+        // Seen from a little above, so the one in front is lower and larger. They rise to clear the line.
+        let middle = Self.mix(dots[0].center, dots[1].center, 0.5), radius = (dots[1].center.x - dots[0].center.x) / 2
+        let lift = 0.07 * CGFloat(Self.ease(time, 0.3) - Self.ease(time - 0.8, 0.6))
+        for (index, side) in [CGFloat(-1), 1].enumerated() {
+            let depth = side * sin(turned)
+            dots[index].center = CGPoint(x: middle.x + side * radius * cos(turned), y: middle.y - lift + 0.55 * radius * depth)
+            dots[index].scale = 1 + 0.22 * depth
         }
     }
 
@@ -120,11 +128,16 @@ nonisolated struct LogoPicture: Equatable {
     }
 
     private mutating func wave(at time: Double) {
-        // From right to left, as the line is written. It goes by where things are and not by the line, so the loops stay open.
-        let front = 1.05 - CGFloat(time / 1.3) * 2.1
-        func rise(_ x: CGFloat) -> CGFloat { 0.19 * Self.hill(x - front, 0.19) * cos((x - front) * 5) }
-        for index in line.indices { line[index].y -= rise(line[index].x) }
-        for index in dots.indices { dots[index].center.y -= 1.25 * rise(dots[index].center.x) }
+        let ground = line.map(\.y).max() ?? 0
+        /// It sways like a plant under water: the foot stays where it is, and the higher up, the further and the later. All that's
+        /// equally high moves together, so the line never gets a corner.
+        func sway(_ point: inout CGPoint) {
+            let height = (ground - point.y) / 0.9, now = max(0, time - 0.11 * Double(height))
+            let swing = sin(now / 0.58 * 2 * .pi) * Self.ease(now, 0.3) * exp(-1.8 * now)
+            point.x -= 0.42 * height * CGFloat(swing) * Self.end(time, 1.5)
+        }
+        for index in line.indices { sway(&line[index]) }
+        for index in dots.indices { sway(&dots[index].center) }
     }
 
     private mutating func bounce(at time: Double) {
@@ -171,25 +184,22 @@ nonisolated struct LogoPicture: Equatable {
     /// Takes what's left of a spring's swing away before the move is over.
     private static func end(_ time: Double, _ duration: Double) -> CGFloat { CGFloat(1 - ease(time - duration + 0.35, 0.35)) }
 
-    private static func hill(_ distance: CGFloat, _ width: CGFloat) -> CGFloat { exp(-distance * distance / (2 * width * width)) }
-
     // MARK: The line
 
-    /// What it was traced from is 642 wide, with its middle here.
-    private static let width: CGFloat = 642, middle = CGPoint(x: 347, y: 347)
+    /// What it was traced from is this wide, with its middle here.
+    private static let width: CGFloat = 386, middle = CGPoint(x: 475, y: 328.5)
 
     /// Turned over, so that it faces left.
     private static func place(_ point: CGPoint) -> CGPoint { CGPoint(x: (middle.x - point.x) / width, y: (point.y - middle.y) / width) }
 
     /// Points that the drawn line goes through, as they were traced.
     private static let traced: [CGPoint] = [
-        (26, 312.6), (70.3, 310.7), (127.2, 294.6), (225.4, 254.1), (288.6, 241), (321.7, 256.1), (328.1, 296.4), (300.7, 370.3), (242.4, 454.2),
-        (167.8, 521.2), (103, 533.8), (76.2, 494.9), (110.6, 433.9), (194.3, 358.3), (297.2, 292.7), (376.2, 259.8), (431.3, 249.9), (468.1, 265.6),
+        (282, 318), (376.2, 259.8), (431.3, 249.9), (468.1, 265.6),
         (477.3, 325.1), (465.5, 409.6), (426.2, 473), (374.6, 492.5), (348.2, 460), (368.8, 398.9), (427.4, 332.8), (514, 273.5), (573.6, 257.4),
         (606.2, 264.9), (618.7, 288.1), (609.5, 329.8), (565.4, 414), (550.6, 471.4), (584.2, 497.1), (638.3, 465.3), (668, 443),
     ].map { CGPoint(x: $0.0, y: $0.1) }
 
-    private static let pointCount = 260
+    private static let pointCount = 360
 
     private static let restingLine: [CGPoint] = {
         let points = traced.map(place), count = points.count
@@ -197,8 +207,8 @@ nonisolated struct LogoPicture: Equatable {
         for index in 0..<count - 1 {
             let from = points[index], to = points[index + 1]
             let before = index > 0 ? points[index - 1] : mix(from, to, -1), after = index + 2 < count ? points[index + 2] : mix(from, to, 2)
-            for step in 0..<12 {
-                let t = CGFloat(step) / 12
+            for step in 0..<30 {
+                let t = CGFloat(step) / 30
                 func value(_ a: CGFloat, _ b: CGFloat, _ c: CGFloat, _ d: CGFloat) -> CGFloat {
                     0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t)
                 }
@@ -210,7 +220,7 @@ nonisolated struct LogoPicture: Equatable {
     }()
 
     /// How far along the line the top of each letter is.
-    private static let tops: [CGFloat] = [4, 16, 27].map { index in
+    private static let tops: [CGFloat] = [2, 12].map { index in
         let top = place(traced[index])
         let nearest = restingLine.indices.min { distance(restingLine[$0], top) < distance(restingLine[$1], top) } ?? 0
         return CGFloat(nearest) / CGFloat(pointCount - 1)
@@ -219,7 +229,7 @@ nonisolated struct LogoPicture: Equatable {
     /// The line pulled out into a long wave, with a crest where each letter has its top.
     private static let pulledLine: [CGPoint] = (0..<pointCount).map { index in
         let place = CGFloat(index) / CGFloat(pointCount - 1)
-        let crest = place < tops[1] ? (place - tops[1]) / (tops[1] - tops[0]) : (place - tops[1]) / (tops[2] - tops[1])
+        let crest = (place - tops[0]) / (tops[1] - tops[0])
         return CGPoint(x: 0.54 - 1.08 * place, y: 0.02 - 0.11 * cos(crest * 2 * .pi))
     }
 
@@ -260,7 +270,7 @@ struct TutorLogo: View {
     @State private var last: LogoMove?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let width: CGFloat = 27
+    static let width: CGFloat = 23
 
     var body: some View {
         TimelineView(.animation(paused: playing == nil)) { timeline in
@@ -286,9 +296,7 @@ extension LogoPicture {
     ///   - width: How wide the logo is at rest. Its moves reach out of that.
     ///   - size: What it's drawn in the middle of.
     func draw(in context: GraphicsContext, width: CGFloat, size: CGSize) {
-        // The line is lower than its dots, so its own middle isn't that of the two together.
-        let middle = CGPoint(x: size.width / 2, y: size.height / 2 + Self.drop * width)
-        let scale = CGAffineTransform(translationX: middle.x, y: middle.y).scaledBy(x: width, y: width)
+        let scale = CGAffineTransform(translationX: size.width / 2, y: size.height / 2).scaledBy(x: width, y: width)
         if let path { context.stroke(path.applying(scale), with: .foreground, style: StrokeStyle(lineWidth: Self.lineWidth * width, lineJoin: .round)) }
         for dot in dots where dot.scale > 0 {
             let radius = Self.dotSize * dot.scale / 2
@@ -296,6 +304,4 @@ extension LogoPicture {
             context.fill(Path(ellipseIn: circle).applying(scale), with: .foreground)
         }
     }
-
-    private static let drop: CGFloat = 0.022
 }

@@ -31,7 +31,6 @@ struct ModelLogo: View {
 struct TutorButton: View {
     var tint: Color?
     var text = Color.ink
-    var muted = Color.inkMuted
     var hoverLight = Color.hoverLight
     let open: () -> Void
 
@@ -41,13 +40,10 @@ struct TutorButton: View {
 
     var body: some View {
         Button(action: open) {
-            ShortcutLabel(shortcut: "⌘J", color: muted) {
-                TutorLogo(isHovered: isHovered)
-                    .foregroundStyle(text)
-                    .frame(width: Self.size, height: Self.size)
-            }
-            .onHover { isHovered = $0 }
-            .glassCapsule(tint: tint, hoverLight: hoverLight)
+            TutorLogo(isHovered: isHovered)
+                .foregroundStyle(text)
+                .glassCircle(Self.size, tint: tint, hoverLight: hoverLight)
+                .onHover { isHovered = $0 }
         }
         .buttonStyle(.plain)
         .help("Ask the tutor")

@@ -595,7 +595,7 @@ struct StudyView: View {
                 .offset(x: frame.minX + (wall?.shift(at: drag.width) ?? 0), y: frame.minY)
                 .transition(.offset(x: frame.width + Spacing.xl).combined(with: .opacity))
             } else if !isFocused {
-                TutorButton(tint: palette.control, text: palette.text, muted: palette.muted, hoverLight: palette.hoverLight) { showTutor(true) }
+                TutorButton(tint: palette.control, text: palette.text, hoverLight: palette.hoverLight) { showTutor(true) }
                     .environment(\.colorScheme, palette.sheetScheme)
                     .padding(Spacing.md)
                     .frame(width: stage.width, height: stage.height, alignment: .bottomTrailing)

@@ -360,7 +360,7 @@ final class BackupFolderTests {
         init() { settings = UserDefaults(suiteName: suite)! }
 
         func open() -> LibraryStore {
-            LibraryStore(fileURL: folder.appending(path: "library.json"), settings: settings, now: { [unowned self] in now })
+            LibraryStore(fileURL: folder.appending(path: "library.json"), settings: settings, now: { [self] in now })
         }
 
         func pass(days: Int = 0, hours: Int = 0) {
