@@ -144,4 +144,26 @@ struct ChatMarkdownTests {
         let drawing = (String(repeating: "-", count: 46) as NSString).size(withAttributes: [.font: look.code.nsFont]).width
         #expect(drawing <= 440 - 2 * (TutorPanel.margin + 5) - 20)
     }
+
+    /// None of its lines may be cut off at the edge of the text, nor stop short beside a taller cell.
+    @Test(arguments: [1, 2, 3, 5], [376, 401.5]) func aTableHasAllItsBorders(columns: Int, width: CGFloat) async throws {
+        func row(_ text: String) -> String { "|" + String(repeating: " \(text) |", count: columns) }
+        let table = [row("Area"), row("---"), row("Read"), "| Web |" + String(repeating: " More of it than goes in a line |", count: columns - 1)].joined(separator: "\n")
+        let look = ChatLook(StudyPalette(card: CardPalette(CardStyle(), .light, isPlain: true)), .serif)
+        let view = ChatText(markdown: table, look: look).frame(width: width).padding(20).frame(maxHeight: .infinity, alignment: .top).background(.white)
+        let image = try await Snapshot.draw(view, CGSize(width: width + 40, height: 300), .light, name: "table-\(columns)-\(width)")
+        let scale = CGFloat(image.pixelsWide) / (width + 40)
+        func darkness(_ x: Int, _ y: Int) -> CGFloat { 1 - (image.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB)?.greenComponent ?? 1) }
+        /// How much ink there is across an edge, along a line through the cells' top padding, where there are no words.
+        func ink(around x: CGFloat, _ y: Int) -> CGFloat {
+            (Int((x - 3) * scale)...Int((x + 3) * scale)).map { darkness($0, y) }.reduce(0, +)
+        }
+        // The bottom of the table is the last line across it.
+        let middle = Int((20 + width / 2 / CGFloat(columns)) * scale)
+        let bottom = try #require((0..<image.pixelsHigh).last { darkness(middle, $0) > 0.02 })
+        let y = bottom - Int(4 * scale)
+        let left = ink(around: 20, y), right = ink(around: 20 + width, y)
+        #expect(left > 0.05)
+        #expect(abs(left - right) < left * 0.3, "\(left) on the left, \(right) on the right")
+    }
 }

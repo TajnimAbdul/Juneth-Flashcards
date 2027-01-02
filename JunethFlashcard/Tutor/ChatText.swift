@@ -122,12 +122,16 @@ enum ChatTypeset {
     private static func table(_ header: [[ChatMarkdown.Span]], _ rows: [[[ChatMarkdown.Span]]], _ look: ChatLook) -> NSAttributedString {
         let result = NSMutableAttributedString(), table = NSTextTable(), style = look.small
         table.numberOfColumns = max(1, header.count)
-        table.collapsesBorders = true
+        // Collapsed ones lie half outside the table, where the right one is cut off. So each line belongs to one cell.
+        table.collapsesBorders = false
         table.hidesEmptyCells = false
         for (index, row) in ([header] + rows).enumerated() {
             for (column, spans) in row.enumerated() {
                 let cell = NSTextTableBlock(table: table, startingRow: index, rowSpan: 1, startingColumn: column, columnSpan: 1)
-                cell.setWidth(1, type: .absoluteValueType, for: .border)
+                cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxX)
+                cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY)
+                if column == 0 { cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .minX) }
+                if index == 0 { cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .minY) }
                 cell.setBorderColor(look.line.nsColor)
                 cell.setWidth(6, type: .absoluteValueType, for: .padding)
                 if index == 0 { cell.backgroundColor = look.codeBack.nsColor }
