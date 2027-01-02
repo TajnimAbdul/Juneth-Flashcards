@@ -211,7 +211,7 @@ private struct ChatPage: View {
                 return try? Data(contentsOf: url)
             } ?? [])
         }
-        .onAppear { tutor.closePopup = { [commands, equations, openUsage] in Self.closePopup(commands, equations, openUsage) } }
+        .onAppear { tutor.closePopup = { [commands, equations, openUsage, tutor] in Self.closePopup(commands, equations, openUsage, tutor.conversation) } }
         .onAppear(perform: PaintBrush.prepare)
         .onModifierKeysChanged(mask: .control) { _, keys in isControlHeld = keys.contains(.control) }
     }
@@ -253,12 +253,16 @@ private struct ChatPage: View {
         hop = (message, LetterHop(colors: LetterHop.readable(hopColors, on: look.sheet).map(\.nsColor)))
     }
 
-    /// Closes the `/` menu, an equation or an answer's usage, if one is open.
-    private static func closePopup(_ commands: ChatCommands, _ equations: ChatEquation, _ usage: OpenUsage) -> Bool {
-        let isOpen = commands.isOpen || equations.open != nil || usage.message != nil
+    /// Closes the `/` menu, an equation or an answer's usage, if one is open. If not, a message that's being changed is left as it was.
+    private static func closePopup(_ commands: ChatCommands, _ equations: ChatEquation, _ usage: OpenUsage, _ conversation: Conversation) -> Bool {
+        var isOpen = commands.isOpen || equations.open != nil || usage.message != nil
         usage.message = nil
         commands.close()
         equations.close()
+        if !isOpen, conversation.editing != nil {
+            conversation.cancelEditing()
+            isOpen = true
+        }
         return isOpen
     }
 
@@ -311,8 +315,13 @@ private struct ChatPage: View {
                             duplicates(of: message.id)
                         }
                     } actions: { isHovered in
-                        if message.sender == .tutor { answerActions(message, isHovered: isHovered) }
+                        switch message.sender {
+                        case .you: messageActions(message).comesOut(isHovered)
+                        case .tutor: answerActions(message, isHovered: isHovered)
+                        }
                     }
+                    .opacity(isGoing(message) ? 0.35 : 1)
+                    .animation(Motion.state, value: conversation.editing)
                     .pushed(by: launch, sent: sent, order: recent.firstIndex(of: message.id) ?? recent.count)
                     // Over what comes after it, which it passes on its way.
                     .zIndex(message.id == launch?.message ? 1 : 0)
@@ -359,6 +368,26 @@ private struct ChatPage: View {
             }
         }
         .id(conversation.id)
+    }
+
+    /// Whether it's gone once the message that's being changed is sent.
+    private func isGoing(_ message: TutorChat.Message) -> Bool {
+        let messages = conversation.chat.messages
+        guard let changed = messages.firstIndex(where: { $0.id == conversation.editing }), let place = messages.firstIndex(where: { $0.id == message.id }) else { return false }
+        return place > changed
+    }
+
+    /// What's under something that the learner said.
+    @ViewBuilder private func messageActions(_ message: TutorChat.Message) -> some View {
+        MessageTime(date: message.date, look: look)
+        CopyButton(name: "Copy message", look: look) { tutor.copy(message) }
+        if conversation.canEdit(message) {
+            MessageButton(symbol: "pencil", name: "Edit message", look: look, isOn: conversation.editing == message.id) {
+                withAnimation(Motion.state) { conversation.edit(message.id) }
+                isWriting = true
+                Announcement.post("Editing your message. Everything after it will be gone once you send it.")
+            }
+        }
     }
 
     /// What's under an answer. The last one always has its buttons, and the others under the pointer.
@@ -576,8 +605,15 @@ private struct ChatPage: View {
         (commands.models, commands.levels, commands.contexts, commands.name) = (tutor.models, conversation.levels, tutor.choices(for: card), tutor.name)
         let shape = RoundedRectangle(cornerRadius: 20)
         return VStack(alignment: .leading, spacing: 10) {
-            if tutor.name(of: conversation.chat) != nil || carriedTitle != nil {
+            if tutor.name(of: conversation.chat) != nil || carriedTitle != nil || conversation.editing != nil {
                 HStack(spacing: 6) {
+                    if conversation.editing != nil {
+                        chip("pencil", "Editing your message", help: "Sending it takes away everything after it", remove: "Cancel editing") {
+                            withAnimation(Motion.state) { conversation.cancelEditing() }
+                        } title: {
+                            Text("Editing").textStyle(.labelSmall.face(look.typeface)).fixedSize()
+                        }
+                    }
                     contextChip
                     carriedChip
                 }
@@ -600,7 +636,7 @@ private struct ChatPage: View {
                     }
                 }
             }
-            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: { if !Self.closePopup(commands, equations, openUsage) { close() } }, addImages: add, commands: commands, run: run, equations: equations,
+            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: { if !Self.closePopup(commands, equations, openUsage, conversation) { close() } }, addImages: add, commands: commands, run: run, equations: equations,
                      typed: conversation.typed, hopColors: LetterHop.readable(hopColors, on: look.sheet).map(\.nsColor))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in equations.field?.aimEquation() }
                 .overlay(alignment: .topLeading) {
@@ -693,7 +729,7 @@ private struct ChatPage: View {
     private static let buttonSize: CGFloat = 28
 
     private var sendButton: some View {
-        let isAnswering = conversation.isAnswering, isOn = isAnswering || conversation.canSend
+        let isAnswering = conversation.isAnswering && conversation.editing == nil, isOn = isAnswering || conversation.canSend
         return Button { isAnswering ? conversation.stop() : send() } label: {
             Image(systemName: isAnswering ? "stop.fill" : "arrow.up")
                 .font(.system(size: isAnswering ? 10 : 13, weight: .semibold))
@@ -789,6 +825,7 @@ private struct ChatPage: View {
     }
 
     private func ask(_ question: String) {
+        conversation.cancelEditing()
         conversation.draft = question
         send()
     }

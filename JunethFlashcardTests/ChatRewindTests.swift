@@ -106,6 +106,110 @@ struct ChatRewindTests {
         #expect(kit.tutor.conversation.chat.told?.revision == revision)
     }
 
+    // MARK: Changing a message
+
+    private func edit(_ kit: TutorKit, _ index: Int, to text: String) async {
+        let conversation = kit.tutor.conversation
+        conversation.edit(conversation.chat.messages[index].id)
+        conversation.draft = text
+        conversation.send(hasSeenAnswer: false)
+        await kit.settle()
+    }
+
+    @Test func aChangedMessageTakesAwayWhatCameAfterIt() async throws {
+        let kit = try kit(.says("First."), .says("Second."), .says("Third."), .says("New."), .says("More."))
+        for text in ["One", "Two", "Three"] { await kit.ask(text) }
+        await edit(kit, 2, to: "Two, changed")
+        #expect(kit.tutor.conversation.chat.messages.map(\.text) == ["One", "First.", "Two, changed", "New."])
+        // It gets exactly what it got for the second message, but for that message.
+        let before = kit.server.requests[1].steps, after = kit.server.requests[3].steps
+        #expect(after.count == before.count && Array(after.dropLast()) == Array(before.dropLast()))
+        let all = json(kit.server.requests[3].body)
+        #expect(all.contains("First.") && all.contains("Two, changed") && !all.contains("Second.") && !all.contains("Three") && !all.contains("don't do it again"))
+        await kit.ask("And?")
+        #expect(json(kit.server.requests[4].body).contains("New.") && kit.answers == ["First.", "New.", "More."])
+        #expect(store.chats[kit.tutor.conversation.id]?.messages.count == 6)
+    }
+
+    @Test func theFirstMessageStartsTheChatAgain() async throws {
+        let kit = try kit(.says("First."), .says("New."))
+        await kit.ask("One")
+        store.setNames([card.id: "Trees"])
+        await edit(kit, 0, to: "Uno")
+        let request = kit.server.requests[1]
+        // The card is told about again, as it is now.
+        #expect(request.steps.count == 1 && request.said.first?.contains("is studying this card") == true && request.said.first?.contains("Trees") == true)
+        #expect(kit.tutor.conversation.chat.messages.map(\.text) == ["Uno", "New."])
+    }
+
+    @Test func itCanBeLeftAsItWas() async throws {
+        let kit = try kit(.says("First."), .says("Second.")), conversation = kit.tutor.conversation
+        let picture = try #require(store.pictures.add(TestImage.data(40, 20)))
+        (conversation.draftQuote, conversation.draftPictures) = ("A quote", [picture])
+        await kit.ask("One")
+        conversation.draft = "Half written"
+        let first = conversation.chat.messages[0]
+        conversation.edit(first.id)
+        #expect(conversation.draft == "One" && conversation.draftQuote == "A quote" && conversation.draftPictures == [picture] && conversation.editing == first.id)
+        conversation.cancelEditing()
+        #expect(conversation.draft == "Half written" && conversation.draftQuote == nil && conversation.draftPictures.isEmpty && conversation.editing == nil)
+        #expect(conversation.chat.messages.count == 2 && kit.server.requests.count == 1)
+        // Once it's sent, what was being written is back.
+        await edit(kit, 0, to: "Changed")
+        #expect(conversation.draft == "Half written" && conversation.chat.messages[0].pictures == [picture])
+        // An answer can't be changed.
+        conversation.edit(conversation.chat.messages[1].id)
+        #expect(conversation.editing == nil)
+    }
+
+    @Test func itStopsTheAnswerThatsBeingWritten() async throws {
+        let kit = try kit(.says("One ", "two ", "three ", "four", pause: .milliseconds(80)), .says("Better.")), conversation = kit.tutor.conversation
+        conversation.draft = "Cuont"
+        conversation.send(hasSeenAnswer: false)
+        for _ in 0..<200 where conversation.reply.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        conversation.edit(conversation.chat.messages[0].id)
+        #expect(conversation.isAnswering && conversation.canSend)
+        conversation.draft = "Count"
+        conversation.send(hasSeenAnswer: false)
+        await kit.settle()
+        #expect(conversation.chat.messages.map(\.text) == ["Count", "Better."])
+        #expect(!json(kit.server.requests[1].body).contains("stopped your answer"))
+    }
+
+    @Test func itWorksAfterSomethingWentWrong() async throws {
+        let kit = try kit(.failing(500, "Busy"), .says("Better.")), conversation = kit.tutor.conversation
+        await kit.ask("One")
+        #expect(conversation.canEdit(conversation.chat.messages[0]))
+        await edit(kit, 0, to: "Two")
+        #expect(conversation.chat.messages.map(\.text) == ["Two", "Better."] && conversation.state == .idle)
+    }
+
+    @Test func aMessageFromAnEarlierDayCantBeChanged() async throws {
+        let kit = try kit(.says("First."))
+        await kit.ask("One")
+        kit.clock.now += 2 * 86_400
+        let conversation = kit.tutor.conversation
+        #expect(!conversation.canEdit(conversation.chat.messages[0]))
+        conversation.edit(conversation.chat.messages[0].id)
+        #expect(conversation.editing == nil)
+    }
+
+    /// The chat that came along with a message does so again once it's changed.
+    @Test func whatWentAlongGoesAlongAgain() async throws {
+        let kit = try kit(.says("A tree has n − 1 edges."), .says("Three."), .says("Three, again."))
+        kit.server.addForm(.says(#"{"summary":"They asked about edges."}"#))
+        kit.server.addForm(.says(#"{"summary":"They asked about edges."}"#))
+        await kit.ask("How many edges?")
+        let first = kit.tutor.conversation.id, leaf = try #require(store.deck(deck.id)?.cards.last)
+        store.setPrerequisites([], of: leaf.id)
+        kit.tutor.attach(.card(leaf.id))
+        #expect(kit.tutor.conversation.id != first && kit.tutor.conversation.carried == first)
+        await kit.ask("How many cards?")
+        #expect(kit.tutor.conversation.chat.brought?.count == 1)
+        await edit(kit, 0, to: "How many cards are there?")
+        #expect(kit.tutor.conversation.chat.brought?.count == 1 && kit.server.formRequests.count == 2)
+    }
+
     // MARK: Copying
 
     @Test func messagesAreCopiedAsTheyWereWritten() async throws {
@@ -271,5 +375,46 @@ extension TypingTests {
         _ = try Snapshot.draw(screen.window, name: "usage-earlier")
         try await screen.click("View AI usage")
         #expect(await screen.becomes { screen.find("Close usage") != nil && screen.find("View AI usage") == nil })
+    }
+}
+
+extension TypingTests {
+    /// The learner's own messages have a time and two buttons under the pointer, and a changed one is sent from the box.
+    @Test func aMessageIsChangedInTheBox() async throws {
+        defer { window.close() }
+        let row = try await RowKit(FakeGemini(.says("It takes linear time."), .says("O of n plus m."), .says("It takes n squared.")))
+        defer { row.screen.window.close() }
+        let screen = row.screen, kit = row.kit, conversation = kit.tutor.conversation
+        await kit.ask("How long does it take with a list?")
+        await kit.ask("In symbols?")
+        try await screen.settle(2500)
+        #expect(screen.find("Edit message") == nil && screen.find("Copy message") == nil)
+        try await row.hover("You: How long does it take with a list?")
+        #expect(await screen.becomes { screen.count("Edit message") == 1 && screen.count("Copy message") == 1 })
+        _ = try Snapshot.draw(screen.window, name: "hover-mine")
+        try await screen.click("Copy message")
+        #expect(kit.board.string(forType: .string) == "How long does it take with a list?")
+        try await screen.click("Edit message")
+        #expect(await screen.becomes { conversation.draft == "How long does it take with a list?" && screen.find("Cancel editing") != nil })
+        try await screen.settle(400)
+        _ = try Snapshot.draw(screen.window, name: "editing")
+
+        // Escape only leaves the message as it was.
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { conversation.editing == nil && conversation.draft.isEmpty && screen.find("Cancel editing") == nil })
+        #expect(screen.find("Message to the tutor") != nil && conversation.chat.messages.count == 4)
+
+        // The box has the keyboard, so it can be changed and sent at once.
+        try await row.hover("You: How long does it take with a list?")
+        #expect(await screen.becomes { screen.find("Edit message") != nil })
+        try await screen.click("Edit message")
+        #expect(await screen.becomes { screen.window.firstResponder is Composer.Field })
+        try await screen.settle(300)
+        try await screen.press("!")
+        #expect(await screen.becomes { conversation.draft == "How long does it take with a list?!" })
+        try await screen.press("\r", code: 36, .command)
+        #expect(await screen.becomes { conversation.chat.messages.map(\.text) == ["How long does it take with a list?!", "It takes n squared."] })
+        try await screen.settle(1500)
+        _ = try Snapshot.draw(screen.window, name: "edited")
     }
 }
