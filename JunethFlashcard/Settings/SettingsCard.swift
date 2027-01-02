@@ -6,6 +6,8 @@ struct SettingsCard: View {
     let deck: Deck
     let key: TutorKey
     let isStudying: Bool
+    /// Whether the learner is writing on it.
+    let isEditing: Bool
     /// The most height it can take up.
     var room = CGFloat.infinity
     /// How far down it was, for the copy that's thrown.
@@ -18,10 +20,11 @@ struct SettingsCard: View {
     @State private var scroll: ScrollPosition
 
     init(
-        section: SettingsSection, deck: Deck, key: TutorKey, isStudying: Bool, room: CGFloat = .infinity, start: CGFloat = 0,
+        section: SettingsSection, deck: Deck, key: TutorKey, isStudying: Bool, isEditing: Bool = false, room: CGFloat = .infinity, start: CGFloat = 0,
         scrolled: @escaping (CGFloat) -> Void = { _ in }, close: @escaping () -> Void = {}
     ) {
         (self.section, self.deck, self.key, self.isStudying) = (section, deck, key, isStudying)
+        self.isEditing = isEditing
         (self.room, self.start, self.scrolled, self.close) = (room, start, scrolled, close)
         _scroll = State(initialValue: ScrollPosition(y: start))
     }
@@ -77,6 +80,7 @@ struct SettingsCard: View {
         case .study: StudySettings(isStudying: isStudying, close: close)
         case .backups: BackupSettings(isStudying: isStudying)
         case .tutor: TutorSettings(key: key)
+        case .prompt: PromptSettings(isEditing: isEditing)
         }
     }
 }

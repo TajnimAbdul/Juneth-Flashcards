@@ -11,6 +11,8 @@ struct SettingsLook {
     var line = Color.hairline
     var hoverLight = Color.hoverLight
     var face: Typeface?
+    /// For what's set as a page of text.
+    var page: ChatLook?
     /// The app's own, for a sheet that's opened from the card.
     var appScheme = ColorScheme.light
 
@@ -19,6 +21,7 @@ struct SettingsLook {
     init(_ palette: CardPalette, _ face: Typeface, appScheme: ColorScheme) {
         (ink, muted, line, hoverLight) = (palette.ink, palette.muted, palette.border, palette.hoverLight)
         (self.face, self.appScheme) = (face, appScheme)
+        page = ChatLook(StudyPalette(card: palette), face)
     }
 }
 
@@ -28,7 +31,7 @@ struct IsTypingSetting: PreferenceKey {
     static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }
 
-private extension View {
+extension View {
     /// As `quietCapsule`, in the card's colours.
     func settingCapsule() -> some View { modifier(SettingCapsule()) }
 }
@@ -277,8 +280,6 @@ struct TutorSettings: View {
     let key: TutorKey
     @Environment(\.settingsLook) private var look
 
-    /// `nil` for the standard one.
-    @AppStorage(TutorPrompt.storageKey) private var prompt: String?
     @AppStorage(TutorModel.storageKey) private var model: TutorModel?
     /// Zero for none.
     @AppStorage(TutorSpending.limitKey) private var limit = 0.0
@@ -287,7 +288,6 @@ struct TutorSettings: View {
     @State private var newKey = ""
     @State private var isReplacing = false
     @State private var problem: String?
-    @FocusState private var isWriting: Bool
     @FocusState private var isTypingKey: Bool
 
     private static let keyPage = URL(string: "https://aistudio.google.com/apikey")!
@@ -325,16 +325,6 @@ struct TutorSettings: View {
         .task(id: tutor?.hasClaude) { await tutor?.learnModels() }
         SettingRow(title: "Monthly limit", detail: "You've used \((tutor?.spending.spent(in: .now) ?? 0).dollarText) this month, at the paid tier's prices without Google searches. Answers you stop are estimated. The free tier is free.") {
             ChoiceMenu(name: "Monthly limit", choices: TutorSpending.limits, choice: $limit, title: TutorSpending.text)
-        }
-
-        VStack(alignment: .leading, spacing: 0) {
-            SettingRow(title: "Instructions", detail: "How the tutor should teach you. Changes are saved as you type.") {
-                Button { prompt = nil } label: { Text("Reset").settingCapsule() }
-                    .buttonStyle(.plain)
-                    .disabled(prompt == nil)
-                    .help("Go back to the instructions that came with the app")
-            }
-            editor
         }
     }
 
@@ -376,26 +366,7 @@ struct TutorSettings: View {
             }
         }
         .fixedSize()
-    }
-
-    private var editor: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.field)
-        return TextEditor(text: Binding { prompt ?? TutorPrompt.standard } set: { prompt = $0 == TutorPrompt.standard ? nil : $0 })
-            .font(Font(TextStyle.bodySmall.face(look.face).nsFont))
-            .lineSpacing(TextStyle.bodySmall.face(look.face).extraLeading)
-            .foregroundStyle(look.ink)
-            .scrollContentBackground(.hidden)
-            .focused($isWriting)
-            .padding(.horizontal, Spacing.sm)
-            .padding(.vertical, 12)
-            // Fits all of the standard ones. The box scrolls inside the card only if the learner writes more.
-            .frame(height: 700)
-            .background(look.ink.opacity(0.04), in: shape)
-            .overlay(shape.strokeBorder(isWriting ? look.muted : look.line))
-            .accessibilityLabel("Instructions for the tutor")
-            .preference(key: IsTypingSetting.self, value: isWriting || isTypingKey)
-            // One that's been cleared would be the standard one anyway.
-            .onDisappear { if let prompt, TutorPrompt.isBlank(prompt) { self.prompt = nil } }
+        .preference(key: IsTypingSetting.self, value: isTypingKey)
     }
 
     private func save() {

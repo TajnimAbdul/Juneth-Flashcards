@@ -2,7 +2,7 @@ import Foundation
 
 /// The cards in the settings, which are a deck like any other to look at.
 nonisolated enum SettingsSection: Int, CaseIterable, Identifiable, Sendable {
-    case general, study, backups, tutor
+    case general, study, backups, tutor, prompt
 
     var id: Self { self }
 
@@ -12,8 +12,12 @@ nonisolated enum SettingsSection: Int, CaseIterable, Identifiable, Sendable {
         case .study: "Study"
         case .backups: "Backups"
         case .tutor: "AI"
+        case .prompt: "System prompt"
         }
     }
+
+    /// Whether there's something to write on it, as on a card that's being studied.
+    var isEditable: Bool { self == .prompt }
 
     /// The one after it. After the last comes the first, as there's nothing to finish.
     var next: SettingsSection { Self(rawValue: rawValue + 1) ?? .general }

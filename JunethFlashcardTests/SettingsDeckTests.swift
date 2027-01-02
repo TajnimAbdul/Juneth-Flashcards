@@ -117,7 +117,7 @@ extension TypingTests {
         let screen = try await SettingsScreen()
         defer { screen.window.close() }
         #expect(screen.find("Appearance") != nil && screen.find("System") != nil && screen.find("Show answer") == nil)
-        for shown in ["New cards a day", "Restore from backup", "Default model", "Appearance"] {
+        for shown in ["New cards a day", "Restore from backup", "Default model", "System prompt text", "Appearance"] {
             try await screen.click("Next")
             #expect(await screen.becomes { screen.find(shown) != nil }, "\(shown)")
             // The one before has left.
@@ -146,6 +146,71 @@ extension TypingTests {
         try await screen.press(" ", code: 49)
         try await screen.settle(300)
         #expect(screen.find("Default model") != nil && screen.find("Appearance") == nil)
+    }
+
+    /// It's on a card of its own, and ⌘E shows the Markdown that it's drawn from.
+    @Test func theSystemPromptIsWrittenInMarkdown() async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen(.prompt)
+        defer { screen.window.close() }
+        func saved() -> String? { screen.kit.settings.string(forKey: TutorPrompt.storageKey) }
+        #expect(screen.find("System prompt text") != nil && screen.find("Edit card") != nil && !(screen.window.firstResponder is NSTextView))
+        try await screen.press("e", code: 14, .command)
+        #expect(await screen.becomes { screen.window.firstResponder is NSTextView })
+        let field = try #require(screen.window.firstResponder as? NSTextView)
+        #expect(field.string == TutorPrompt.standard && screen.find("System prompt text") == nil && screen.find("Finish editing") != nil)
+
+        field.insertText("", replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+        // A heading's marks, a style's shortcut, Space and the menu's key are all only what they are.
+        for (character, code) in [("#", 20), ("#", 20), (" ", 49), ("/", 44), ("h", 4)] as [(String, UInt16)] { try await screen.press(character, code: code) }
+        try await screen.press("b", code: 11, .command)
+        field.insertText("\n- **Be** brief", replacementRange: field.selectedRange())
+        try await screen.settle()
+        let written = "## /h\n- **Be** brief"
+        #expect(field.string == written && saved() == written)
+        #expect(screen.find("Heading") == nil && screen.find("Heading 1") == nil)
+        var looks: Set<NSFont> = []
+        field.textStorage?.enumerateAttribute(.font, in: NSRange(location: 0, length: written.utf16.count)) { font, _, _ in if let font = font as? NSFont { looks.insert(font) } }
+        #expect(looks == [PageStyle.style(.body, .cardDefault).nsFont])
+
+        // Escape only finishes writing.
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("System prompt text") != nil } && !screen.hasClosed)
+        #expect(!(screen.window.firstResponder is NSTextView) && saved() == written)
+        try await screen.click("Reset")
+        #expect(saved() == nil)
+    }
+
+    @Test func writingTheSystemPromptCanBeUndoneAndEndsWithAClickElsewhere() async throws {
+        defer { window.close() }
+        let screen = try await SettingsScreen(.prompt)
+        defer { screen.window.close() }
+        func saved() -> String? { screen.kit.settings.string(forKey: TutorPrompt.storageKey) }
+        try await screen.click("Edit card")
+        let field = try #require(screen.window.firstResponder as? NSTextView)
+        field.insertText("Be funny. ", replacementRange: NSRange(location: 0, length: 0))
+        try await screen.settle()
+        #expect(saved()?.hasPrefix("Be funny. You are") == true)
+        #expect(field.undoManager?.canUndo == true)
+        field.undoManager?.undo()
+        try await screen.settle()
+        #expect(field.string == TutorPrompt.standard && saved() == nil)
+
+        // At the end of a long one, the card scrolls along.
+        field.setSelectedRange(NSRange(location: field.string.utf16.count, length: 0))
+        field.insertText("\n\nLast", replacementRange: field.selectedRange())
+        try await screen.settle(300)
+        #expect(field.visibleRect.maxY > field.bounds.maxY - 30, "\(field.visibleRect) of \(field.bounds)")
+
+        // Cleared, it's the standard one again.
+        field.insertText("", replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+        try await screen.settle()
+        try await screen.click("Next")
+        #expect(await screen.becomes { screen.find("Appearance") != nil && screen.find("Edit card") == nil && screen.find("Finish editing") == nil })
+        #expect(saved() == nil)
+        // There's nothing to write on the other cards.
+        try await screen.press("e", code: 14, .command)
+        #expect(!(screen.window.firstResponder is NSTextView))
     }
 
     @Test func theInspectorHasASliderInPlaceOfDeleteAndHistory() async throws {
@@ -230,5 +295,8 @@ extension TypingTests {
                 .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings).padding(30)
             #expect(try await Snapshot.draw(card, CGSize(width: 730, height: 780), scheme, name: "deck-\(section)").colors > 4)
         }
+        let written = SettingsCard(section: .prompt, deck: SettingsDeck().deck, key: kit.key, isStudying: false, isEditing: true, room: 700)
+            .environment(kit.store).environment(\.tutor, kit.tutor).defaultAppStorage(kit.settings).padding(30)
+        #expect(try await Snapshot.draw(written, CGSize(width: 730, height: 780), scheme, name: "deck-prompt-written").colors > 4)
     }
 }

@@ -22,6 +22,10 @@ struct SettingsView: View {
     @State private var scrolled: CGFloat = 0
     /// True while something is being typed on the card, when Space is a letter.
     @State private var isTyping = false
+    /// True while the card itself is being written on.
+    @State private var isEditing = false
+    /// The pencil, in global coordinates.
+    @State private var editButton = CGRect.zero
 
     @State private var drag = CGSize.zero
     @State private var isDragging = false
@@ -80,7 +84,8 @@ struct SettingsView: View {
     private var shortcuts: some View {
         Group {
             // One button for all that Escape does, as on the study screen.
-            Button("Escape") { if isFocused { focus(false) } else { close() } }.keyboardShortcut(.cancelAction)
+            Button("Escape") { if isEditing { edit(false) } else if isFocused { focus(false) } else { close() } }.keyboardShortcut(.cancelAction)
+            Button("Edit card") { edit(!isEditing) }.keyboardShortcut("e").disabled(!section.isEditable)
             Button("Focus mode") { focus(!isFocused) }.keyboardShortcut(".")
             Button("Next card", action: next).keyboardShortcut(.space, modifiers: []).disabled(isTyping)
         }
@@ -131,12 +136,16 @@ struct SettingsView: View {
 
     @ViewBuilder private func cards(_ deck: Deck, in stage: CGRect, window: CGSize) -> some View {
         let room = max(200, stage.height - Self.cardClearance)
-        SettingsCard(section: section, deck: deck, key: key, isStudying: isStudying, room: room, scrolled: { scrolled = $0 }, close: close)
+        SettingsCard(section: section, deck: deck, key: key, isStudying: isStudying, isEditing: isEditing, room: room, scrolled: { scrolled = $0 }, close: close)
             .onGeometryChange(for: CGSize.self, of: \.size) { cardSize = $0 }
+            .background {
+                if isEditing { Color.clear.onClickOutside(ignoring: isFocused ? [] : [editButton]) { edit(false) } }
+            }
             .offset(drag)
-            .gesture(moveCard(in: stage))
+            // While editing, a drag selects text.
+            .gesture(moveCard(in: stage), isEnabled: !isEditing)
             .onChange(of: isHeld) { if !isHeld, isDragging { letGo() } }
-            .pointerStyle(isDragging ? .grabActive : .grabIdle)
+            .pointerStyle(isEditing ? nil : isDragging ? .grabActive : .grabIdle)
             .revealOnAppear(turn > 0)
             .id(turn)
             .transition(.identity)
@@ -327,6 +336,13 @@ struct SettingsView: View {
                 Button { focus(true) } label: { icon("viewfinder", shortcut: "⌘.", palette) }
                     .help("Enter focus mode")
                     .accessibilityLabel("Enter focus mode")
+                if section.isEditable {
+                    Button { edit(!isEditing) } label: { icon("pencil", shortcut: isEditing ? "esc" : "⌘E", palette, isSelected: isEditing) }
+                        .accessibilityAddTraits(isEditing ? .isSelected : [])
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editButton = $0 }
+                        .help(isEditing ? "Finish editing" : "Edit card")
+                        .accessibilityLabel(isEditing ? "Finish editing" : "Edit card")
+                }
                 Button { withAnimation(Motion.state) { isInspectorShown.toggle() } } label: {
                     icon("slider.horizontal.3", palette, isSelected: isInspectorShown)
                 }
@@ -373,6 +389,9 @@ struct SettingsView: View {
         }
     }
 
+    /// What's written is saved as it's typed, so finishing only draws it again.
+    private func edit(_ isEditing: Bool) { self.isEditing = isEditing && section.isEditable }
+
     /// The same card stays on the stage, with something else on it, as when one is chosen in the study queue.
     private func select(_ section: SettingsSection) {
         stopTyping()
@@ -392,5 +411,8 @@ struct SettingsView: View {
     }
 
     /// Whatever is typed on a card is kept as it leaves.
-    private func stopTyping() { if isTyping { NSApp.keyWindow?.makeFirstResponder(nil) } }
+    private func stopTyping() {
+        if isTyping { NSApp.keyWindow?.makeFirstResponder(nil) }
+        edit(false)
+    }
 }

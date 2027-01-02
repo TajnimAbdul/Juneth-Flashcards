@@ -260,7 +260,7 @@ Above 20 cards, it first shows the topics and how many cards there would be.
 A deck of cards, as the user asked, which took the place of one scrolling list. Its cards are General, Study, Backups and AI, and it holds everything the old settings menu did.
 
 - **Gemini API key.** Each learner enters their own. It must never reach GitHub.
-- **System prompt.** The learner can edit the tutoring part, and reset it. The rules for card format, deleting and hidden answers are fixed.
+- **System prompt.** The learner can edit the tutoring part, and reset it. It has its own card in the settings, which shows it as it looks in Markdown. ⌘E shows the Markdown itself, as plain text. The rules for card format, deleting and hidden answers are fixed.
 - **Default model and cost.** Which model new chats start with, as the user asked. Only those that can be used are listed: Gemini's with a key, and Claude's while it's on (section 10). The same goes for the `/` menu. Until the learner chooses, it's Claude Sonnet, or Gemini Helium without Claude. Also the cost of each chat, and an optional monthly limit. Gemini only says what an answer cost at its end, and Google doesn't say whether a stopped one is charged, so the app estimates those from the size of the request and the time it took.
 - **Craft.** The learner's MCP link, and signing in.
 

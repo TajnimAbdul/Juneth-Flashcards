@@ -124,7 +124,7 @@ struct HomeMenuTests {
     @Test func theSettingsAreADeckBesideTheBin() async throws {
         defer { window.close() }
         let place = try settingsDeck, order = store.items(in: nil).map(\.id)
-        #expect(window.control("Settings, 4 cards, 0% revealed") != nil)
+        #expect(window.control("Settings, 5 cards, 0% revealed") != nil)
         #expect(try choices(place.x, place.y) == ["Open"] + Self.create)
         try mouse(.leftMouseDown, place)
         let start = try tile(at: 0)
@@ -153,17 +153,6 @@ struct HomeMenuTests {
         let control = try #require(window.control(label), "There's no \(label)")
         let frame = window.convertFromScreen(control.frame)
         return CGPoint(x: frame.midX, y: window.frame.height - (below.map { frame.maxY - $0 } ?? frame.midY))
-    }
-
-    /// Brings what has this label up into view on the card.
-    private func scroll(to label: String) async throws {
-        // The card's, which is the largest: the list of cards beside it scrolls too.
-        func all(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(all) }
-        let scroll = try #require(window.contentView.map(all)?.max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }), top = try place(label, below: 0).y
-        let origin = scroll.contentView.bounds.origin
-        scroll.contentView.scroll(to: CGPoint(x: origin.x, y: origin.y + top - 4 * TitleBar.height))
-        scroll.reflectScrolledClipView(scroll.contentView)
-        try await settle()
     }
 
     @Test func theLimitOnNewCardsIsInTheSettings() async throws {
@@ -245,24 +234,6 @@ struct HomeMenuTests {
         try await click(place("Remove"))
         #expect(key.ending == nil)
         _ = try place("Get a key")
-    }
-
-    @Test func instructionsAreSavedAsTheyreTypedAndCanBeReset() async throws {
-        defer { window.close() }
-        let suite = UUID().uuidString, defaults = UserDefaults(suiteName: suite)!
-        defer { UserDefaults().removePersistentDomain(forName: suite) }
-        try await showSettings(.tutor, TutorKey(service: suite), defaults: defaults)
-        try await scroll(to: "Instructions")
-        try await click(place("Reset"))
-        try await click(place("Instructions for the tutor", below: 20))
-        let editor = try #require(window.firstResponder as? NSTextView)
-        #expect(editor.string == TutorPrompt.standard)
-        editor.insertText("Be brief.", replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-        try await settle()
-        #expect(TutorPrompt.current(in: defaults) == "Be brief.")
-        try await click(place("Reset"))
-        #expect(defaults.string(forKey: TutorPrompt.storageKey) == nil)
-        #expect(editor.string == TutorPrompt.standard)
     }
 
     @Test func theReviewCantBeFinishedWhileStudying() async throws {
