@@ -554,7 +554,8 @@ private struct ChatPage: View {
                     }
                 }
             }
-            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: { if !Self.closePopup(commands, equations) { close() } }, addImages: add, commands: commands, run: run, equations: equations)
+            Composer(text: $conversation.draft, look: look, isFocused: $isWriting, send: send, leave: { if !Self.closePopup(commands, equations) { close() } }, addImages: add, commands: commands, run: run, equations: equations,
+                     typed: conversation.typed, hopColors: LetterHop.readable(hopColors, on: look.sheet).map(\.nsColor))
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { _ in equations.field?.aimEquation() }
                 .overlay(alignment: .topLeading) {
                     if conversation.draft.isEmpty, equations.open == nil {

@@ -375,4 +375,61 @@ extension TypingTests {
         try await box.screen.settle(300)
         #expect(try caret().glides == 0)
     }
+
+    // MARK: A question that's written out
+
+    /// The colour that the field itself draws a letter in.
+    private func isSeen(_ place: Int, in field: Composer.Field) -> Bool {
+        (field.textStorage?.attribute(.foregroundColor, at: place, effectiveRange: nil) as? NSColor)?.alphaComponent ?? 0 > 0
+    }
+
+    @Test func aQuestionIsWrittenOutWithHoppingLetters() async throws {
+        defer { window.close() }
+        let box = try await box(), question = "Give me a hint", length = question.count
+        defer { box.screen.window.close() }
+        box.kit.tutor.conversation.suggest(question)
+        #expect(await box.screen.becomes { box.field.typedLetters != nil })
+        // All of it is there at once, but it's drawn letter by letter, with the caret after the last one.
+        #expect(box.draft == question && box.shown == question && !isSeen(0, in: box.field) && box.field.selectedRange().location < length)
+        var carets: [Int] = []
+        for shot in 0..<200 where box.field.typedLetters != nil {
+            carets.append(box.field.selectedRange().location)
+            if [4, 8, 12, 16].contains(shot) { _ = try Snapshot.draw(box.screen.window, name: "typed-\(shot)") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(carets == carets.sorted() && Set(carets).count > 6 && carets.last == length, "\(carets)")
+        #expect((0..<length).allSatisfy { isSeen($0, in: box.field) } && box.field.selectedRange() == NSRange(location: length, length: 0))
+        _ = try Snapshot.draw(box.screen.window, name: "typed-done")
+        // The same card again.
+        box.kit.tutor.conversation.suggest(question)
+        #expect(await box.screen.becomes { box.field.typedLetters != nil })
+        // What's typed meanwhile goes after it, and it's all shown.
+        try await box.type("s")
+        #expect(box.field.typedLetters == nil && box.draft == question + "s" && (0...length).allSatisfy { isSeen($0, in: box.field) })
+        // That's the learner's own now, so the next card leaves it.
+        box.kit.tutor.conversation.suggest(question)
+        try await box.screen.settle(200)
+        #expect(box.field.typedLetters == nil && box.draft == question + "s")
+    }
+
+    @Test func aQuestionCanBeSentWhileItsWrittenOut() async throws {
+        defer { window.close() }
+        let box = try await box(.says("Think of the edges."))
+        defer { box.screen.window.close() }
+        box.kit.tutor.conversation.suggest("Give me a hint")
+        #expect(await box.screen.becomes { box.field.typedLetters != nil })
+        try await box.screen.press("\r", code: 36, .command)
+        #expect(await box.screen.becomes { box.kit.answers == ["Think of the edges."] })
+        #expect(box.kit.tutor.conversation.chat.messages.first?.text == "Give me a hint" && box.field.typedLetters == nil && box.draft.isEmpty)
+    }
+
+    @Test func selectingAllOfItShowsIt() async throws {
+        defer { window.close() }
+        let box = try await box()
+        defer { box.screen.window.close() }
+        box.kit.tutor.conversation.suggest("Explain this card")
+        #expect(await box.screen.becomes { box.field.typedLetters != nil })
+        box.field.selectAll(nil)
+        #expect(box.field.typedLetters == nil && box.field.selectedRange() == NSRange(location: 0, length: 17) && isSeen(3, in: box.field))
+    }
 }

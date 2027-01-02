@@ -40,6 +40,10 @@ extension Composer {
         private var opened: (place: Int, before: NSAttributedString)?
         private var known: (width: CGFloat, height: CGFloat)?
         private let caretGlide = CaretGlide()
+        /// Over the box while a question is being written out.
+        private(set) var typedLetters: TypedLetters?
+        /// True while the caret goes along with its letters.
+        private var isFollowing = false
 
         init() {
             let storage = NSTextContentStorage(), manager = NSTextLayoutManager()
@@ -111,6 +115,7 @@ extension Composer {
         }
 
         override func shouldChangeText(in range: NSRange, replacementString: String?) -> Bool {
+            finishWritingOut()
             guard super.shouldChangeText(in: range, replacementString: replacementString) else { return false }
             // An input method's unfinished text is part of what it becomes.
             guard isNoting, !hasMarkedText(), let new = replacementString else { return true }
@@ -162,6 +167,7 @@ extension Composer {
 
         func load(_ markdown: String) {
             guard let look, let textStorage else { return }
+            finishWritingOut()
             (opened, expanded, typing) = (nil, nil, nil)
             equations?.open = nil
             var draft = ChatDraft(reading: markdown)
@@ -173,6 +179,64 @@ extension Composer {
                 textStorage.setAttributedString(draft.styled(look))
                 setSelectedRange(NSRange(location: textStorage.length, length: 0))
             }
+        }
+
+        // MARK: Writing out a question
+
+        /// Writes what's in the box once more, with letters that hop. It's all there from the start, so it can be sent at any time.
+        func writeOut(_ question: TypedQuestion, colors: [NSColor]) {
+            finishWritingOut()
+            // VoiceOver would say where the caret is after each letter.
+            guard let scroll = enclosingScrollView, let textStorage, textStorage.length > 0, !NSWorkspace.shared.isVoiceOverEnabled else { return }
+            let letters = (0..<textStorage.length).map { place in
+                let letter = textStorage.attributedSubstring(from: NSRange(location: place, length: 1))
+                return TypedLetters.Letter(text: letter, color: letter.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor ?? insertionPointColor)
+            }
+            let view = TypedLetters(letters, times: TypedQuestion.times(of: string), colors: colors) { [weak self] place in
+                guard let self, let typedLetters, let foot = foot(of: place) else { return nil }
+                return typedLetters.convert(foot, from: self)
+            } reach: { [weak self] count in
+                guard let self else { return }
+                isFollowing = true
+                caretGlide.type { self.setSelectedRange(NSRange(location: count, length: 0)) }
+                isFollowing = false
+            } finish: { [weak self] in
+                self?.finishWritingOut()
+            }
+            view.frame = scroll.bounds.insetBy(dx: -LetterHop.room, dy: -LetterHop.room)
+            view.autoresizingMask = [.width, .height]
+            scroll.addSubview(view)
+            // Any change to the text or its look brings the colours back.
+            textStorage.addAttribute(.foregroundColor, value: NSColor.clear, range: NSRange(location: 0, length: textStorage.length))
+            caretGlide.jump { setSelectedRange(NSRange(location: 0, length: 0)) }
+            typedLetters = view
+        }
+
+        /// Shows all of it at once, if it's still being written.
+        private func finishWritingOut() {
+            guard let view = typedLetters else { return }
+            typedLetters = nil
+            view.removeFromSuperview()
+            restyle()
+            caretGlide.jump { setSelectedRange(NSRange(location: text.length, length: 0)) }
+        }
+
+        /// Where a letter starts on the line that it stands on, in the field.
+        private func foot(of place: Int) -> CGPoint? {
+            guard let manager = textLayoutManager, let location = contents.location(contents.documentRange.location, offsetBy: place),
+                  let fragment = manager.textLayoutFragment(for: location) else { return nil }
+            let inside = contents.offset(from: fragment.rangeInElement.location, to: location)
+            guard let line = fragment.textLineFragments.first(where: { NSLocationInRange(inside, $0.characterRange) }) else { return nil }
+            let lift = textStorage?.attribute(.lift, at: place, effectiveRange: nil) as? CGFloat ?? 0
+            return CGPoint(
+                x: textContainerOrigin.x + fragment.layoutFragmentFrame.minX + line.typographicBounds.minX + line.locationForCharacter(at: inside).x,
+                y: textContainerOrigin.y + fragment.layoutFragmentFrame.minY + line.typographicBounds.minY + line.glyphOrigin.y - lift
+            )
+        }
+
+        override func keyDown(with event: NSEvent) {
+            finishWritingOut()
+            super.keyDown(with: event)
         }
 
         func show(_ look: ChatLook) {
@@ -254,6 +318,8 @@ extension Composer {
         }
 
         override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
+            // The learner wants it somewhere else, as with Select All.
+            if !isFollowing, ranges != selectedRanges { finishWritingOut() }
             super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
             (typing, expanded) = (nil, nil)
             setTyping()
@@ -300,6 +366,7 @@ extension Composer {
         // MARK: Typing
 
         override func insertText(_ string: Any, replacementRange: NSRange) {
+            finishWritingOut()
             let typed = (string as? NSAttributedString)?.string ?? string as? String ?? ""
             // Dictation can put in several lines at once, and a real break would end the block.
             if isInCode, typed.contains("\n") {
@@ -577,6 +644,7 @@ extension Composer {
 
         /// Only returns once the button is up, as selecting text goes on until then.
         override func mouseDown(with event: NSEvent) {
+            finishWritingOut()
             super.mouseDown(with: event)
             guard event.clickCount == 1, !event.modifierFlags.contains(.shift), selectedRange().length <= 1 else { return }
             let point = convert(event.locationInWindow, from: nil), nearest = characterIndexForInsertion(at: point)
@@ -622,6 +690,7 @@ extension Composer {
         }
 
         override func paste(_ sender: Any?) {
+            finishWritingOut()
             if take(board) { return }
             // Without its styles, but with any code and equations in it.
             if let text = board.string(forType: .string) { insert(text.replacing("\r\n", with: "\n")) }

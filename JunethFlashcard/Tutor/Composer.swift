@@ -17,6 +17,10 @@ struct Composer: NSViewRepresentable {
     let commands: ChatCommands
     let run: (ChatCommand) -> Void
     let equations: ChatEquation
+    /// A question that the app has put in, which is written out letter by letter.
+    var typed: TypedQuestion?
+    /// What its letters turn to in the air.
+    var hopColors: [NSColor] = []
 
     static let tallest: CGFloat = 240
 
@@ -38,6 +42,8 @@ struct Composer: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.verticalScrollElasticity = .none
+        // For the letters that hop out of it. What's scrolled is still cut off.
+        scroll.clipsToBounds = false
         return scroll
     }
 
@@ -49,6 +55,10 @@ struct Composer: NSViewRepresentable {
         if context.coordinator.known != text {
             context.coordinator.known = text
             field.load(text)
+        }
+        if let typed, typed.id != context.coordinator.lastTyped {
+            context.coordinator.lastTyped = typed.id
+            if typed.isFresh, typed.text == text, !context.environment.accessibilityReduceMotion { field.writeOut(typed, colors: hopColors) }
         }
         // Only as it changes, or it would take the keyboard back from an answer that's being selected.
         guard isFocused != context.coordinator.wasFocused, let window = field.window else { return }
@@ -67,6 +77,7 @@ struct Composer: NSViewRepresentable {
         var wasFocused = false
         /// The draft as the field last had it.
         var known = ""
+        var lastTyped: TypedQuestion.ID?
 
         init(_ parent: Composer) { self.parent = parent }
 

@@ -75,4 +75,23 @@ struct RightAnswerTests {
         #expect(poses.map(\.y).min()! < -10.9 && poses.map(\.y).min()! > -LetterHop.room + 4)
         for (one, next) in zip(poses, poses.dropFirst()) { #expect(abs(one.y - next.y) < 0.5 && abs(one.height - next.height) < 0.03) }
     }
+
+    /// The question of a card that's thrown at the chat has them too, in the air and nowhere else.
+    @Test func theLettersOfAQuestionTakeThem() throws {
+        let text = "hint", times = TypedQuestion.times(of: text), font = NSFont.systemFont(ofSize: 20)
+        let letters = text.map { TypedLetters.Letter(text: NSAttributedString(string: String($0), attributes: [.font: font, .foregroundColor: NSColor.black]), color: .black) }
+        let view = TypedLetters(letters, times: times, colors: [RGB(0xFF0000).nsColor], foot: { CGPoint(x: 10 + 15 * CGFloat($0), y: 40) }, reach: { _ in }, finish: {})
+        view.frame = CGRect(x: 0, y: 0, width: 80, height: 60)
+        /// How much of it can be seen, and how much of that is red.
+        func seen(at time: Double) throws -> (all: Int, red: Int) {
+            view.now = time
+            let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: image)
+            let colors = (0..<image.pixelsWide).flatMap { x in (0..<image.pixelsHigh).compactMap { image.colorAt(x: x, y: $0) } }.filter { $0.alphaComponent > 0.5 }
+            return (colors.count, colors.filter { $0.redComponent > 0.5 && $0.greenComponent < 0.3 }.count)
+        }
+        #expect(try seen(at: times[0]) == (0, 0))
+        let first = try seen(at: times[0] + LetterHop.duration * 0.45), landed = try seen(at: times[3] + LetterHop.duration)
+        #expect(first.red > 10 && landed.red == 0 && landed.all > 100, "\(first) \(landed)")
+    }
 }

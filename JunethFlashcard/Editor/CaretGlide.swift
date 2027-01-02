@@ -5,6 +5,8 @@ import AppKit
 final class CaretGlide {
     /// True while the caret is put somewhere that it didn't get to by typing.
     private var isJumping = false
+    /// True while the app types. The last event can then be anything, such as the end of a drag.
+    private var isTyping = false
     private var observation: NSKeyValueObservation?
 
     /// The system's own caret is a view, which it moves along with the text.
@@ -28,10 +30,17 @@ final class CaretGlide {
         return change()
     }
 
+    /// Has the caret glide to where a change puts it, as if it had been typed.
+    func type(_ change: () -> Void) {
+        isTyping = true
+        change()
+        isTyping = false
+    }
+
     private func move(_ caret: NSView, from old: CGRect, to new: CGRect, in text: NSTextView) {
         let isOnSameLine = old.height > 0 && abs(old.midY - new.midY) < 1
         let isClicked = [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(NSApp.currentEvent?.type)
-        guard isOnSameLine, !isJumping, !isClicked, text.window?.firstResponder === text else {
+        guard isOnSameLine, !isJumping, isTyping || !isClicked, text.window?.firstResponder === text else {
             // Or what's left of a slide would go on over there.
             caret.layer?.stopGliding()
             return

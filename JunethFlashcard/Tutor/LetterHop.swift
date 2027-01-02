@@ -51,9 +51,11 @@ final class LetterHop {
 
     func pose(of letter: Int, at now: Double) -> Pose {
         guard begun.indices.contains(letter) else { return Pose() }
-        let side: CGFloat = letter % 2 == 0 ? 1 : -1, lean = side * (0.08 + 0.05 * CGFloat(letter % 3))
-        return Self.pose(at: (now - begun[letter]) / Self.duration, lean: lean)
+        return Self.pose(at: (now - begun[letter]) / Self.duration, lean: Self.lean(of: letter))
     }
+
+    /// How far a letter turns in the air, each a little differently.
+    static func lean(of letter: Int) -> CGFloat { (letter % 2 == 0 ? 1 : -1) * (0.08 + 0.05 * CGFloat(letter % 3)) }
 
     func color(of letter: Int) -> NSColor? { colors.isEmpty ? nil : colors[letter % colors.count] }
 

@@ -285,10 +285,14 @@ final class Conversation: Identifiable {
     /// What a card asks when it's thrown at the chat. Until its answer has been seen, the tutor would only offer a hint.
     static func question(hasSeenAnswer: Bool) -> String { hasSeenAnswer ? "Explain this card" : "Give me a hint" }
 
+    /// The last question that was put in the box, which is written out there.
+    private(set) var typed: TypedQuestion?
+
     /// Puts a card's question in the box. What the learner has written there stays.
     func suggest(_ question: String) {
         let isUntouched = [true, false].contains { Self.question(hasSeenAnswer: $0) == draft }
-        if isDraftBlank || isUntouched { draft = question }
+        guard isDraftBlank || isUntouched else { return }
+        (draft, typed) = (question, TypedQuestion(text: question))
     }
 
     func point(at card: Card.ID) { pointed = card }
