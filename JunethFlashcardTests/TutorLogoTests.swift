@@ -97,4 +97,22 @@ struct TutorLogoTests {
         try await Task.sleep(for: .milliseconds(200))
         #expect(try picture() == resting)
     }
+
+    @Test func itIsFeltOnceEachTimeThePointerComes() async throws {
+        let window = PointerWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var taps = 0
+        window.show(TutorButton(tap: { taps += 1 }) {}.frame(width: 200, height: 100))
+        try await window.hover(at: CGPoint(x: 5, y: 5))
+        #expect(taps == 0)
+        try await window.hover(at: CGPoint(x: 100, y: 50))
+        #expect(taps == 1)
+        // Moving about on it isn't felt again.
+        try await window.hover(at: CGPoint(x: 105, y: 52))
+        #expect(taps == 1)
+        try await window.hover(at: CGPoint(x: 5, y: 5))
+        try await window.hover(at: CGPoint(x: 100, y: 50))
+        #expect(taps == 2)
+    }
 }

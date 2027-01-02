@@ -27,11 +27,14 @@ struct ModelLogo: View {
     private func note(_ symbol: String) -> some View { Image(systemName: symbol).font(.system(size: size, weight: .semibold)).fixedSize() }
 }
 
-/// Opens the chat, from the bottom right corner. It has the tutor's logo, which moves as the pointer comes to it.
+/// Opens the chat, from the bottom right corner. It has the tutor's logo, which moves as the pointer comes to it,
+/// and that's felt in the trackpad too.
 struct TutorButton: View {
     var tint: Color?
     var text = Color.ink
     var hoverLight = Color.hoverLight
+    /// Replaced in tests.
+    var tap = { Trackpad.tap(.levelChange) }
     let open: () -> Void
 
     @State private var isHovered = false
@@ -43,7 +46,10 @@ struct TutorButton: View {
             TutorLogo(isHovered: isHovered)
                 .foregroundStyle(text)
                 .glassCircle(Self.size, tint: tint, hoverLight: hoverLight)
-                .onHover { isHovered = $0 }
+                .onHover { isOver in
+                    if isOver, !isHovered { tap() }
+                    isHovered = isOver
+                }
         }
         .buttonStyle(.plain)
         .help("Ask the tutor")
