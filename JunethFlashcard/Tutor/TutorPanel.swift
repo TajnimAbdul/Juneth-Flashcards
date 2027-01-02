@@ -18,7 +18,116 @@ struct TutorPanel: View {
     /// The colours that the letters of the answer to a right one take in the air.
     let hopColors: [RGB]
 
-    @State private var isListShown: Bool
+    @State private var slide: ChatSlide
+    /// The equation that's open in the box.
+    @State private var equations = ChatEquation()
+    private let isUsageShown: Bool
+
+    init(
+        tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, card: Card.ID? = nil, hasSeenAnswer: ((Card.ID) -> Bool)? = nil, openSettings: @escaping () -> Void,
+        close: @escaping () -> Void, knock: ChatKnock = ChatKnock(), hopColors: [RGB] = [],
+        isListShown: Bool = false, isUsageShown: Bool = false
+    ) {
+        (self.tutor, self.look, _isWriting, self.card, self.hasSeenAnswer) = (tutor, look, isWriting, card, hasSeenAnswer)
+        (self.openSettings, self.close, self.knock) = (openSettings, close, knock)
+        (self.hopColors, self.isUsageShown) = (hopColors, isUsageShown)
+        _slide = State(initialValue: ChatSlide(isListShown: isListShown))
+    }
+
+    static let idealWidth: CGFloat = 540
+    static let margin: CGFloat = 16
+
+    /// The chat, and for as long as it's on its way out, the one that was there before a new one.
+    private var pages: [ChatSlide.Leaving] { [slide.leaving, .init(turn: slide.turn, conversation: tutor.conversation)].compactMap(\.self) }
+
+    var body: some View {
+        GeometryReader { panel in
+            ZStack {
+                ForEach(pages, id: \.turn) { page in
+                    let isLeaving = page.turn != slide.turn, isAway = isLeaving || slide.isListShown
+                    ChatPage(
+                        tutor: tutor, conversation: page.conversation, look: look, isWriting: isLeaving ? .constant(false) : $isWriting, card: card, hasSeenAnswer: hasSeenAnswer,
+                        openSettings: openSettings, close: close, knock: knock, hopColors: hopColors, showList: { slide.showList(true) }, startNew: { slide.startNew(tutor) },
+                        equations: equations, isUsageShown: isUsageShown
+                    )
+                    // Stays where it is, out of sight, so it's scrolled to the same place when it's back.
+                    .modifier(ChatPlace(slide: slide, page: .chat(turn: page.turn), width: panel.size.width))
+                    .allowsHitTesting(!isAway)
+                    // Hiding it with `false` would bring out what's hidden in it.
+                    .accessibilityHidden(true, isEnabled: isAway)
+                    .transition(.identity)
+                }
+                ZStack {
+                    if slide.hasList {
+                        ChatList(tutor: tutor, look: look, back: { slide.showList(false) }, close: close) { chat in
+                            tutor.show(chat)
+                            slide.showList(false)
+                        }
+                        .transition(.identity)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(ChatPlace(slide: slide, page: .list, width: panel.size.width))
+                .allowsHitTesting(slide.isListShown)
+                .accessibilityHidden(true, isEnabled: !slide.isListShown)
+            }
+        }
+        .slidesSideways(slide)
+        .modifier(TutorGlass(look: look, bulge: knock.bulge))
+        .overlay { equationPanel }
+        // Keeps drags from reaching a card underneath.
+        .gesture(DragGesture(minimumDistance: 0), including: .gesture)
+        .environment(\.colorScheme, look.scheme)
+        .foregroundStyle(look.text)
+        .onChange(of: slide.turn) { slide.pass() }
+        .onDisappear { equations.close() }
+        .onChange(of: slide.isListShown) {
+            guard slide.isListShown else { return }
+            _ = tutor.closePopup()
+            isWriting = false
+        }
+        // Its question is in the box, which the list would hide.
+        .onChange(of: knock.hits) { closeList() }
+        .onChange(of: tutor.conversation.id) { closeList() }
+        .task(id: tutor.hasClaude) { await tutor.learnModels() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tutor")
+    }
+
+    /// Where the LaTeX of an equation in the box is written. It's over the whole panel and not in a page, as
+    /// those are cut off at the edge, and the field in it would lose the keyboard.
+    private var equationPanel: some View {
+        GeometryReader { panel in
+            if let open = equations.open {
+                let origin = panel.frame(in: .global).origin
+                EquationPanel(
+                    latex: open.latex, place: open.anchor.offsetBy(dx: -origin.x, dy: -origin.y), palette: look.palette, window: panel.size,
+                    write: equations.write, close: { equations.close(isBefore: $0) }
+                )
+                .id(open.id)
+            }
+        }
+    }
+
+    private func closeList() { if slide.isListShown { slide.showList(false) } }
+}
+
+/// One chat, with its title over it and the box to write in.
+private struct ChatPage: View {
+    let tutor: Tutor
+    let conversation: Conversation
+    let look: ChatLook
+    @Binding var isWriting: Bool
+    let card: Card.ID?
+    let hasSeenAnswer: ((Card.ID) -> Bool)?
+    let openSettings: () -> Void
+    let close: () -> Void
+    let knock: ChatKnock
+    let hopColors: [RGB]
+    let showList: () -> Void
+    let startNew: () -> Void
+    let equations: ChatEquation
+
     /// What's selected in one of the answers.
     @State private var selection: Selection?
     @State private var isChoosingPicture = false
@@ -28,7 +137,6 @@ struct TutorPanel: View {
     @State private var bottomHeight: CGFloat = 0
     @State private var isUsageShown: Bool
     @State private var commands = ChatCommands()
-    @State private var equations = ChatEquation()
     /// The message that's on its way from the box to its place.
     @State private var launch: ChatLaunch?
     /// How many have been sent like that.
@@ -56,21 +164,16 @@ struct TutorPanel: View {
     @AppStorage private var model: TutorModel?
 
     init(
-        tutor: Tutor, look: ChatLook, isWriting: Binding<Bool>, card: Card.ID? = nil, hasSeenAnswer: ((Card.ID) -> Bool)? = nil, openSettings: @escaping () -> Void,
-        close: @escaping () -> Void, knock: ChatKnock = ChatKnock(), hopColors: [RGB] = [],
-        isListShown: Bool = false, isUsageShown: Bool = false
+        tutor: Tutor, conversation: Conversation, look: ChatLook, isWriting: Binding<Bool>, card: Card.ID?, hasSeenAnswer: ((Card.ID) -> Bool)?, openSettings: @escaping () -> Void,
+        close: @escaping () -> Void, knock: ChatKnock, hopColors: [RGB], showList: @escaping () -> Void, startNew: @escaping () -> Void, equations: ChatEquation, isUsageShown: Bool
     ) {
-        (self.tutor, self.look, _isWriting, self.card, self.hasSeenAnswer) = (tutor, look, isWriting, card, hasSeenAnswer)
-        (self.openSettings, self.close, self.knock) = (openSettings, close, knock)
-        self.hopColors = hopColors
-        (_isListShown, _isUsageShown) = (State(initialValue: isListShown), State(initialValue: isUsageShown))
+        (self.tutor, self.conversation, self.look, _isWriting, self.card, self.hasSeenAnswer) = (tutor, conversation, look, isWriting, card, hasSeenAnswer)
+        (self.openSettings, self.close, self.knock, self.hopColors) = (openSettings, close, knock, hopColors)
+        (self.showList, self.startNew, self.equations) = (showList, startNew, equations)
+        _isUsageShown = State(initialValue: isUsageShown)
         _model = AppStorage(TutorModel.storageKey, store: tutor.settings)
     }
 
-    static let idealWidth: CGFloat = 540
-    static let margin: CGFloat = 16
-
-    private var conversation: Conversation { tutor.conversation }
     private var canWrite: Bool { tutor.canCarryOn(conversation.chat) }
     /// How much of the messages is under glass.
     private var covered: CGFloat { !canWrite ? 0 : isUsageShown ? max(bottomHeight, composerHeight) : composerHeight }
@@ -78,26 +181,10 @@ struct TutorPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            if isListShown {
-                ChatList(tutor: tutor, look: look) { chat in
-                    tutor.show(chat)
-                    withAnimation(Motion.queue) { isListShown = false }
-                }
-                .transition(.opacity)
-            } else {
-                messages
-                    .overlay(alignment: .bottom) { if canWrite { bottom } }
-                    .transition(.opacity)
-                if !canWrite { earlierNote }
-            }
+            messages.overlay(alignment: .bottom) { if canWrite { bottom } }
+            if !canWrite { earlierNote }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(TutorGlass(look: look, bulge: knock.bulge))
-        .overlay { equationPanel }
-        // Keeps drags from reaching a card underneath.
-        .gesture(DragGesture(minimumDistance: 0), including: .gesture)
-        .environment(\.colorScheme, look.scheme)
-        .foregroundStyle(look.text)
         // Changed in the settings, which are over the chat.
         .onChange(of: TutorModel.chosen(model, from: tutor.models)) { conversation.catchUp() }
         .onChange(of: Start(chat: conversation.id, isWritten: !conversation.reply.isEmpty)) { old, new in
@@ -107,13 +194,10 @@ struct TutorPanel: View {
         .onChange(of: Praise(chat: conversation.id, message: conversation.rightAnswer)) { old, new in
             if let message = new.message, new.chat == old.chat { praise(message) }
         }
-        // Its question is in the box, which the list would hide.
-        .onChange(of: knock.hits) { isListShown = false }
         .onChange(of: conversation.id) {
             selection = nil
             launch = nil
             (hop, spread) = (nil, nil)
-            isListShown = false
             commands.close()
             equations.close()
         }
@@ -125,12 +209,8 @@ struct TutorPanel: View {
             } ?? [])
         }
         .onAppear { tutor.closePopup = { [commands, equations] in Self.closePopup(commands, equations) } }
-        .onDisappear { equations.close() }
         .onAppear(perform: PaintBrush.prepare)
         .onModifierKeysChanged(mask: .control) { _, keys in isControlHeld = keys.contains(.control) }
-        .task(id: tutor.hasClaude) { await tutor.learnModels() }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Tutor")
     }
 
     private var lastSaid: TutorChat.Message? { conversation.chat.messages.last { $0.sender == .you } }
@@ -178,52 +258,23 @@ struct TutorPanel: View {
         return isOpen
     }
 
-    /// Where the LaTeX of an equation in the box is written. It's over the whole panel, which cuts off what's in it.
-    private var equationPanel: some View {
-        GeometryReader { panel in
-            if let open = equations.open {
-                let origin = panel.frame(in: .global).origin
-                EquationPanel(
-                    latex: open.latex, place: open.anchor.offsetBy(dx: -origin.x, dy: -origin.y), palette: look.palette, window: panel.size,
-                    write: equations.write, close: { equations.close(isBefore: $0) }
-                )
-                .id(open.id)
-            }
-        }
-    }
-
     private var chatModel: TutorModel { conversation.model }
 
     // MARK: Top
 
     private var header: some View {
-        ZStack {
-            Group {
-                // It can have equations in it.
-                if !isListShown, let card = named(conversation.chat) { CardTitle(card: card, style: .label.face(look.typeface)) } else { Text(title).textStyle(.label.face(look.typeface)) }
-            }
-                .lineLimit(1)
-                .padding(.horizontal, 12)
-                .frame(height: 26)
-                .background(look.field, in: .capsule)
-                .overlay(Capsule().strokeBorder(look.border))
-                // Stays in the middle, clear of the buttons on both sides.
-                .padding(.horizontal, isNewShown ? 68 : 38)
-            HStack(spacing: Spacing.xs) {
-                icon(isListShown ? "chevron.left" : "line.3.horizontal", isListShown ? "Back to the chat" : "Earlier chats") {
-                    withAnimation(Motion.queue) { isListShown.toggle() }
-                }
-                Spacer(minLength: 0)
-                if isNewShown { icon("square.and.pencil", "New chat") { tutor.startNew() } }
-                icon("arrow.down.right.and.arrow.up.left", "Close", action: close)
-            }
+        PanelHeader(look: look, room: isNewShown ? 68 : 38) {
+            // It can have equations in it.
+            if let card = named(conversation.chat) { CardTitle(card: card, style: .label.face(look.typeface)) } else { Text(title).textStyle(.label.face(look.typeface)) }
+        } leading: {
+            HeaderIcon(symbol: "line.3.horizontal", name: "Earlier chats", look: look, action: showList)
+        } trailing: {
+            if isNewShown { HeaderIcon(symbol: "square.and.pencil", name: "New chat", look: look, action: startNew) }
+            HeaderIcon(symbol: "arrow.down.right.and.arrow.up.left", name: "Close", look: look, action: close)
         }
-        .padding(.horizontal, 12)
-        .frame(height: 54)
     }
 
     private var title: String {
-        if isListShown { return "Earlier chats" }
         let title = tutor.title(of: conversation.chat)
         return title.isEmpty ? "Tutor" : title
     }
@@ -231,16 +282,7 @@ struct TutorPanel: View {
     /// The card that a chat is called after, as its title can have equations in it.
     private func named(_ chat: TutorChat) -> Card? { chat.messages.isEmpty ? nil : chat.home.card.flatMap(tutor.store.card) }
 
-    private var isNewShown: Bool { !isListShown && conversation.chat.cardID == nil && !conversation.chat.messages.isEmpty }
-
-    private func icon(_ symbol: String, _ name: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).lightsUp(in: .circle, look.hoverLight)
-        }
-        .buttonStyle(.plain)
-        .help(name)
-        .accessibilityLabel(name)
-    }
+    private var isNewShown: Bool { conversation.chat.cardID == nil && !conversation.chat.messages.isEmpty }
 
     // MARK: Messages
 
@@ -284,7 +326,7 @@ struct TutorPanel: View {
             }
             .coordinateSpace(.named(chatSpace))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { [places] in places.top = $0 }
-            .padding(.horizontal, Self.margin)
+            .padding(.horizontal, TutorPanel.margin)
             .padding(.top, Spacing.sm)
             .padding(.bottom, Spacing.md + covered)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -692,7 +734,7 @@ struct TutorPanel: View {
         guard !reduceMotion, let message = conversation.chat.messages.last, message.id != last, message.sender == .you else { return }
         let launch = ChatLaunch(message: message.id, number: sent, box: places.box, top: top)
         (self.launch, sent) = (launch, sent + 1)
-        // Or it would fly again when the chat comes back from behind the list of chats.
+        // Or it would fly again whenever it's put on screen anew.
         Task {
             try? await Task.sleep(for: ChatLaunch.duration)
             if self.launch == launch { self.launch = nil }
@@ -708,6 +750,51 @@ struct TutorPanel: View {
         for picture in images.compactMap(tutor.store.pictures.add) where !conversation.draftPictures.contains(where: { $0.file == picture.file }) {
             conversation.draftPictures.append(picture)
         }
+    }
+}
+
+/// The strip at the top of a page: its title in the middle, between its buttons.
+private struct PanelHeader<Title: View, Leading: View, Trailing: View>: View {
+    let look: ChatLook
+    /// What the buttons on the fuller side take, which the title stays clear of on both.
+    var room: CGFloat = 38
+    @ViewBuilder let title: Title
+    @ViewBuilder let leading: Leading
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        ZStack {
+            Group { title }
+                .lineLimit(1)
+                .padding(.horizontal, 12)
+                .frame(height: 26)
+                .background(look.field, in: .capsule)
+                .overlay(Capsule().strokeBorder(look.border))
+                .padding(.horizontal, room)
+            HStack(spacing: Spacing.xs) {
+                leading
+                Spacer(minLength: 0)
+                trailing
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 54)
+    }
+}
+
+private struct HeaderIcon: View {
+    let symbol: String
+    let name: String
+    let look: ChatLook
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 13, weight: .medium)).frame(width: 30, height: 30).lightsUp(in: .circle, look.hoverLight)
+        }
+        .buttonStyle(.plain)
+        .help(name)
+        .accessibilityLabel(name)
     }
 }
 
@@ -956,15 +1043,31 @@ private struct TutorWelcome: View {
     }
 }
 
-/// Every chat, latest first.
+/// Every chat, latest first. It's to the left of the chat.
 private struct ChatList: View {
     let tutor: Tutor
     let look: ChatLook
+    let back: () -> Void
+    let close: () -> Void
     let open: (TutorChat) -> Void
 
     var body: some View {
+        VStack(spacing: 0) {
+            PanelHeader(look: look) {
+                Text("Earlier chats").textStyle(.label.face(look.typeface))
+            } leading: {
+                // Where the button that brought it in was, so a second click takes it away again.
+                HeaderIcon(symbol: "chevron.right", name: "Back to the chat", look: look, action: back)
+            } trailing: {
+                HeaderIcon(symbol: "arrow.down.right.and.arrow.up.left", name: "Close", look: look, action: close)
+            }
+            list
+        }
+    }
+
+    private var list: some View {
         let chats = tutor.store.chats.all
-        ScrollView {
+        return ScrollView {
             LazyVStack(spacing: 2) {
                 ForEach(chats) { chat in
                     Button { open(chat) } label: { row(chat) }

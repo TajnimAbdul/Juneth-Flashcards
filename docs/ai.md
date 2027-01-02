@@ -51,7 +51,7 @@ Each chat has one context, which the user designed. It's always shown as a chip 
 - Going to the next card starts a new chat by itself.
 - Undoing a rating brings that card's chat back.
 - If the card comes back the same day, as after Again, its chat carries on. On another day it gets a new one.
-- Earlier chats can be read again.
+- Earlier chats can be read again. Their list is to the left of the chat: the menu button or scrolling sideways slides it in.
 
 ## 2. Not giving the answer away
 
