@@ -156,7 +156,7 @@ nonisolated struct LogoPicture: Equatable {
     }
 
     /// The line never runs over the dots, but takes them up with it.
-    private mutating func keepDotsOffLine() {
+    mutating func keepDotsOffLine() {
         let gap = (Self.dotSize + Self.lineWidth) / 2 + 0.02
         for index in dots.indices {
             let x = dots[index].center.x
@@ -169,7 +169,7 @@ nonisolated struct LogoPicture: Equatable {
     // MARK: Timing
 
     /// From 0 to 1 in `duration`, slow at both ends.
-    private static func ease(_ time: Double, _ duration: Double, power: Double = 2.4) -> Double {
+    static func ease(_ time: Double, _ duration: Double, power: Double = 2.4) -> Double {
         let part = min(1, max(0, time / duration))
         return pow(part, power) / (pow(part, power) + pow(1 - part, power))
     }
@@ -257,9 +257,12 @@ nonisolated struct LogoPicture: Equatable {
     }
 }
 
-/// The tutor's logo. Each time the pointer comes to it, it makes one of its moves, to the end even if the pointer leaves.
+/// The tutor's logo. Its eyes follow the pointer. Each time that comes to it, it makes one of its moves, to the end even if the
+/// pointer leaves.
 struct TutorLogo: View {
     let isHovered: Bool
+    /// Where the pointer is on the screen. Replaced in tests.
+    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
 
     private struct Playing: Equatable {
         let move: LogoMove
@@ -268,15 +271,17 @@ struct TutorLogo: View {
 
     @State private var playing: Playing?
     @State private var last: LogoMove?
+    @State private var gaze: [CGVector] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let width: CGFloat = 23
 
     var body: some View {
         TimelineView(.animation(paused: playing == nil)) { timeline in
-            let picture = playing.map { LogoPicture.making($0.move, at: timeline.date.timeIntervalSince($0.start)) } ?? .resting
+            let picture = playing.map { LogoPicture.making($0.move, at: timeline.date.timeIntervalSince($0.start), looking: gaze) } ?? .staring(gaze)
             Canvas { context, size in picture.draw(in: context, width: Self.width, size: size) }
         }
+        .background(EyeTracker(width: Self.width, pointer: pointer) { gaze = $0 })
         .onChange(of: isHovered) {
             guard isHovered, playing == nil, !reduceMotion else { return }
             let move = LogoMove.next(after: last)

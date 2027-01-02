@@ -81,7 +81,8 @@ struct TutorLogoTests {
         let window = PointerWindow(contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
-        window.show(TutorButton {}.frame(width: 200, height: 100).background(Color.canvas))
+        // Its eyes would follow the real pointer.
+        window.show(TutorButton(pointer: { .zero }) {}.frame(width: 200, height: 100).background(Color.canvas))
         func picture() throws -> Data? { try Snapshot.draw(window, name: "logo-hover").tiffRepresentation }
         try await window.hover(at: CGPoint(x: 5, y: 5))
         #expect(try picture() == picture())

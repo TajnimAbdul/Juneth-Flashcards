@@ -62,6 +62,8 @@ struct ChatLook {
     /// The same in the learner's own bubble, which is as dark as that already.
     var saidCodeBack: RGB { sheet.mixed(with: ink, 0.16) }
     var line: RGB { sheet.mixed(with: ink, 0.18) }
+    /// The logo in an empty chat: the panel's own colour with a little of the text's, and never a grey.
+    var ghost: RGB { sheet.mixed(with: ink, 0.13) }
     var faded: RGB { ink.mixed(with: back, 0.4) }
     var link: RGB { scheme == .dark ? RGB(0x8AB4FF) : RGB(0x1F5FD1) }
 }

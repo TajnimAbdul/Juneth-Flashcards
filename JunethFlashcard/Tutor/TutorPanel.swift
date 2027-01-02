@@ -135,6 +135,8 @@ private struct ChatPage: View {
     @State private var composerHeight: CGFloat = 0
     /// The same with the usage over it.
     @State private var bottomHeight: CGFloat = 0
+    /// Of all there is between the title and the bottom of the panel.
+    @State private var messagesHeight: CGFloat = 0
     @State private var isUsageShown: Bool
     @State private var openUsage = OpenUsage()
     @State private var commands = ChatCommands()
@@ -299,7 +301,10 @@ private struct ChatPage: View {
         let recent = Array(conversation.chat.messages.suffix(6).map(\.id).reversed())
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.md) {
-                if conversation.chat.messages.isEmpty { TutorWelcome(tutor: tutor, look: look, hasSeenAnswer: conversation.chat.cardID.flatMap { hasSeenAnswer?($0) } ?? false, openSettings: openSettings, ask: ask) }
+                if conversation.chat.messages.isEmpty {
+                    TutorWelcome(tutor: tutor, look: look, openSettings: openSettings)
+                        .frame(maxWidth: .infinity, minHeight: max(0, messagesHeight - covered - Spacing.sm - Spacing.md))
+                }
                 ForEach(conversation.chat.messages) { message in
                     MessageFrame(alignment: message.sender == .you ? .trailing : .leading) {
                         switch message.sender {
@@ -347,6 +352,7 @@ private struct ChatPage: View {
             .padding(.bottom, Spacing.md + covered)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.height) { messagesHeight = $0 }
         .contentMargins(.bottom, covered, for: .scrollIndicators)
         // Stays at the end as an answer is written, until the learner scrolls away.
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -1134,52 +1140,26 @@ private struct DeleteQuestion: View {
     }
 }
 
-/// What an empty chat shows.
+/// What an empty chat shows, in the middle of it: only the logo, unless there's no key yet.
 private struct TutorWelcome: View {
     let tutor: Tutor
     let look: ChatLook
-    let hasSeenAnswer: Bool
     let openSettings: () -> Void
-    let ask: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.md) {
+        VStack(spacing: Spacing.md) {
+            // The room that its moves need is left empty otherwise.
+            StaringLogo(color: look.ghost).padding(.vertical, -StaringLogo.spare).accessibilityHidden(true)
             if tutor.key.ending == nil, !tutor.conversation.model.isClaude {
                 Text("The tutor needs a Gemini API key").textStyle(.title.face(look.typeface))
                 Text("Google makes one for you in AI Studio, and there's a free tier. You have to be 18 or over. What you write, and the cards you ask about, are sent to Google.")
                     .textStyle(.bodySmall.face(look.typeface))
                     .foregroundStyle(look.muted)
                 Button(action: openSettings) { ChatCapsule(text: "Open settings", look: look) }.buttonStyle(.plain)
-            } else {
-                Text(invitation)
-                    .textStyle(.bodySmall.face(look.typeface))
-                    .foregroundStyle(look.muted)
-                VStack(alignment: .leading, spacing: Spacing.sm) {
-                    ForEach(suggestions, id: \.self) { text in
-                        Button { ask(text) } label: { ChatCapsule(text: text, look: look) }
-                    }
-                }
-                .buttonStyle(.plain)
             }
         }
+        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.top, Spacing.sm)
-    }
-
-    private var invitation: String {
-        switch tutor.conversation.chat.context {
-        case .card: "Ask about this card, or write a command."
-        case .deck: "Ask about this deck, or write a command."
-        case .none, .allDecks: "Ask anything, or make cards from a topic, a YouTube link or your Craft notes."
-        }
-    }
-
-    private var suggestions: [String] {
-        switch tutor.conversation.chat.context {
-        case .card: hasSeenAnswer ? ["Explain the answer", "Show me an example"] : ["Give me a hint", "Explain what the question is asking"]
-        case .deck: ["Quiz me on this deck", "What does this deck leave out?"]
-        case .none, .allDecks: ["How is my studying going?"] + (tutor.craft.state == .connected ? ["Make cards from my Craft notes"] : [])
-        }
     }
 }
 

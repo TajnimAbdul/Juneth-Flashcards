@@ -27,20 +27,24 @@ struct ModelLogo: View {
     private func note(_ symbol: String) -> some View { Image(systemName: symbol).font(.system(size: size, weight: .semibold)).fixedSize() }
 }
 
-/// Opens the chat, from the bottom right corner. It has the tutor's logo, which moves as the pointer comes to it.
+/// Opens the chat, from the bottom right corner. It has the tutor's logo, which looks at the pointer, and moves
+/// as that comes to it.
 struct TutorButton: View {
     var tint: Color?
     var text = Color.ink
     var hoverLight = Color.hoverLight
+    /// Where the pointer is on the screen. Replaced in tests.
+    var pointer: () -> CGPoint = { NSEvent.mouseLocation }
     let open: () -> Void
 
     @State private var isHovered = false
 
-    static let size: CGFloat = 40
+    /// With plenty of room around the logo, as the user asked.
+    static let size: CGFloat = 52
 
     var body: some View {
         Button(action: open) {
-            TutorLogo(isHovered: isHovered)
+            TutorLogo(isHovered: isHovered, pointer: pointer)
                 .foregroundStyle(text)
                 .glassCircle(Self.size, tint: tint, hoverLight: hoverLight)
                 .onHover { isHovered = $0 }
