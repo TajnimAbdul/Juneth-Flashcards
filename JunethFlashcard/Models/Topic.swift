@@ -118,6 +118,19 @@ nonisolated struct Topic: Codable, Identifiable, Hashable, Sendable {
         cardID = cardID ?? other.cardID
     }
 
+    // MARK: Undoing
+
+    /// Whether the same is known about it, whatever it's called.
+    func isAsKnown(as other: Topic) -> Bool {
+        results == other.results && memory == other.memory && statement == other.statement && askedOn == other.askedOn && cardID == other.cardID
+    }
+
+    /// Takes over what was known about it before. `nil` for nothing.
+    mutating func know(as other: Topic?) {
+        (results, memory, statement) = (other?.results ?? [], other?.memory, other?.statement)
+        (askedOn, cardID) = (other?.askedOn, other?.cardID)
+    }
+
     // MARK: Names
 
     private static let small: Set<String> = [

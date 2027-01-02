@@ -21,6 +21,33 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
         var suggestions: String?
         /// The cards it would like to make, if they're many.
         var plan: [PlannedCards] = []
+        /// What the tutor changed in the library for this answer, so that it can be undone.
+        var changes: [LibraryChange] = []
+        /// For what the learner said: how the chat was just before, so that it can go back there.
+        var start: Start?
+        /// For what the learner said: what earlier answers to it have changed that's still there.
+        var left: [LibraryChange] = []
+    }
+
+    /// How a chat was before a message. It's let go of along with the steps.
+    struct Start: Codable, Hashable, Sendable {
+        /// How many steps there were.
+        var steps: Int
+        var told: Told?
+        var attached: Attached?
+        var brought: [Brought]?
+        var isPlanSeen: Bool?
+        /// What went along with the message: another chat, or a card that was thrown at this one.
+        var carried: TutorChat.ID?
+        var pointed: Card.ID?
+        /// How it was once the message was ready to be answered. `nil` if it never got that far.
+        var asked: Asked?
+    }
+
+    struct Asked: Codable, Hashable, Sendable {
+        var told: Told?
+        var attached: Attached?
+        var isPlanSeen: Bool?
     }
 
     struct Source: Codable, Hashable, Sendable {
@@ -80,6 +107,8 @@ nonisolated struct TutorChat: Codable, Identifiable, Hashable, Sendable {
         var chat: TutorChat.ID
         /// How many messages there were in it.
         var messages: Int
+        /// The last of them. `nil` in chats from before this was kept.
+        var last: Message.ID?
         var text: String
     }
 
@@ -153,5 +182,8 @@ nonisolated extension TutorChat.Message {
         sources = try container.decodeIfPresent([TutorChat.Source].self, forKey: .sources) ?? []
         suggestions = try container.decodeIfPresent(String.self, forKey: .suggestions)
         plan = try container.decodeIfPresent([TutorChat.PlannedCards].self, forKey: .plan) ?? []
+        changes = try container.decodeIfPresent([LibraryChange].self, forKey: .changes) ?? []
+        start = try container.decodeIfPresent(TutorChat.Start.self, forKey: .start)
+        left = try container.decodeIfPresent([LibraryChange].self, forKey: .left) ?? []
     }
 }

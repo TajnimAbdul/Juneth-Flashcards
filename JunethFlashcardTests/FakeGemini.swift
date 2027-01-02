@@ -172,6 +172,8 @@ final class TutorKit {
     let clock = Clock()
     let settings: UserDefaults
     private(set) var tutor: Tutor
+    /// Never the real one, as that's the user's.
+    let board = NSPasteboard.withUniqueName()
     private let suite = "tutor-\(UUID().uuidString)"
 
     static let secret = "a-made-up-test-key-9876"
@@ -195,10 +197,12 @@ final class TutorKit {
         let clock = clock
         self.craft = craft?(settings) ?? Craft(keychain: TutorKey(service: "\(suite).craft"), settings: settings, browse: { _ in })
         tutor = Tutor(store: store, key: key, settings: settings, gemini: server.gemini, claude: claude, craft: self.craft, duplicates: duplicates, videoExists: videoExists, now: { clock.now })
+        tutor.board = board
     }
 
     isolated deinit {
         try? key.remove()
+        board.releaseGlobally()
         UserDefaults().removePersistentDomain(forName: suite)
     }
 
@@ -206,6 +210,7 @@ final class TutorKit {
     func reopen() {
         let clock = clock
         tutor = Tutor(store: store, key: key, settings: settings, gemini: server.gemini, claude: claude, craft: craft, duplicates: duplicates, videoExists: videoExists, now: { clock.now })
+        tutor.board = board
     }
 
     /// Asks in the open chat, and waits for the answer.

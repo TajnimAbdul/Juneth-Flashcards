@@ -1,0 +1,234 @@
+import Foundation
+import MCP
+import Testing
+@testable import JunethFlashcard
+
+/// Going back in a chat: another answer to the last message.
+@MainActor
+struct ChatRewindTests {
+    private let store = LibraryStore(fileURL: nil)
+    private let deck: Deck
+    private let card: Card
+
+    init() throws {
+        deck = store.createDeck("Graphs")
+        card = try #require(store.card(store.addCards([
+            CardText(front: [Block(.title, "What is a tree?")], back: [Block(.title, "Connected, no cycles")]),
+            CardText(front: [Block(.title, "What is a leaf?")], back: [Block(.title, "Degree 1")])
+        ], toDeck: deck.id)[0]))
+        store.setPrerequisites([], of: card.id)
+    }
+
+    private func kit(_ replies: FakeGemini.Reply...) throws -> TutorKit {
+        let server = FakeGemini()
+        replies.forEach(server.add)
+        let kit = try TutorKit(server, store: store)
+        kit.tutor.follow(card.id)
+        return kit
+    }
+
+    private func json(_ value: Value) -> String { MemoryTools.json(value) }
+    private func title(_ text: String) -> Value { [["kind": "title", "text": .string(text)]] }
+    private func add(_ questions: String...) -> (String, String) {
+        ("add_cards", json(["deck_id": .string(deck.id.uuidString), "cards": .array(questions.map { ["front": title($0), "back": title("A")] })]))
+    }
+    private var questions: [String] { store.deck(deck.id)?.cards.map(\.question) ?? [] }
+
+    // MARK: Another answer
+
+    @Test func anotherAnswerTakesThePlaceOfTheLast() async throws {
+        let kit = try kit(.says("First."), .says("Second."), .says("Third."), .says("Fourth."))
+        await kit.ask("Why?")
+        await kit.ask("And then?")
+        let asked = kit.server.requests[1].body.objectValue?["input"]
+        #expect(asked != nil)
+        kit.tutor.conversation.regenerate(hasSeenAnswer: nil)
+        #expect(kit.answers == ["First."] && !kit.tutor.conversation.canRegenerate)
+        await kit.settle()
+        #expect(kit.answers == ["First.", "Third."])
+        // It's asked exactly the same, so it doesn't know that there was another answer.
+        #expect(kit.server.requests[2].body.objectValue?["input"] == asked)
+        // And it goes on from the new one.
+        await kit.ask("Oh")
+        let last = json(kit.server.requests[3].body)
+        #expect(last.contains("Third.") && !last.contains("Second."))
+    }
+
+    @Test func onlyAFinishedAnswerCanBeWrittenAgain() async throws {
+        let kit = try kit(.says("First."), .failing(500, "Busy"), .says("Later."))
+        let conversation = kit.tutor.conversation
+        #expect(!conversation.canRegenerate)
+        await kit.ask("Why?")
+        #expect(conversation.canRegenerate)
+        await kit.ask("And?")
+        // That has a button of its own.
+        #expect(!conversation.canRegenerate)
+        conversation.regenerate(hasSeenAnswer: nil)
+        #expect(kit.server.requests.count == 2)
+        conversation.tryAgain()
+        await kit.settle()
+        #expect(kit.answers == ["First.", "Later."] && conversation.canRegenerate)
+        // Nor one from an earlier day, also once the app has been opened again.
+        kit.clock.now += 2 * 86_400
+        #expect(!conversation.canRegenerate)
+        kit.reopen()
+        let chat = try #require(store.chats.all.first)
+        #expect(chat.messages.count == 4 && chat.messages.allSatisfy { $0.start == nil } && chat.steps.isEmpty)
+    }
+
+    @Test func whatTheLastAnswerMadeStaysAndIsntMadeTwice() async throws {
+        let kit = try kit(.calls(add("What is a forest?", "What is a root?")), .says("Made them."), .says("There."), .says("Again."))
+        await kit.ask("Make cards")
+        #expect(questions.count == 4)
+        kit.tutor.conversation.regenerate(hasSeenAnswer: nil)
+        await kit.settle()
+        #expect(kit.answers == ["There."] && questions.count == 4)
+        let request = json(kit.server.requests[2].body), made = try #require(store.deck(deck.id)?.cards.last)
+        #expect(request.contains("don't do it again") && request.contains(made.id.uuidString) && request.contains("What is a root?"))
+        // It only hears what's there, and not what it said or how it did it.
+        #expect(!request.contains("Made them.") && !request.contains("add_cards gave") && !request.contains("function_result"))
+
+        // A third one still hears of it, once.
+        kit.tutor.conversation.regenerate(hasSeenAnswer: nil)
+        await kit.settle()
+        #expect(json(kit.server.requests[3].body).components(separatedBy: "don't do it again").count == 2)
+    }
+
+    @Test func itHearsWhatTheCardSaysNow() async throws {
+        let edit = ("edit_card", json(["card_id": .string(card.id.uuidString), "revision": .int(card.revision), "back": title("A connected graph with n − 1 edges")]))
+        let kit = try kit(.calls(edit), .says("Done."), .says("It's better now."))
+        await kit.ask("Improve it")
+        kit.tutor.conversation.regenerate(hasSeenAnswer: { _ in true })
+        await kit.settle()
+        let request = json(kit.server.requests[2].body), revision = try #require(store.card(card.id)?.revision)
+        #expect(request.contains("It now says") && request.contains("n − 1 edges") && request.contains("at revision \(revision)"))
+        #expect(request.contains("You changed the card") && request.contains("The learner has seen the answer"))
+        #expect(kit.tutor.conversation.chat.told?.revision == revision)
+    }
+
+    // MARK: Copying
+
+    @Test func messagesAreCopiedAsTheyWereWritten() async throws {
+        let kit = try kit(.says("It's **$n$**.")), picture = try #require(store.pictures.add(TestImage.data(40, 20)))
+        kit.tutor.conversation.draftPictures = [picture]
+        await kit.ask("")
+        let messages = kit.tutor.conversation.chat.messages
+        kit.tutor.copy(messages[1])
+        #expect(kit.board.string(forType: .string) == "It's **$n$**.")
+        kit.tutor.copy(messages[0])
+        #expect(kit.board.string(forType: .string) == nil && Pasted.isAvailable(on: kit.board))
+    }
+
+    // MARK: What changed
+
+    @Test func changesAreFoundAndPutBack() throws {
+        let before = store.library
+        let new = store.createDeck("Trees"), folder = store.createFolder("Maths")
+        let made = store.addCards([CardText(front: [Block(.title, "New")], back: [Block(.title, "Card")])], toDeck: new.id)[0]
+        store.write(CardText(front: [Block(.title, "What's a tree?")], back: card.back), of: card.id, by: .tutor)
+        store.setNames([card.id: "Trees"])
+        let leaf = try #require(store.deck(deck.id)?.cards.last)
+        store.deleteCard(leaf.id)
+        let topic = store.topic(named: "what a cycle is")
+        store.record(.wrong, for: topic.id)
+        let changes = LibraryChange.between(before, store.library)
+        #expect(changes.count == 6)
+        #expect(changes.summary.map(\.text) == [
+            "Made 1 card", "Edited 1 card", "Made the folder “Maths”", "Made the deck “Trees”", "Deleted “What is a leaf?”", "Noted what you know about 1 topic"
+        ])
+        // They're saved with the chat.
+        let saved = try JSONDecoder().decode([LibraryChange].self, from: JSONEncoder().encode(changes))
+        #expect(saved == changes)
+
+        #expect(store.undo(saved).isEmpty)
+        #expect(store.decks.map(\.id) == before.decks.map(\.id) && store.folders == before.folders && store.library.topics.isEmpty)
+        let cards = try #require(store.deck(deck.id)?.cards)
+        #expect(cards.map(\.question) == ["What is a tree?", "What is a leaf?"] && cards[0].name == nil)
+        // The card it made can still be had back.
+        #expect(store.binnedItems.flatMap(\.cards).map(\.id) == [made])
+        #expect(changes.allSatisfy { store.standing(of: $0) == .gone || store.standing(of: $0) == .changed } && !store.folders.contains { $0.id == folder.id })
+    }
+
+    @Test func whatTheLearnerDidSinceStays() throws {
+        let before = store.library
+        let ids = store.addCards(["Rated", "Edited", "Untouched"].map { CardText(front: [Block(.title, $0)], back: [Block(.title, "A")]) }, toDeck: deck.id)
+        store.write(CardText(front: [Block(.title, "By the tutor")], back: card.back), of: card.id, by: .tutor)
+        let changes = LibraryChange.combined(LibraryChange.between(before, store.library))
+        store.recordReview(of: ids[0], rating: .good, comesBack: false)
+        store.write([Block(.title, "Edited by me")], on: .front, of: ids[1])
+        store.write([Block(.title, "By me")], on: .front, of: card.id)
+        #expect(store.undo(changes).count == 3)
+        #expect(questions == ["By me", "What is a leaf?", "Rated", "Edited by me"])
+    }
+
+    /// The tutor writes, then the learner, then the tutor again: undoing both leaves what the learner wrote.
+    @Test func undoingGoesBackToWhatTheLearnerWrote() throws {
+        func change(_ text: String, by author: CardHistory.Author) -> [LibraryChange] {
+            let before = store.library
+            store.write(CardText(front: [Block(.title, text)], back: card.back), of: card.id, by: author)
+            return LibraryChange.between(before, store.library)
+        }
+        var changes = change("First", by: .tutor)
+        _ = change("Mine", by: .you)
+        changes += change("Second", by: .tutor)
+        #expect(store.undo(LibraryChange.combined(changes)).isEmpty && questions[0] == "Mine")
+
+        // One after the other, they go all the way.
+        changes = change("Third", by: .tutor) + change("Fourth", by: .tutor)
+        #expect(LibraryChange.combined(changes).count == 1)
+        #expect(store.undo(LibraryChange.combined(changes)).isEmpty && questions[0] == "Mine")
+    }
+}
+
+/// With real clicks, along with the other tests that click.
+extension TypingTests {
+    @MainActor
+    final class RowKit {
+        let kit: TutorKit
+        let screen: StudyScreen
+        /// The pointer's window.
+        var window: PointerWindow { screen.window as! PointerWindow }
+
+        init(_ server: FakeGemini, hovers: Bool = true) async throws {
+            let store = LibraryStore(fileURL: nil), deck = store.createDeck("Graphs")
+            let id = store.addCards([CardText(front: [Block(.title, "How long does BFS take?")], back: [Block(.title, "O(n + m)")])], toDeck: deck.id)[0]
+            store.setPrerequisites([], of: id)
+            kit = try TutorKit(server, store: store)
+            screen = try await StudyScreen(store: store, deck: deck.id, tutor: kit.tutor, hovers: hovers)
+            try await screen.press("j", code: 38, .command)
+            try await screen.settle(700)
+        }
+
+        /// From the top left of the window.
+        func place(of label: String) throws -> CGRect {
+            let frame = window.convertFromScreen(try #require(screen.find(label), "\(label)").frame)
+            return CGRect(x: frame.minX, y: window.contentView!.frame.height - frame.maxY, width: frame.width, height: frame.height)
+        }
+
+        func hover(_ label: String) async throws {
+            let place = try place(of: label)
+            try await window.hover(at: CGPoint(x: place.midX, y: place.midY))
+        }
+    }
+
+    @Test func theLastAnswerCanBeCopiedAndWrittenAgain() async throws {
+        defer { window.close() }
+        let row = try await RowKit(FakeGemini(.says("It takes linear time."), .says("O of n plus m."), .says("Linear, in short.")), hovers: false)
+        defer { row.screen.window.close() }
+        let screen = row.screen, kit = row.kit
+        await kit.ask("How long?")
+        #expect(await screen.becomes { screen.find("Copy answer") != nil && screen.find("Write another answer") != nil })
+        try await screen.settle(900)
+        try await screen.click("Copy answer")
+        #expect(kit.board.string(forType: .string) == "It takes linear time.")
+        #expect(await screen.becomes { screen.find("Copied") != nil })
+        #expect(await screen.becomes { screen.find("Copied") == nil && screen.find("Copy answer") != nil })
+        await kit.ask("In symbols?")
+        try await screen.settle(900)
+        // The one before has no buttons now, as the pointer isn't on it.
+        #expect(screen.count("Copy answer") == 1 && screen.count("Write another answer") == 1)
+        _ = try Snapshot.draw(screen.window, name: "row")
+        try await screen.click("Write another answer")
+        #expect(await screen.becomes { kit.answers == ["It takes linear time.", "Linear, in short."] })
+    }
+}

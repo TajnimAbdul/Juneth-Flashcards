@@ -56,6 +56,7 @@ final class ChatStore {
         for chat in all where !chat.steps.isEmpty && isOver(chat) {
             var chat = chat
             chat.steps = []
+            for index in chat.messages.indices { chat.messages[index].start = nil }
             save(chat)
         }
     }

@@ -592,6 +592,116 @@ final class LibraryStore {
         library.topics.removeAll { $0.results.isEmpty && $0.statement == nil && $0.askedOn == nil && $0.cardID == nil && !needed.contains(.topic($0.id)) }
     }
 
+    // MARK: Undoing what the tutor did
+
+    /// How something that the tutor changed is now.
+    enum Standing {
+        case asLeft
+        /// The learner has changed it since, or rated it, so it stays as it is.
+        case changed
+        /// There's nothing left of it to undo.
+        case gone
+    }
+
+    func standing(of change: LibraryChange) -> Standing {
+        switch change {
+        case .madeCard(let id, let made):
+            guard let card = card(id) else { return .gone }
+            // Its title can have come later, along with its prerequisites.
+            let isAsMade = card.isNew && cardBeingWritten != id && card.text.isSame(as: made.text) && (made.name == nil || made.name == card.name)
+            return isAsMade ? .asLeft : .changed
+        case .editedCard(let id, let from, let to):
+            // One that it deleted afterwards comes back first.
+            guard let card = card(id) ?? library.bin.lazy.flatMap(\.cards).first(where: { $0.id == id }) else { return .gone }
+            guard cardBeingWritten != id else { return .changed }
+            let isAsLeft = !from.text.isSame(as: to.text) && card.text.isSame(as: to.text)
+                || from.name != to.name && card.name == to.name
+                || from.prerequisites != to.prerequisites && card.prerequisites == to.prerequisites
+            return isAsLeft ? .asLeft : .changed
+        case .madeDeck(let id, let title):
+            guard let deck = deck(id) else { return .gone }
+            return deck.title == title ? .asLeft : .changed
+        case .madeFolder(let id, let title):
+            guard let folder = folders.first(where: { $0.id == id }) else { return .gone }
+            return folder.title == title ? .asLeft : .changed
+        case .deleted(let id, _): return library.bin.contains { $0.id == id } ? .asLeft : .gone
+        case .noted(let id, let name, _, let to):
+            guard let topic = library.topics.first(where: { $0.id == id }) else { return to == nil && knownTopic(named: name) == nil ? .asLeft : .gone }
+            guard let to else { return .gone }
+            return topic.isAsKnown(as: to) ? .asLeft : .changed
+        }
+    }
+
+    /// Puts back what the tutor changed, unless the learner has changed it since. Cards that it made go to the bin.
+    /// - Parameter changes: They should be `combined`.
+    /// - Returns: What's still there.
+    func undo(_ changes: [LibraryChange]) -> [LibraryChange] {
+        var left: [LibraryChange] = []
+        func each(_ undo: (LibraryChange) -> Bool?) {
+            for change in changes {
+                guard standing(of: change) != .gone, let isDone = undo(change) else { continue }
+                if !isDone { left.append(change) }
+            }
+        }
+        // First, as some of the rest can be about cards in them.
+        each { change in
+            guard case .deleted(let id, _) = change else { return nil }
+            restore(id)
+            return true
+        }
+        each { change in
+            guard case .editedCard(let id, let from, let to) = change else { return nil }
+            guard standing(of: change) == .asLeft, let card = card(id) else { return false }
+            if card.name == to.name, from.name != to.name { setNames([id: from.name ?? ""]) }
+            if card.prerequisites == to.prerequisites, from.prerequisites != to.prerequisites {
+                updateCards { if $0.id == id { $0.prerequisites = from.prerequisites } }
+                save()
+            }
+            guard !from.text.isSame(as: to.text) else { return true }
+            guard card.text.isSame(as: to.text) else { return false }
+            write(from.text, of: id, by: .you)
+            return true
+        }
+        each { change in
+            guard case .madeCard(let id, _) = change else { return nil }
+            guard standing(of: change) == .asLeft else { return false }
+            deleteCard(id)
+            return true
+        }
+        // One that something has been put in since stays.
+        each { change in
+            guard case .madeDeck(let id, _) = change else { return nil }
+            guard standing(of: change) == .asLeft else { return false }
+            discardIfEmpty(id)
+            return deck(id) == nil
+        }
+        each { change in
+            guard case .madeFolder(let id, _) = change else { return nil }
+            guard standing(of: change) == .asLeft else { return false }
+            discardIfEmpty(id)
+            return !folders.contains { $0.id == id }
+        }
+        each { change in
+            guard case .noted(let id, _, let from, _) = change else { return nil }
+            guard standing(of: change) == .asLeft else { return false }
+            put(from, asTopic: id)
+            return true
+        }
+        return left
+    }
+
+    /// Puts what's known about a topic back to how it was. Its names stay, as they can only have got better.
+    private func put(_ topic: Topic?, asTopic id: Topic.ID) {
+        let index = library.topics.firstIndex { $0.id == id }
+        if let topic {
+            if let index { library.topics[index].know(as: topic) } else { library.topics.append(topic) }
+        } else if let index {
+            let isNeeded = (decks.flatMap(\.cards) + library.bin.flatMap(\.cards)).contains { $0.prerequisites?.contains(.topic(id)) == true }
+            if isNeeded { library.topics[index].know(as: nil) } else { library.topics.remove(at: index) }
+        }
+        save()
+    }
+
     // MARK: Recently deleted
 
     /// Newest first.

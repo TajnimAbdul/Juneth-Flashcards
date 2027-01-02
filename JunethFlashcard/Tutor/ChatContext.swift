@@ -172,8 +172,10 @@ extension Tutor {
 
     /// Whether a chat has anything to bring along to another that isn't there yet.
     func canBring(_ id: TutorChat.ID, to chat: TutorChat) -> Bool {
-        guard id != chat.id, let count = store.chats[id]?.messages.count else { return false }
-        return count > (chat.brought?.last { $0.chat == id }?.messages ?? 0)
+        guard id != chat.id, let messages = store.chats[id]?.messages, let last = messages.last else { return false }
+        guard let brought = chat.brought?.last(where: { $0.chat == id }) else { return true }
+        // There can be fewer than before, if the learner went back in it.
+        return brought.last.map { $0 != last.id } ?? (messages.count > brought.messages)
     }
 
     /// Takes a card that was thrown at the chat, and puts its question in the box.

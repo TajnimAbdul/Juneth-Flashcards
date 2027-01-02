@@ -203,6 +203,21 @@ nonisolated enum TutorRules {
         "<app>\n\(prerequisites.map { "What they should know before this card: \(json($0))" } ?? unknownPrerequisites)\n</app>"
     }
 
+    /// What was done for an answer that the learner has taken back, and is still there.
+    /// - Parameter isEdited: Whether they've changed their message. If not, they only want another answer to it.
+    static func done(_ changes: [LibraryChange], isEdited: Bool) -> String {
+        let more = changes.count - mostDone
+        return """
+        <app>
+        You've answered this message before. \(isEdited ? "The learner has changed it since" : "The learner wants another answer"), so you don't see what you said. \
+        What you did in the app then is still there, so don't do it again:
+        \(changes.prefix(mostDone).map { "- \($0.line)" }.joined(separator: "\n"))\(more > 0 ? "\n- And \(more) more." : "")
+        </app>
+        """
+    }
+
+    private static let mostDone = 60
+
     /// What has changed about a card since the last message. `nil` if nothing has.
     static func news(_ card: Card?, since told: TutorChat.Told?, hasSeenAnswer: Bool) -> String? {
         guard let card, let told else { return nil }

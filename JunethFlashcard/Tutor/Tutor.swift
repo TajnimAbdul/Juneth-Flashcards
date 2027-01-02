@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import MCP
 import Observation
 
@@ -19,6 +19,9 @@ final class Tutor {
     @ObservationIgnored let duplicates: DuplicateFinder
     /// Asks YouTube whether there's such a video.
     @ObservationIgnored let videoExists: (Video) async -> Bool
+
+    /// Where messages are copied to. Tests have one of their own.
+    @ObservationIgnored var board = NSPasteboard.general
 
     /// Closes the menu or the equation that's open in the panel, and says whether there was one. Escape does that first.
     @ObservationIgnored var closePopup: () -> Bool = { false }
@@ -184,6 +187,13 @@ final class Tutor {
     /// Whether more can be written in a chat. An earlier one is only to be read.
     func canCarryOn(_ chat: TutorChat) -> Bool { isToday(chat) }
 
+    /// An answer is copied as Markdown, as it was written. A message that's only a picture is copied as that.
+    func copy(_ message: TutorChat.Message) {
+        if message.text.isEmpty, let picture = message.pictures.first, let image = store.pictures.data(of: picture) { return board.write(image, named: picture.file) }
+        board.clearContents()
+        board.setString(message.text, forType: .string)
+    }
+
     func delete(_ chat: TutorChat) {
         open[chat.id]?.stop()
         open[chat.id] = nil
@@ -212,6 +222,8 @@ final class Conversation: Identifiable {
     private(set) var plan: [TutorChat.PlannedCards] = []
     @ObservationIgnored private var sources: [TutorChat.Source] = []
     @ObservationIgnored private var suggestions: String?
+    /// What it has changed in the library for this answer.
+    @ObservationIgnored private var changes: [LibraryChange] = []
     /// The cards it has made in this answer.
     @ObservationIgnored private var newCards: [Card.ID] = []
     /// How many topics it has added for the learner's last question, as `note_gap` does.
@@ -387,7 +399,12 @@ final class Conversation: Identifiable {
     private func ask(_ message: TutorChat.Message, hasSeenAnswer: ((Card.ID) -> Bool)?) {
         guard let tutor else { return }
         // What was done before something went wrong still has to be there to see.
-        if !notes.isEmpty { finish() }
+        if !notes.isEmpty || !changes.isEmpty { finish() }
+        var message = message
+        message.start = .init(
+            steps: chat.steps.count, told: chat.told, attached: chat.attached, brought: chat.brought, isPlanSeen: chat.isPlanSeen,
+            carried: carried ?? bringing, pointed: pointed
+        )
         var content = tell(tutor, hasSeenAnswer: hasSeenAnswer)
         content += message.pictures.map(Self.image)
         content += LinkCheck.videos(in: message.text).prefix(Self.mostVideos).map(Self.video)
@@ -463,7 +480,8 @@ final class Conversation: Identifiable {
             let title = try? await ChatSummary.title(for: text, with: tutor.filler) { cost += $0 }
             guard let self else { return }
             chat.cost += cost
-            if let title { chat.title = title }
+            // The learner may have changed it since.
+            if let title, chat.messages.first?.text == text { chat.title = title }
             save()
         }
     }
@@ -533,6 +551,7 @@ final class Conversation: Identifiable {
         }
         try await tellPrerequisites(tutor)
         try await tellSummary(tutor)
+        noteAsked()
         for _ in 0..<Self.mostRounds {
             let turn = try await round(tutor, key)
             let calls = turn.steps.compactMap(\.objectValue).filter { $0["type"] == "function_call" }
@@ -559,6 +578,58 @@ final class Conversation: Identifiable {
         finish()
     }
 
+    // MARK: Another answer
+
+    private var lastQuestion: Int? { chat.messages.lastIndex { $0.sender == .you } }
+
+    /// Keeps how things are now that everything has been said for the last message, for another answer to start from.
+    private func noteAsked() {
+        // After something went wrong, there can be more than the message.
+        guard let index = lastQuestion, let start = chat.messages[index].start, chat.steps.count == start.steps + 1 else { return }
+        let asked = TutorChat.Asked(told: chat.told, attached: chat.attached, isPlanSeen: chat.isPlanSeen)
+        chat.messages[index].start?.asked = asked
+    }
+
+    /// Whether the last answer can be written again. What only the models needed is gone after the day of the chat.
+    var canRegenerate: Bool {
+        guard state == .idle, tutor?.canCarryOn(chat) == true, chat.messages.last?.sender == .tutor, let index = lastQuestion, let start = chat.messages[index].start else { return false }
+        return start.asked != nil && chat.steps.count > start.steps
+    }
+
+    /// Writes the last answer again. What was done in the app for it stays, and the tutor is told, so that it isn't done twice.
+    /// - Parameter hasSeenAnswer: As in `send`.
+    func regenerate(hasSeenAnswer: ((Card.ID) -> Bool)?) {
+        guard canRegenerate, let tutor, let index = lastQuestion, let start = chat.messages[index].start, let asked = start.asked else { return }
+        let left = stillThere(chat.messages[index...].flatMap(\.changes), tutor)
+        forget(after: index)
+        chat.steps = Array(chat.steps.prefix(start.steps + 1))
+        (chat.told, chat.attached, chat.isPlanSeen) = (asked.told, asked.attached, asked.isPlanSeen)
+        if !left.isEmpty {
+            putInMessage(TutorRules.done(left, isEdited: false))
+            chat.messages[index].left = LibraryChange.combined(chat.messages[index].left + left)
+        }
+        // What has changed since, such as the card itself. What they've thrown at the chat is for their next message.
+        let next = pointed
+        pointed = nil
+        putInMessage(tell(tutor, hasSeenAnswer: hasSeenAnswer))
+        pointed = next
+        save()
+        run()
+    }
+
+    private func stillThere(_ changes: [LibraryChange], _ tutor: Tutor) -> [LibraryChange] {
+        LibraryChange.combined(changes).filter { tutor.store.standing(of: $0) != .gone }
+    }
+
+    /// Takes away the messages after one of them.
+    private func forget(after index: Int) {
+        chat.messages.removeSubrange((index + 1)...)
+        let ids = Set(chat.messages.map(\.id))
+        // The cards are still there to choose from.
+        for index in (chat.duplicates ?? []).indices where chat.duplicates?[index].message.map(ids.contains) == false { chat.duplicates?[index].message = nil }
+        rightAnswer = nil
+    }
+
     // MARK: Claude
 
     /// Asks Claude, which does all its rounds by itself and asks the app for its tools in the meantime.
@@ -571,6 +642,7 @@ final class Conversation: Identifiable {
         }
         try await tellPrerequisites(tutor)
         try await tellSummary(tutor)
+        noteAsked()
         answerNumber += 1
         let number = answerNumber
         (toolsUsed, deletions, mayDelete, isAsking, found, lastCall) = ([], [], nil, false, "", nil)
@@ -682,7 +754,7 @@ final class Conversation: Identifiable {
             let text = try await ChatSummary.sum(up: other, isHidden: isHidden, with: tutor.filler) { chat.cost += $0 }
             try Task.checkCancellation()
             putInMessage(TutorRules.summary(text, of: tutor.title(of: other)))
-            chat.brought = (chat.brought ?? []).filter { $0.chat != id } + [.init(chat: id, messages: other.messages.count, text: text)]
+            chat.brought = (chat.brought ?? []).filter { $0.chat != id } + [.init(chat: id, messages: other.messages.count, last: other.messages.last?.id, text: text)]
             bringing = nil
             save()
         } catch {
@@ -692,9 +764,11 @@ final class Conversation: Identifiable {
     }
 
     /// Adds something to the message that's about to be sent, after the rest of what the app says in it.
-    private func putInMessage(_ text: String) {
+    private func putInMessage(_ text: String) { putInMessage([Gemini.text(text)]) }
+
+    private func putInMessage(_ parts: [Value]) {
         guard let last = chat.steps.indices.last, var step = chat.steps[last].objectValue, var content = step["content"]?.arrayValue else { return }
-        content.insert(Gemini.text(text), at: content.prefix { $0.objectValue?["text"]?.stringValue?.hasPrefix("<app>") == true }.count)
+        content.insert(contentsOf: parts, at: content.prefix { $0.objectValue?["text"]?.stringValue?.hasPrefix("<app>") == true }.count)
         step["content"] = .array(content)
         chat.steps[last] = .object(step)
     }
@@ -791,7 +865,7 @@ final class Conversation: Identifiable {
         var results: [Value] = []
         for (call, step) in zip(wanted, calls) {
             if Task.isCancelled { break }
-            let topics = tutor.store.library.topics.count, isAdding = MemoryTools(store: tutor.store).isAdding(call)
+            let before = tutor.store.library, topics = before.topics.count, isAdding = MemoryTools(store: tutor.store).isAdding(call)
             activity = TutorTools.activity(call.tool)
             let result = if TutorTools.isDeletion(call) && !mayDelete {
                 TutorTools.Result(text: "The learner said no, so nothing was deleted.", isError: true)
@@ -802,6 +876,8 @@ final class Conversation: Identifiable {
             } else {
                 await tools.run(call)
             }
+            // Those that only read something take time, in which the learner can change things.
+            if !tutor.craft.has(call.tool) { changes += LibraryChange.between(before, tutor.store.library) }
             if isAdding, tutor.store.library.topics.count > topics { newTopics += 1 }
             if call.tool == "set_prerequisites", !result.isError { chat.told?.hasPrerequisites = true }
             if call.tool == "add_cards", !result.isError { newCards += Self.cards(in: result.text) }
@@ -860,9 +936,12 @@ final class Conversation: Identifiable {
     private func finish() {
         if !reply.isEmpty || !notes.isEmpty || !plan.isEmpty {
             chat.messages.append(.init(
-                sender: .tutor, text: reply, date: tutor?.now() ?? .now, notes: notes, sources: sources, suggestions: suggestions, plan: plan
+                sender: .tutor, text: reply, date: tutor?.now() ?? .now, notes: notes, sources: sources, suggestions: suggestions, plan: plan, changes: changes
             ))
+        } else if !changes.isEmpty, let index = lastQuestion {
+            chat.messages[index].left = LibraryChange.combined(chat.messages[index].left + changes)
         }
+        changes = []
         if !plan.isEmpty { chat.isPlanSeen = nil }
         let made = newCards
         (state, reply, notes, activity) = (.idle, "", [], nil)
@@ -906,7 +985,9 @@ final class Conversation: Identifiable {
             let later = Set(ids[index...]), others = deck.cards.filter { !later.contains($0.id) && !$0.isBlank }
             let near = await Task.detached { search.mostLike(card, among: { !later.contains($0) }, most: DuplicateFinder.near) }.value
             guard let other = await tutor.duplicates.match(for: card, near: near.compactMap(tutor.store.card), in: others), tutor.store.card(id) != nil, tutor.store.card(other) != nil else { continue }
-            chat.duplicates = (chat.duplicates ?? []) + [.init(card: id, other: other, message: message)]
+            // There may be another answer by now.
+            let isThere = chat.messages.contains { $0.id == message }
+            chat.duplicates = (chat.duplicates ?? []) + [.init(card: id, other: other, message: isThere ? message : nil)]
             save()
         }
     }

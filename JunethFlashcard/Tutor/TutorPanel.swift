@@ -293,7 +293,7 @@ private struct ChatPage: View {
             VStack(alignment: .leading, spacing: Spacing.md) {
                 if conversation.chat.messages.isEmpty { TutorWelcome(tutor: tutor, look: look, hasSeenAnswer: conversation.chat.cardID.flatMap { hasSeenAnswer?($0) } ?? false, openSettings: openSettings, ask: ask) }
                 ForEach(conversation.chat.messages) { message in
-                    Group {
+                    MessageFrame(alignment: message.sender == .you ? .trailing : .leading) {
                         switch message.sender {
                         case .you: LearnersMessage(message: message, look: look, launch: message.id == launch?.message ? launch : nil)
                         case .tutor:
@@ -306,6 +306,8 @@ private struct ChatPage: View {
                             if !message.sources.isEmpty || message.suggestions != nil { SourceList(message: message, look: look) }
                             duplicates(of: message.id)
                         }
+                    } actions: { isHovered in
+                        if message.sender == .tutor { answerActions(message, isHovered: isHovered) }
                     }
                     .pushed(by: launch, sent: sent, order: recent.firstIndex(of: message.id) ?? recent.count)
                     // Over what comes after it, which it passes on its way.
@@ -323,6 +325,7 @@ private struct ChatPage: View {
                 case .failed(let problem): failure(problem).fadesIn(after: launch)
                 case .idle, .writing: EmptyView()
                 }
+                if conversation.isAnswering { Color.clear.frame(height: MessageRow.room) }
             }
             .coordinateSpace(.named(chatSpace))
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { [places] in places.top = $0 }
@@ -350,6 +353,15 @@ private struct ChatPage: View {
             }
         }
         .id(conversation.id)
+    }
+
+    /// What's under an answer. The last one always has its buttons, and the others under the pointer.
+    @ViewBuilder private func answerActions(_ message: TutorChat.Message, isHovered: Bool) -> some View {
+        let isLast = message.id == conversation.chat.messages.last?.id
+        if !message.text.isEmpty { CopyButton(name: "Copy answer", look: look) { tutor.copy(message) }.comesOut(isLast || isHovered) }
+        if isLast, conversation.canRegenerate {
+            MessageButton(symbol: "arrow.uturn.down", name: "Write another answer", look: look, isMirrored: true) { conversation.regenerate(hasSeenAnswer: hasSeenAnswer) }
+        }
     }
 
     /// The new cards from one answer that may be there already.
