@@ -177,7 +177,7 @@ private struct ChatPage: View {
 
     private var canWrite: Bool { tutor.canCarryOn(conversation.chat) }
     /// How much of the messages is under glass.
-    private var covered: CGFloat { !canWrite ? 0 : isUsageShown ? max(bottomHeight, composerHeight) : composerHeight }
+    private var covered: CGFloat { !canWrite ? 0 : isUsageShown || conversation.undoQuestion != nil ? max(bottomHeight, composerHeight) : composerHeight }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -260,7 +260,7 @@ private struct ChatPage: View {
         commands.close()
         equations.close()
         if !isOpen, conversation.editing != nil {
-            conversation.cancelEditing()
+            if conversation.undoQuestion != nil { conversation.cancelUndoQuestion() } else { conversation.cancelEditing() }
             isOpen = true
         }
         return isOpen
@@ -486,6 +486,13 @@ private struct ChatPage: View {
     private var bottom: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if isUsageShown { UsagePanel(tutor: tutor, look: look) { showUsage(false) }.transition(.opacity) }
+            if let question = conversation.undoQuestion {
+                UndoBox(question: question, look: look) { send(undoing: $0) } cancel: {
+                    withAnimation(Motion.state) { conversation.cancelUndoQuestion() }
+                    isWriting = true
+                }
+                .transition(.opacity)
+            }
             if isControlHeld, let lastSaid {
                 let show = { praise(lastSaid.id) }
                 Button(action: show) { floating("Right answer", "sparkles") }
@@ -529,6 +536,7 @@ private struct ChatPage: View {
         .padding(.horizontal, 12)
         .animation(Motion.state, value: selection)
         .animation(Motion.state, value: isControlHeld)
+        .animation(Motion.state, value: conversation.undoQuestion)
     }
 
     /// A button over the box to write in.
@@ -809,11 +817,16 @@ private struct ChatPage: View {
             .padding(12)
     }
 
-    private func send() {
+    private func send() { send(undoing: nil) }
+
+    private func send(undoing: Bool?) {
         commands.close()
         equations.close()
         let last = conversation.chat.messages.last?.id, top = places.top
-        conversation.send(hasSeenAnswer: hasSeenAnswer)
+        conversation.send(undoing: undoing, hasSeenAnswer: hasSeenAnswer)
+        if let question = conversation.undoQuestion {
+            Announcement.post("Undo what the tutor did after this message? \(question.done.map(\.text).joined(separator: ", "))")
+        }
         guard !reduceMotion, let message = conversation.chat.messages.last, message.id != last, message.sender == .you else { return }
         let launch = ChatLaunch(message: message.id, number: sent, box: places.box, top: top)
         (self.launch, sent) = (launch, sent + 1)
@@ -988,6 +1001,8 @@ private struct LearnersMessage: View {
         .padding(.leading, 40)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("You: \(message.text)")
+        // What was undone as it was sent.
+        if !message.notes.isEmpty { DoneList(notes: message.notes, look: look).padding(.leading, 40) }
     }
 }
 
@@ -1032,6 +1047,47 @@ private struct DoneList: View {
         }
         .foregroundStyle(look.muted)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Before a changed message goes out, as going back in the chat doesn't undo what the tutor did.
+private struct UndoBox: View {
+    let question: Conversation.UndoQuestion
+    let look: ChatLook
+    /// Sends it, and undoes what was done or not.
+    let send: (Bool) -> Void
+    let cancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Undo what the tutor did after this message?").textStyle(.labelLarge.face(look.typeface))
+            DoneList(notes: question.done, look: look)
+            Text("Cards it made go to Recently deleted. What you've changed or rated since stays as it is.")
+                .textStyle(.bodySmall.face(look.typeface))
+                .foregroundStyle(look.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: Spacing.sm) {
+                Button { send(true) } label: {
+                    Text("Undo and send")
+                        .textStyle(.label.face(look.typeface))
+                        .foregroundStyle(look.back.color())
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .lightsUp(in: .capsule, look.back.color(0.2))
+                        .background(look.text, in: .capsule)
+                }
+                Button { send(false) } label: { ChatCapsule(text: "Keep and send", look: look) }
+                Spacer(minLength: 0)
+                Button(action: cancel) { ChatCapsule(text: "Cancel", look: look) }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(FloatingGlass(shape: .rect(cornerRadius: 20), look: look))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Undo what the tutor did?")
     }
 }
 

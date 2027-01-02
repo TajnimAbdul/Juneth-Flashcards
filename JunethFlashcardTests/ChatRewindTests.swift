@@ -210,6 +210,128 @@ struct ChatRewindTests {
         #expect(kit.tutor.conversation.chat.brought?.count == 1 && kit.server.formRequests.count == 2)
     }
 
+    // MARK: Undoing what the tutor did
+
+    @Test func theLearnerDecidesWhetherToUndo() async throws {
+        for undoing in [true, false] {
+            let store = LibraryStore(fileURL: nil), deck = store.createDeck("Graphs"), id = store.addCards([CardText(front: [Block(.title, "What is a tree?")], back: [Block(.title, "A")])], toDeck: deck.id)[0]
+            store.setPrerequisites([], of: id)
+            let add = ("add_cards", json(["deck_id": .string(deck.id.uuidString), "cards": [["front": title("New one"), "back": title("A")]]]))
+            let edit = ("edit_card", json(["card_id": .string(id.uuidString), "revision": 1, "front": title("What's a tree?")]))
+            let kit = try TutorKit(FakeGemini(.says("Hi."), .calls(add, edit), .says("Done."), .says("Sure."), .says("New."), .says("Newer.")), store: store)
+            kit.tutor.follow(id)
+            for text in ["Hi", "Improve my deck", "Thanks"] { await kit.ask(text) }
+            let conversation = kit.tutor.conversation
+            func questions() -> [String] { store.deck(deck.id)?.cards.map(\.question) ?? [] }
+            #expect(questions() == ["What's a tree?", "New one"])
+
+            // Nothing was done after the last message, so there's nothing to ask.
+            conversation.edit(conversation.chat.messages[4].id)
+            conversation.draft = "Thank you"
+            conversation.send(hasSeenAnswer: false)
+            #expect(conversation.undoQuestion == nil)
+            await kit.settle()
+
+            conversation.edit(conversation.chat.messages[2].id)
+            conversation.draft = "Only explain it"
+            conversation.send(hasSeenAnswer: false)
+            #expect(conversation.undoQuestion?.done.map(\.text) == ["Made 1 card", "Edited 1 card"])
+            #expect(conversation.chat.messages.count == 6 && kit.server.requests.count == 5 && conversation.editing != nil)
+            conversation.cancelUndoQuestion()
+            #expect(conversation.undoQuestion == nil && conversation.draft == "Only explain it")
+
+            conversation.send(undoing: undoing) { _ in false }
+            await kit.settle()
+            #expect(conversation.undoQuestion == nil && conversation.chat.messages.map(\.text) == ["Hi", "Hi.", "Only explain it", "Newer."])
+            let request = json(kit.server.requests[5].body), sent = conversation.chat.messages[2]
+            #expect(!request.contains("Improve my deck"))
+            if undoing {
+                #expect(questions() == ["What is a tree?"] && store.binnedItems.first?.title == "New one")
+                #expect(!request.contains("don't do it again") && !request.contains("New one") && sent.left.isEmpty)
+                #expect(sent.notes.map(\.text) == ["Undone: made 1 card, edited 1 card"])
+            } else {
+                #expect(questions() == ["What's a tree?", "New one"])
+                #expect(request.contains("don't do it again") && request.contains("New one") && request.contains("It now says") && sent.notes.isEmpty)
+                // It can still be undone when it's changed once more.
+                conversation.edit(sent.id)
+                conversation.send(hasSeenAnswer: false)
+                #expect(conversation.undoQuestion?.done.count == 2)
+            }
+        }
+    }
+
+    @Test func itSaysWhatItCouldntUndo() async throws {
+        let kit = try kit(.calls(add("One", "Two")), .says("Made."), .says("New.")), conversation = kit.tutor.conversation
+        await kit.ask("Make cards")
+        let made = try #require(store.deck(deck.id)?.cards.suffix(2).map(\.id))
+        store.recordReview(of: made[0], rating: .good, comesBack: false)
+        conversation.edit(conversation.chat.messages[0].id)
+        conversation.draft = "Explain"
+        conversation.send(undoing: true) { _ in false }
+        await kit.settle()
+        #expect(questions.contains("One") && !questions.contains("Two"))
+        #expect(conversation.chat.messages[0].notes.map(\.text) == ["Undone: made 1 card", "Kept, as you've changed it since: made 1 card"])
+        // The tutor hears about the one that's left.
+        let request = json(kit.server.requests[2].body)
+        #expect(request.contains(made[0].uuidString) && !request.contains(made[1].uuidString))
+        // That can't be undone either, so it isn't asked about.
+        conversation.edit(conversation.chat.messages[0].id)
+        conversation.send(hasSeenAnswer: false)
+        #expect(conversation.undoQuestion == nil)
+    }
+
+    /// An answer that was stopped or failed halfway has done things too.
+    @Test func whatAnUnfinishedAnswerDidCounts() async throws {
+        let kit = try kit(.calls(add("One")), .failing(500, "Busy"), .says("New.")), conversation = kit.tutor.conversation
+        await kit.ask("Make a card")
+        guard case .failed = conversation.state else { Issue.record("It should have failed"); return }
+        conversation.edit(conversation.chat.messages[0].id)
+        conversation.send(hasSeenAnswer: false)
+        #expect(conversation.undoQuestion?.done.map(\.text) == ["Made 1 card"])
+        conversation.send(undoing: true) { _ in false }
+        await kit.settle()
+        #expect(!questions.contains("One") && conversation.chat.messages.map(\.text) == ["Make a card", "New."])
+    }
+
+    /// What was noted about the learner came from the message that's gone.
+    @Test func testResultsAreUndoneToo() async throws {
+        let topic = store.topic(named: "what a cycle is")
+        store.record(.right, for: topic.id)
+        let before = try #require(store.topic(topic.id))
+        let result = ("record_topic_result", json(["topic_id": .string(topic.id.uuidString), "result": "wrong", "question": "What is a cycle?"]))
+        let kit = try kit(.says("What is a cycle?"), .calls(result), .says("Not quite."), .says("Right.")), conversation = kit.tutor.conversation
+        await kit.ask("Test me")
+        await kit.ask("A line")
+        #expect(store.topic(topic.id)?.results.count == 2)
+        conversation.edit(conversation.chat.messages[2].id)
+        conversation.draft = "A closed path"
+        conversation.send(hasSeenAnswer: false)
+        #expect(conversation.undoQuestion?.done.map(\.text) == ["Noted what you know about 1 topic"])
+        conversation.send(undoing: true) { _ in false }
+        await kit.settle()
+        #expect(store.topic(topic.id) == before && kit.answers == ["What is a cycle?", "Right."])
+    }
+
+    /// Claude asks for the app's tools in another way, and that counts just the same.
+    @Test func itWorksWithClaude() async throws {
+        let claude = FakeClaude([.uses([add("One")]), .says(["Made."])], [.says(["Again."])], [.says(["New."])])
+        let kit = try TutorKit(FakeGemini(), store: store, claude: claude.code), conversation = { kit.tutor.conversation }
+        kit.settings.set(TutorModel.sonnet.rawValue, forKey: TutorModel.storageKey)
+        kit.tutor.follow(card.id)
+        await kit.ask("Make a card")
+        conversation().regenerate(hasSeenAnswer: nil)
+        await kit.settle()
+        #expect(kit.answers == ["Again."] && claude.requests[1].text.contains("don't do it again") && !claude.requests[1].text.contains("Made."))
+        conversation().edit(conversation().chat.messages[0].id)
+        conversation().draft = "Explain"
+        // It was made for the answer before, and is still from this message.
+        conversation().send(hasSeenAnswer: false)
+        #expect(conversation().undoQuestion?.done.map(\.text) == ["Made 1 card"])
+        conversation().send(undoing: true) { _ in false }
+        await kit.settle()
+        #expect(kit.answers == ["New."] && !questions.contains("One") && !claude.requests[2].text.contains("don't do it again"))
+    }
+
     // MARK: Copying
 
     @Test func messagesAreCopiedAsTheyWereWritten() async throws {
@@ -416,5 +538,37 @@ extension TypingTests {
         #expect(await screen.becomes { conversation.chat.messages.map(\.text) == ["How long does it take with a list?!", "It takes n squared."] })
         try await screen.settle(1500)
         _ = try Snapshot.draw(screen.window, name: "edited")
+    }
+}
+
+extension TypingTests {
+    /// Before a changed message goes out, the learner is asked what to do about the cards that came from it.
+    @Test func theLearnerIsAskedBeforeItsSent() async throws {
+        defer { window.close() }
+        let server = FakeGemini(), row = try await RowKit(server, hovers: false), screen = row.screen, kit = row.kit
+        defer { screen.window.close() }
+        let conversation = kit.tutor.conversation, deck = try #require(screen.session.deckID)
+        server.add(.calls(("add_cards", #"{"deck_id":"\#(deck.uuidString)","cards":[{"front":[{"kind":"title","text":"New"}],"back":[{"kind":"title","text":"A"}]}]}"#)))
+        server.add(.says("Made it."))
+        server.add(.says("It visits each edge once."))
+        await kit.ask("Make a card")
+        conversation.edit(conversation.chat.messages[0].id)
+        conversation.draft = "Explain it"
+        try await screen.settle(1500)
+        try await screen.click("Send")
+        #expect(await screen.becomes { screen.find("Undo and send") != nil && screen.find("Keep and send") != nil })
+        try await screen.settle(400)
+        _ = try Snapshot.draw(screen.window, name: "undo-question")
+        try await screen.press("\u{1B}", code: 53)
+        #expect(await screen.becomes { screen.find("Undo and send") == nil && conversation.editing != nil })
+        try await screen.click("Send")
+        #expect(await screen.becomes { screen.find("Undo and send") != nil })
+        try await screen.settle(400)
+        try await screen.click("Undo and send")
+        #expect(await screen.becomes { conversation.chat.messages.map(\.text) == ["Explain it", "It visits each edge once."] })
+        #expect(kit.store.deck(deck)?.cards.count == 1)
+        try await screen.settle(2500)
+        #expect(screen.find("Undone: made 1 card") != nil)
+        _ = try Snapshot.draw(screen.window, name: "undone")
     }
 }

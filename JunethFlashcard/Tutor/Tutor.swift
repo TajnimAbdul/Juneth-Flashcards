@@ -389,17 +389,25 @@ final class Conversation: Identifiable {
 
     // MARK: Asking
 
-    /// Sends what's been written.
-    /// - Parameter hasSeenAnswer: Whether the learner has seen a card's answer. `nil` while they aren't studying.
-    func send(hasSeenAnswer: ((Card.ID) -> Bool)?) {
+    /// Sends what's been written. If it's a changed message and the tutor has done something in the app since, the learner is asked first.
+    /// - Parameters:
+    ///   - undoing: What they said to that.
+    ///   - hasSeenAnswer: Whether the learner has seen a card's answer. `nil` while they aren't studying.
+    func send(undoing: Bool? = nil, hasSeenAnswer: ((Card.ID) -> Bool)?) {
         guard canSend else { return }
+        if undoing == nil, let editing, let tutor {
+            let done = doneSince(editing).filter { tutor.store.standing(of: $0) == .asLeft }
+            if !done.isEmpty { return undoQuestion = UndoQuestion(done: done.summary) }
+        }
+        undoQuestion = nil
         let changed = editing, next = setAside
         let message = TutorChat.Message(
             sender: .you, text: draft.trimmingCharacters(in: .whitespacesAndNewlines), date: tutor?.now() ?? .now,
             quote: draftQuote, pictures: draftPictures
         )
         (draft, draftQuote, draftPictures) = ("", nil, [])
-        ask(message, left: changed.map(goBack) ?? [], hasSeenAnswer: hasSeenAnswer)
+        let (left, notes) = changed.map { goBack(to: $0, undoing: undoing ?? false) } ?? ([], [])
+        ask(message, left: left, notes: notes, hasSeenAnswer: hasSeenAnswer)
         // What they were writing before is for after that.
         if let next { (draft, draftQuote, draftPictures) = next }
     }
@@ -411,6 +419,22 @@ final class Conversation: Identifiable {
     /// What was in the box before it.
     @ObservationIgnored private var setAside: (draft: String, quote: String?, pictures: [Picture])?
 
+    /// What the tutor did after a message, for the learner to say whether to undo it.
+    struct UndoQuestion: Equatable {
+        let done: [TutorChat.Note]
+    }
+
+    private(set) var undoQuestion: UndoQuestion?
+
+    /// Goes back to changing the message.
+    func cancelUndoQuestion() { undoQuestion = nil }
+
+    /// What was done in the app for a message and everything after it.
+    private func doneSince(_ id: TutorChat.Message.ID) -> [LibraryChange] {
+        guard let index = chat.messages.firstIndex(where: { $0.id == id }) else { return [] }
+        return LibraryChange.combined(chat.messages[index...].flatMap { $0.left + $0.changes } + changes)
+    }
+
     /// Whether the chat can go back to just before a message. What only the models needed is gone after the day of the chat.
     func canEdit(_ message: TutorChat.Message) -> Bool {
         message.sender == .you && tutor?.canCarryOn(chat) == true && message.start.map { $0.steps < chat.steps.count } == true
@@ -420,7 +444,7 @@ final class Conversation: Identifiable {
     func edit(_ id: TutorChat.Message.ID) {
         guard let message = chat.messages.first(where: { $0.id == id }), canEdit(message) else { return }
         if editing == nil { setAside = (draft, draftQuote, draftPictures) }
-        (editing, typed) = (id, nil)
+        (editing, typed, undoQuestion) = (id, nil, nil)
         (draft, draftQuote, draftPictures) = (message.text, message.quote, message.pictures)
     }
 
@@ -428,17 +452,19 @@ final class Conversation: Identifiable {
     func cancelEditing() {
         guard editing != nil else { return }
         (draft, draftQuote, draftPictures) = setAside ?? ("", nil, [])
-        (editing, setAside) = (nil, nil)
+        (editing, setAside, undoQuestion) = (nil, nil, nil)
     }
 
     /// Takes the chat back to just before a message, which is gone along with everything after it.
-    /// - Returns: What was done in the app since and is still there.
-    private func goBack(to id: TutorChat.Message.ID) -> [LibraryChange] {
+    /// - Parameter undoing: Whether what was done in the app since is undone too.
+    /// - Returns: What of that is still there, and what to tell the learner.
+    private func goBack(to id: TutorChat.Message.ID, undoing: Bool) -> (left: [LibraryChange], notes: [TutorChat.Note]) {
         (editing, setAside) = (nil, nil)
         // What was done for an answer that isn't finished counts too.
         if isAnswering { stop() } else if !notes.isEmpty || !changes.isEmpty { finish() }
-        guard let tutor, let index = chat.messages.firstIndex(where: { $0.id == id }), let start = chat.messages[index].start else { return [] }
-        let left = stillThere(chat.messages[index...].flatMap { $0.left + $0.changes }, tutor)
+        guard let tutor, let index = chat.messages.firstIndex(where: { $0.id == id }), let start = chat.messages[index].start else { return ([], []) }
+        let done = stillThere(doneSince(id), tutor)
+        let left = undoing ? tutor.store.undo(done) : done
         forget(from: index)
         chat.steps = Array(chat.steps.prefix(start.steps))
         (chat.told, chat.attached, chat.brought, chat.isPlanSeen) = (start.told, start.attached, start.brought, start.isPlanSeen)
@@ -446,20 +472,30 @@ final class Conversation: Identifiable {
         if let other = start.carried, chat.context != .none, tutor.canBring(other, to: chat) { carried = other }
         if let card = start.pointed, tutor.has(card, chat.context) { pointed = card }
         (state, offer, bringing) = (.idle, nil, nil)
-        return left
+        return (left, undoing ? Self.notes(undone: done.filter { !left.contains($0) }, left: left) : [])
     }
 
-    /// - Parameter left: What was done for the message before it was changed, and is still there.
-    private func ask(_ message: TutorChat.Message, left: [LibraryChange] = [], hasSeenAnswer: ((Card.ID) -> Bool)?) {
+    private static func notes(undone: [LibraryChange], left: [LibraryChange]) -> [TutorChat.Note] {
+        func text(_ changes: [LibraryChange]) -> String { changes.summary.map { $0.text.prefix(1).lowercased() + $0.text.dropFirst() }.joined(separator: ", ") }
+        var notes: [TutorChat.Note] = []
+        if !undone.isEmpty { notes.append(.init(symbol: "arrow.uturn.backward", text: "Undone: \(text(undone))")) }
+        if !left.isEmpty { notes.append(.init(symbol: "pin", text: "Kept, as you've changed it since: \(text(left))")) }
+        return notes
+    }
+
+    /// - Parameters:
+    ///   - left: What was done for the message before it was changed, and is still there.
+    ///   - notes: What was undone.
+    private func ask(_ message: TutorChat.Message, left: [LibraryChange], notes: [TutorChat.Note], hasSeenAnswer: ((Card.ID) -> Bool)?) {
         guard let tutor else { return }
         // What was done before something went wrong still has to be there to see.
-        if !notes.isEmpty || !changes.isEmpty { finish() }
+        if !self.notes.isEmpty || !changes.isEmpty { finish() }
         var message = message
         message.start = .init(
             steps: chat.steps.count, told: chat.told, attached: chat.attached, brought: chat.brought, isPlanSeen: chat.isPlanSeen,
             carried: carried ?? bringing, pointed: pointed
         )
-        message.left = left
+        (message.left, message.notes) = (left, notes)
         var content = tell(tutor, hasSeenAnswer: hasSeenAnswer)
         if !left.isEmpty { content.append(Gemini.text(TutorRules.done(left, isEdited: true))) }
         content += message.pictures.map(Self.image)
@@ -561,6 +597,8 @@ final class Conversation: Identifiable {
         task = nil
         countUnfinished()
         decide(false)
+        // It may have been about to do more.
+        undoQuestion = nil
         // Claude may still ask for a tool, which isn't for the next answer.
         answerNumber += 1
         guard isAnswering else { return }
