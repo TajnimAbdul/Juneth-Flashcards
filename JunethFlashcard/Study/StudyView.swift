@@ -826,7 +826,7 @@ struct StudyView: View {
                     height: min(limit.height, max(-limit.height, value.translation.height))
                 )
                 paintingDrag = drag
-                if let wall, wall.isTouched(at: drag.width), wasTouching == false { Trackpad.tap(.alignment) }
+                if let wall, wall.isTouched(at: drag.width), wasTouching == false { Self.tap(.alignment) }
                 let isPushing = wall?.isPushed(by: value.translation.width) ?? false
                 if isPushing != isPushingChat { isPushingChat = isPushing }
                 // Everything beside the stage, and nothing in focus mode, when the stage fills the window.
@@ -888,7 +888,7 @@ struct StudyView: View {
             tilt = drag.height > 0 ? -2.2 : 2.2
         } completion: {
             if isTutorShown, session.activeID == id {
-                Trackpad.tap(.levelChange)
+                Self.tap(.levelChange)
                 chatHits += 1
                 askTutor(about: id)
             }
@@ -905,6 +905,11 @@ struct StudyView: View {
     }
 
     private func question(about id: Card.ID) -> String { Conversation.question(hasSeenAnswer: session.hasSeenAnswer(of: id)) }
+
+    /// Felt on a trackpad.
+    private static func tap(_ pattern: NSHapticFeedbackManager.FeedbackPattern) {
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+    }
 
     /// What the add button shows. It stays a trash until a card dropped on it has gone in.
     private var trash: TrashState {
