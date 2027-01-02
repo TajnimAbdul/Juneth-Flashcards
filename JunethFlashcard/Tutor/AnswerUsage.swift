@@ -31,6 +31,20 @@ nonisolated struct AnswerUsage: Codable, Hashable, Sendable {
     }
 }
 
+/// What's shown for answers that go by a plan, which cost nothing by themselves.
+nonisolated enum PlanUsage: String, CaseIterable, Sendable {
+    case tokens, cost
+
+    static let storageKey = "tutorPlanUsage"
+
+    var name: String {
+        switch self {
+        case .tokens: "Tokens"
+        case .cost: "Tokens and cost"
+        }
+    }
+}
+
 nonisolated extension Double {
     /// Dollars for a single answer, which is often less than a cent: `$0.0035`.
     var smallDollarText: String {
@@ -57,6 +71,16 @@ struct AnswerUsageCard: View {
 
     static let width: CGFloat = 250
 
+    @AppStorage private var plan: PlanUsage
+
+    init(usage: AnswerUsage?, name: @escaping (TutorModel) -> String, look: ChatLook, settings: UserDefaults, showAll: @escaping () -> Void) {
+        (self.usage, self.name, self.look, self.showAll) = (usage, name, look, showAll)
+        _plan = AppStorage(wrappedValue: .tokens, PlanUsage.storageKey, store: settings)
+    }
+
+    /// What the API would charge for an answer that went by a plan, if the learner wants to see it.
+    private var planCost: Double? { usage.flatMap { $0.isOnPlan && plan == .cost ? $0.cost : nil } }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             HStack(spacing: Spacing.sm) {
@@ -71,11 +95,18 @@ struct AnswerUsageCard: View {
                     row("Input", tokens(usage.input))
                     row("Output", tokens(usage.output))
                     row("Total", tokens(usage.total), isStrong: true)
-                    if usage.isOnPlan { row("Cost", "Claude plan") } else if let cost = usage.cost { row("Cost", cost.smallDollarText) }
+                    if let planCost {
+                        row("API price", planCost.smallDollarText)
+                    } else if usage.isOnPlan {
+                        row("Cost", "Claude plan")
+                    } else if let cost = usage.cost {
+                        row("Cost", cost.smallDollarText)
+                    }
                     if let preparation = usage.preparation, preparation > 0 {
                         row("Preparation", preparation.smallDollarText).help("Working out what to know before the card, or summing up the last chat")
                     }
                 }
+                if planCost != nil { note("Not charged, as it's on your Claude plan.") }
                 if usage.isEstimated { note("The answer was stopped, so this is an estimate.") }
             } else {
                 note("It wasn't kept for this answer.")

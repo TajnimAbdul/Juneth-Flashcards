@@ -91,6 +91,8 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
     var tutorLimit: Double?
     /// `nil` if it was never turned on or off. On a Mac where Claude isn't set up, it does nothing.
     var tutorClaude: Bool?
+    /// What's shown for answers that go by a plan. Empty for the standard.
+    var tutorPlanUsage: String?
 
     init(from defaults: UserDefaults) {
         savedColors = defaults.string(forKey: SavedColors.storageKey)
@@ -98,6 +100,7 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
         tutorModel = defaults.string(forKey: TutorModel.storageKey) ?? ""
         tutorLimit = defaults.double(forKey: TutorSpending.limitKey)
         tutorClaude = defaults.object(forKey: Tutor.claudeKey) as? Bool
+        tutorPlanUsage = defaults.string(forKey: PlanUsage.storageKey) ?? ""
     }
 
     func apply(to defaults: UserDefaults) {
@@ -106,7 +109,7 @@ nonisolated struct BackedUpSettings: Codable, Hashable, Sendable {
         } else {
             defaults.removeObject(forKey: SavedColors.storageKey)
         }
-        for (key, value) in [(TutorPrompt.storageKey, tutorPrompt), (TutorModel.storageKey, tutorModel)] {
+        for (key, value) in [(TutorPrompt.storageKey, tutorPrompt), (TutorModel.storageKey, tutorModel), (PlanUsage.storageKey, tutorPlanUsage)] {
             guard let value else { continue }
             if value.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(value, forKey: key) }
         }

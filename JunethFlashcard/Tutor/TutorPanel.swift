@@ -385,7 +385,7 @@ private struct ChatPage: View {
                 let place = page[dots], origin = page.frame(in: .global).origin, gap: CGFloat = 6
                 let isOver = place.minY > page.size.height / 2
                 let left = min(max(12, place.midX - AnswerUsageCard.width / 2), page.size.width - AnswerUsageCard.width - 12)
-                AnswerUsageCard(usage: message.usage, name: tutor.name, look: look) {
+                AnswerUsageCard(usage: message.usage, name: tutor.name, look: look, settings: tutor.settings) {
                     show(usageOf: nil)
                     showUsage(true)
                 }

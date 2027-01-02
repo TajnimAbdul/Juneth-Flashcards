@@ -282,6 +282,7 @@ struct TutorSettings: View {
     @AppStorage(TutorModel.storageKey) private var model: TutorModel?
     /// Zero for none.
     @AppStorage(TutorSpending.limitKey) private var limit = 0.0
+    @AppStorage(PlanUsage.storageKey) private var planUsage = PlanUsage.tokens
     @Environment(\.tutor) private var tutor
     @State private var newKey = ""
     @State private var isReplacing = false
@@ -306,6 +307,11 @@ struct TutorSettings: View {
             @Bindable var tutor = tutor
             SettingRow(title: "Use your Claude plan", detail: "Lets you chat with Claude, and has it work out what to know before a card, so you don't pay for Gemini. It's limited by your plan. Your cards and what you ask go to Anthropic. Only Gemini can watch videos.") {
                 Toggle("Use your Claude plan", isOn: $tutor.isClaudeOn).toggleStyle(.switch).labelsHidden()
+            }
+            if tutor.isClaudeOn {
+                SettingRow(title: "Claude usage", detail: "What the three dots under Claude's answers show. The cost is what Anthropic's API would charge. With your plan, you don't pay it.") {
+                    ChoiceMenu(name: "Claude usage", choices: PlanUsage.allCases, choice: $planUsage, title: \.name)
+                }
             }
         }
         if let tutor { CraftRow(craft: tutor.craft, hasClaude: tutor.hasClaude) }

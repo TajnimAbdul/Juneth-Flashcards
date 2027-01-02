@@ -111,8 +111,37 @@ struct AnswerUsageTests {
         let all: [AnswerUsage?] = [
             .init(model: TutorModel.helium.rawValue, input: 12_480, output: 612, cost: 0.0071, preparation: 0.009), .init(model: TutorModel.sonnet.rawValue, input: 21_900, output: 1, cost: nil, isOnPlan: true, isEstimated: true), nil
         ]
-        let view = VStack(spacing: 20) { ForEach(all.indices, id: \.self) { AnswerUsageCard(usage: all[$0], name: \.name, look: look) {} } }
+        let settings = try kit().settings
+        let view = VStack(spacing: 20) { ForEach(all.indices, id: \.self) { AnswerUsageCard(usage: all[$0], name: \.name, look: look, settings: settings) {} } }
             .padding(20).background(look.sheet.color())
         #expect(try await Snapshot.draw(view, CGSize(width: 300, height: 720), scheme, name: "answer-usage").colors > 3)
+    }
+
+    /// The learner chooses whether a plan's answers show what they'd cost.
+    @Test(arguments: PlanUsage.allCases) func aPlansAnswersShowWhatTheLearnerChose(shown: PlanUsage) async throws {
+        let claude = FakeClaude([.says(["Hi."]), Self.result(1000, cached: 900, 50, cost: 0.0042)]), kit = try kit(claude: claude)
+        await kit.ask("Hi")
+        kit.settings.set(shown.rawValue, forKey: PlanUsage.storageKey)
+        let card = AnswerUsageCard(usage: usage(kit), name: \.name, look: ChatLook(.light), settings: kit.settings) {}
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 300, height: 300), styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: card)
+        window.orderBack(nil)
+        defer { window.close() }
+        for _ in 0..<50 where window.control("Total, 1,950 tokens") == nil { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(window.control("Total, 1,950 tokens") != nil)
+        #expect((window.control("API price, $0.004") != nil) == (shown == .cost) && (window.control("Cost, Claude plan") != nil) == (shown == .tokens))
+        #expect((window.control("Not charged, as it's on your Claude plan.") != nil) == (shown == .cost))
+        _ = try Snapshot.draw(window, name: "plan-\(shown.rawValue)")
+    }
+
+    @Test func thatChoiceIsInTheBackups() throws {
+        let kits = try (kit(), kit()), old = kits.0.settings, new = kits.1.settings
+        old.set(PlanUsage.cost.rawValue, forKey: PlanUsage.storageKey)
+        BackedUpSettings(from: old).apply(to: new)
+        #expect(new.string(forKey: PlanUsage.storageKey) == PlanUsage.cost.rawValue)
+        // One from before there was a choice leaves it alone.
+        try JSONDecoder().decode(BackedUpSettings.self, from: Data("{}".utf8)).apply(to: new)
+        #expect(new.string(forKey: PlanUsage.storageKey) == PlanUsage.cost.rawValue)
     }
 }

@@ -71,6 +71,7 @@ struct ClaudeTests {
             for _ in 0..<50 where window.control(detail) == nil { try await Task.sleep(for: .milliseconds(50)) }
             #expect(window.control(detail) != nil && window.control(other) == nil)
             #expect((window.control("Use your Claude plan") != nil) == isInPlace)
+            #expect((window.control("Claude usage") != nil) == isInPlace)
         }
     }
 
